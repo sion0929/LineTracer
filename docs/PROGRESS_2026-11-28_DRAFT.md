@@ -17,7 +17,7 @@
 | **V6-NearRule640MapSync (현재 기본값)** 공식 트랙 폐루프 10회 | 10/10, 2 cm 이하 13.8/14, 랩 67.13 s, S11 1.83–1.98 cm, 노드 지도 정밀도 0.97–0.99 | `mapsync_closed`, 4.4절 |
 | 설정별 폐루프 10회 (각 설정 이름 그대로) | V0 10/10·9/10, V3(최종판) 8/10, V4 9/10, V5(경사 0.36 m) 9/10, 동기화 전체판 10/10(S11 20/20회 2 cm 초과), V6 10/10 | `isaac_sections.py` 출력 |
 | 노드 분리 (4노드) | 공식 트랙 5/5, 2 cm 이하 14.0/14 | `split_closed_v1` |
-| 단계별 처리 시간 (Jetson, ROS 없이) | 인지 3.6 ms, 지도 2.4 ms, 판단 더미 20.0 → 5.9 ms(경로 찾기 numpy화, 결과 동일). ROS 전송 포함 측정은 남음 | `bench_stages_jetson*.json` |
+| Jetson 처리 시간 (V6) | ROS 경로 포함 영상 콜백 p95 19.6–20.0 ms, 드롭 1.1–2.5 % (30 Hz 기준 통과). ROS 없이 단계별: 인지 3.6 ms, 지도 2.4 ms, 판단 더미 20.0 → 5.9 ms | `experiments/jetson/results_v6/`, `bench_stages_jetson*.json` |
 | (이전 표) 폭 필터·로그 오즈 | V0 10/10·9/10, 폭 필터 9/10, 로그 오즈 9/10, 폭 필터 + 로그 오즈 6/10, DL V4 + 로그 오즈 3/10 | 4.1절 |
 | 언덕 시야 V3 (시험 맵 15개, 정답 자세 재생) | 정상 평지 정밀도 0.672 → 0.826 (15/15맵), 전체 0.942 → 0.955 (15/15맵). 폐루프 8/10 (실패 2회는 언덕과 무관한 12.6 m 교차) | `hill_range_test/hill_zones.md`, 4.3절 |
 | 판단 팀 전달 | PR #7: 인지 로그 100개, `docs/MAPS.md`, `AGENTS.md`. GitHub CI 4개 통과 | https://github.com/sion0929/LineTracer/pull/7 |
@@ -320,7 +320,7 @@ PR #7(https://github.com/sion0929/LineTracer/pull/7)로 넘겼다. 먼저 저장
 |---|---|---|
 | 1 | **카메라·OpenCR 물리 연결**, M1 실물 기동 | `/dev/video0`, `/dev/ttyACM0`, `ros2 launch line_follower robot.launch.py`로 `/camera/image_raw` 30 Hz |
 | 2 | 실물 첫날: 카메라 보정, `image_delay` 측정 | `calib.yaml`, `image_delay` 값, 회전 중 지도 겹침 없음 |
-| 3 | Jetson에서 V6를 ROS 경로로 측정 (bag 재생, 4노드) | p95 ≤ 33 ms, 드롭 ≤ 5 % |
+| 3 | Jetson에서 4노드 분리 모드와 IMU 포함 bag으로 측정 (단일 노드는 통과: p95 20 ms, 드롭 ≤ 2.5 %) | p95 ≤ 33 ms, 드롭 ≤ 5 % |
 | 4 | 판단·제어 팀 수신 확인: 제자리 회전 정지(117회 중 5회), S11 여유 | 11-28 보고에서 확인 |
 | 5 | 판단용 로그를 V6로 다시 만들지 결정 | 판단 팀 요청 시 |
 
