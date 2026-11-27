@@ -1,0 +1,2 @@
+maps/corner4_flat.json
+maps/corner4_hill.json
