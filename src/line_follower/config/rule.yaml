@@ -29,7 +29,8 @@ follower_node:
     # V3-NearRule640Hill (adopted 2026-11-27, docs/PERCEPTION_HANDOFF.md 7): on a slope only the
     # near ground (0.31-0.40 m); on the deck the full range with the ground ahead modelled from the
     # climb (symmetric hill). Held-out test maps: deck map precision 0.672 -> 0.826 (15/15 maps),
-    # official track closed loop 10/10 (V0 9/10).
+    # official track closed loop of this exact setting: 8/10 (both failures at the 12.6 m loop crossing);
+    # 10/10 was the earlier Slope40DeckSym2 variant (x_far_unsteady 0.40); one smoke run left the line at 5.64 m.
     x_far_slope: 0.40       # camera range on a slope only (rocking on flat ground keeps x_far_unsteady 0.50) [m]
     deck_model: symmetric   # deck: full range, ground ahead from the measured climb (perception/slope.py)
     # V4-NearRule640HillMem (2026-11-27): remember climbed hills; frames from flat ground write no

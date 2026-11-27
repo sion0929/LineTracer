@@ -11,7 +11,7 @@
 | 위치 | `experiments/planning_logs/V0-NearRule640-width5-logodds/<번호>_decoy_<맵>/` |
 | 맵 | decoy1000 학습 맵 0000–0099 (언덕 있는 맵 85개, 가짜 길 평균 1.6개). 정답 기하는 `bash experiments/worlds/make_decoy1000.sh 0`으로 만든다 |
 | 주행 | Isaac Sim, **정답 경로를 0.2 m/s로 따라감**(재생). 판단·제어는 쓰지 않았다. 그래서 로그는 판단과 무관한 순수한 인지 출력이다 |
-| 인지 | V0-NearRule640 + 폭 필터 5 cm + log-odds 지도 (`experiments/isaac/params/V0-NearRule640-width5-logodds.yaml`) |
+| 인지 | **(폐루프에서 기각된 설정, 그림자가 적게 보임)** V0-NearRule640 + 폭 필터 5 cm + log-odds 지도 (`experiments/isaac/params/V0-NearRule640-width5-logodds.yaml`) |
 | 렌더링 | 무작위 조명·바닥 텍스처 (시드 = 맵 번호). 그림자 오검출이 들어 있다 |
 | 크기 | 맵당 약 0.3 MB, 2000프레임 내외(30 Hz, 약 66 s) |
 
