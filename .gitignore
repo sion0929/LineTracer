@@ -43,3 +43,7 @@ experiments/isaac/runs/
 experiments/isaac/.map-dump.*/
 .worktrees/
 experiments/isaac/run_isaac_drive.frozen_*.sh
+
+# rule sweep data is a symlink to the local Isaac dataset
+experiments/rule_tune/data
+experiments/isaac/models/*.fp16.onnx

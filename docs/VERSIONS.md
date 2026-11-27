@@ -38,6 +38,10 @@
 | V5-NearB320-Isaac | near_v4b_r4 | Isaac 4라운드 (맵 488개 + 기존, 학습 프레임 24,484) | 0.943 (깊이 MAE 0.36 cm) |
 | V6-NearB320FP-Isaac | near_b_fp3 | V5에서 오검출 억제 학습(--fp-weight 3 --boundary-band 3) | 0.947 (정밀도 0.980, 재현율 0.965, 깊이 MAE 0.31 cm) — Isaac 재생 지도 정밀도 0.882 (V4 close 0.890보다 낮음, 9맵 중 2맵 우세) → 지도 기준 미채택 |
 
+| V7-NearB320FPRobust-Isaac | near_b_fp3 + 밝기 증강 | V6 모델에 밝기·감마·비네팅 증강(`train_near.py --photometric`)을 더함. 블랙햇 결과를 거르는 관문(`V6-NearRule640MapSync-blackhat-gateV7.yaml`, `perception: hybrid`)용 | 오프라인 비네팅 프레임 정밀도 0.931 → 0.998(관문 적용). Jetson 드롭 2.8–9.7 % → 보류. FP16 변환본(`.fp16.onnx`)은 Jetson 엔진 빌드용으로 로컬에만 둔다 |
+
+모델 번호(V2–V7-Near…-Isaac)는 학습 라운드 번호라서 인지 파이프라인 버전 번호(위 표)와 따로 간다. 예: 모델 V7-NearB320FPRobust와 파이프라인 V7-NearBlackhat640Wide는 관계가 없다.
+
 S는 small, B는 base다.
 
 ### 먼 곳: 지평선 띠 (640 원본에서 64행, 열은 절반으로 줄여 64×320 입력)

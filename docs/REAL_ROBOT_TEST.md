@@ -78,7 +78,7 @@ theta = atan2(tau*xc - CAM_H, tau*CAM_H + xc)   # rad, +면 위로 들림
 
 ### 1.3 노출과 화이트밸런스
 
-`vision.py`의 선 검출은 "화면 아래 지면 밝기의 중앙값 × 0.62"를 문턱으로 쓴다. 전체 밝기가 조금 달라도 적응하지만, 포화(하얗게 날아감)와 심한 플리커에는 약하다.
+기본 선 검출(V7, `rule.method: blackhat`)은 주변 바닥보다 30 이상·25 % 이상 어두운 칸을 선으로 본다(국소 대비). 전체 밝기 변화에는 강하지만, 포화(하얗게 날아감)로 대비가 사라지거나 심한 플리커가 있으면 약하다.
 
 - [ ] 우리 카메라는 CSI(IMX219, Argus)라서 `v4l2-ctl` 노출 제어가 없다. 노출·이득·화이트밸런스는 `csi_camera` 노드 파라미터로 고정한다(GStreamer `nvarguscamerasrc` 속성).
   - 노출 고정: `-p exposure_ns:=<나노초>` (0 = 자동), 이득 고정: `-p gain:=<1–16>` (0 = 자동), 자동 노출 잠금: `-p aelock:=true`
@@ -276,4 +276,19 @@ python3 experiments/real/analyze_static.py \
 
 1. 로봇을 제자리에서 좌우로 회전시키며(0.5–1.5 rad/s) bag을 녹화한다: `/camera/image_raw`, `/imu`, `/odom`.
 2. 바닥의 직선 하나를 보면서, 영상에서 잰 선 방향 변화와 IMU 적분 방향이 가장 잘 맞는 시차를 찾는다(상호상관). 이것이 `image_delay`다.
-3. `config/robot.yaml`에 `image_delay: <값>`을 넣는다. 자세 동기화(`pose_sync_imu`)는 아직 기본 꺼짐이다(`docs/PERCEPTION_HANDOFF.md` 7장). 켤 때는 `image_delay`를 먼저 재야 한다. `csi_camera`는 발행 순간 시각을 찍으므로 그대로 켜면 방향이 오히려 앞서 찍힌다. 회전 중 지도가 겹쳐 그려지지 않는지 `/lf/map`으로 확인한다.
+3. `config/robot.yaml`에 `image_delay: <값>`을 넣는다. `robot.yaml`은 자세 동기화(`pose_sync_imu: true`)가 켜져 있다(`docs/PERCEPTION_HANDOFF.md` 7장). `csi_camera`는 발행 순간 시각을 찍으므로, `image_delay`를 재기 전 첫 주행은 동기화를 끄는 오버레이 `experiments/isaac/params/real_day1_nosync.yaml`로 한다. 회전 중 지도가 겹쳐 그려지지 않는지 `/lf/map`으로 확인한다.
+
+## 첫날 짝 비교 (2026-11-27 추가)
+
+넓은 시야(V7, 앞 1.3 m)는 카메라가 낮아서(0.103 m) 피치 오차에 가장 약하다. 피치가 1° 틀리면 1.3 m 지점 거리 오차는 −21/+32 cm, 0.85 m 지점은 −9/+12 cm다. 그래서 첫날은 아래 세 설정을 같은 장면·같은 노출로 짝지어 비교한다. 오버레이 파일은 `experiments/isaac/params/`에 있다.
+
+| 이름 | 무엇 | 실행 |
+|---|---|---|
+| 기준 V7 | `robot.yaml` 그대로, 단 동기화 끔 | `--params-file real_day1_nosync.yaml` |
+| 좁은 시야 | V7 + 시야 앞 0.85 m, 좌우 ±0.55 m | 환경 변수 `LF_X_FAR=0.85 LF_Y_HALF=0.55`(모든 노드에 같게) + `real_day1_nosync.yaml` |
+| V8 지도 규칙 | V7 + 가까운 쪽 우선 + 먼 선 3연속 확인 | `real_day1_nosync.yaml` 다음에 `v8_map.yaml` |
+
+판정 (정지 상태, 바닥 테이프):
+- 0.5 m·1.0 m 지점 테이프의 BEV 위치 오차가 2 cm 이하인지 본다. 1.0 m에서 2 cm를 넘고 0.5 m에서는 괜찮으면 피치·높이 보정(`calibrate_camera.py mount`)을 다시 하고, 그래도 넘으면 좁은 시야를 기본으로 쓴다.
+- 제자리 회전 bag과 저속 주행 bag으로 지도를 다시 만들어 정밀도를 비교한다(`perception_log_tool.py rebuild`). 정밀도 0.95 이상인 설정 가운데 재현율이 가장 높은 것을 고른다.
+- 결과는 `run_log.md`에 설정 이름과 함께 적는다.

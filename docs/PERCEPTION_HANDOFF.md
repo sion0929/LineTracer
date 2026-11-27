@@ -136,7 +136,7 @@
 | V1, 먼 띠 TensorRT, 1.3 m | 21.5 ms | 3.0% |
 | V2 TensorRT FP16, 1.3 m | 25.5 ms | 2.8% |
 
-V0는 Jetson에서 아직 따로 재지 않았다.
+V6·V7(규칙 기반)은 Jetson ROS 경로로 쟀다: V6 p95 19.6–20.0 ms(`experiments/jetson/results_v6/`), V7 19.5–20.9 ms(V7 원자료 파일은 저장소에 없음).
 
 ## 5. 설정 스위치
 

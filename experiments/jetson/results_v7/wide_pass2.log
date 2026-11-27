@@ -1,0 +1,26 @@
+[INFO] [1795715643.859681832] [follower_node]: line follower started (perception=rule, controller=rule)
+[INFO] [1795715643.861340616] [follower_node]: settings: perception=rule map_mode=legacy rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False code=unknown
+bench near backend=rule
+Traceback (most recent call last):
+  File "/home/a/lf-v6/bench_v6_replay.py", line 135, in <module>
+    main()
+  File "/home/a/lf-v6/bench_v6_replay.py", line 131, in main
+    run_node(args.output, ros_args, args.backend)
+  File "/home/a/lf-v6/bench_v6_replay.py", line 110, in run_node
+    follower_node.main()
+  File "/home/a/lf-v6/install/line_follower/lib/python3.12/site-packages/line_follower/follower_node.py", line 131, in main
+    spin(node, (lambda: node.cmd_pub.publish(Twist()),
+  File "/home/a/lf-v6/install/line_follower/lib/python3.12/site-packages/line_follower/node_core.py", line 442, in spin
+    executor.spin_once(timeout_sec=0.1)
+  File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 934, in spin_once
+    self._spin_once_impl(timeout_sec)
+  File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 915, in _spin_once_impl
+    handler, entity, node = self.wait_for_ready_callbacks(
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 885, in wait_for_ready_callbacks
+    return next(self._cb_iter)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 765, in _wait_for_ready_callbacks
+    wait_set = _rclpy.WaitSet(
+               ^^^^^^^^^^^^^^^
+rclpy._rclpy_pybind11.RCLError: failed to initialize wait set: the given context is not valid, either rcl_init() was not called or rcl_shutdown() was called., at ./src/rcl/wait.c:130
