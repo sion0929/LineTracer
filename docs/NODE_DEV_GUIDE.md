@@ -54,6 +54,8 @@ ros2 launch line_follower split.launch.py control:=none
 
 노드마다 10초에 한 번 콜백 처리 시간 p50 / p95를 로그로 남긴다(`[timing] ...`). 30 Hz 예산은 프레임당 33 ms이고 Jetson에서 인지 + 지도가 대부분을 쓴다. 무거운 단계는 측정 뒤 C++로 옮길 수 있다(`NODE_SPLIT.md` 4장).
 
+Jetson 실측(2026-11-28, `experiments/jetson/results_split/`): 4노드에서 인지 p95 10–12 ms, 지도 11–14 ms, 판단 4 ms. **카메라 영상(921 KB)은 Fast DDS 기본 공유 메모리(0.5 MB)보다 커서, 기본 설정으로는 4노드에서 인지 노드가 영상의 3분의 1을 놓쳤다.** `robot.launch.py`는 `config/fastdds_shm.xml`(16 MB 공유 메모리)을 자동으로 켠다. 자기 노드를 launch 밖에서 `ros2 run`으로 띄울 때는 같은 셸에서 `export FASTRTPS_DEFAULT_PROFILES_FILE=$(ros2 pkg prefix line_follower)/share/line_follower/config/fastdds_shm.xml`을 먼저 한다.
+
 ## 6. 지켜야 할 것
 
 - `AGENTS.md` 규칙(R1–R10)을 따른다. 특히 런타임은 `/camera/image_raw`, `/imu`, `/odom`, `/cmd_vel`만 쓴다.
