@@ -60,6 +60,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('search_follow_turn', False)   # search turns toward the last turn direction (False: always left, as before)
     node.declare_parameter('sharp_turn_v', 0.06, rng(0.0, 0.3, 'forward speed while turning toward a target more than 60 deg off the heading [m/s] (0 = on the spot: left the line at the first right-angle corner in 4/5 laps)'))
     node.declare_parameter('map_near_priority', False)   # a frame rewrites a cell only from about as near or nearer
+    node.declare_parameter('map_near_erase', 0)          # near priority: a miss erases a line only from this much nearer (confidence 0-255), 0 = off
     node.declare_parameter('map_near_margin', 20)        # confidence slack (0-255) for the near-priority test
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)

@@ -41,10 +41,11 @@ class LineMap:
     logodds = None  # Only logodds maps allocate an evidence layer.
     near = None     # Only near-priority maps allocate the nearest-observation layer.
     near_margin = 20
+    near_erase = 0
 
     def __init__(self, *, map_mode='legacy', map_l_hit=0.85, map_l_miss=-0.4,
                  map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
-                 map_near_margin=20):
+                 map_near_margin=20, map_near_erase=0):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -60,6 +61,7 @@ class LineMap:
         if map_near_priority:
             self.near = np.zeros((SIZE, SIZE), np.uint8)
             self.near_margin = int(map_near_margin)
+            self.near_erase = int(map_near_erase)
         self.last = None
         if map_mode == 'logodds':
             if not map_l_min <= 0.0 <= map_l_thresh <= map_l_max:
@@ -239,6 +241,10 @@ class LineMap:
                     # Eligible add-only hits accumulate until they cross the line threshold.
                     seen[box] |= new
 
+        if width and self.near is not None and self.near_erase:
+            # a miss erases a line only when seen clearly nearer than whatever drew it: at the same
+            # distance 'line' wins (a far line seen in 13 of 15 frames was erased by the last miss)
+            seen &= ~((~obs) & (win > 0) & (cobs.astype(np.int16) < nwin.astype(np.int16) + self.near_erase))
         if width:
             seen_u8 = seen.view(np.uint8)
             if self.logodds is None:
