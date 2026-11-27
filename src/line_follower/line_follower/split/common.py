@@ -5,7 +5,7 @@ from geometry_msgs.msg import Point
 from rclpy.parameter import Parameter
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
-from ..node_core import CallbackTiming, declare_follower_parameters
+from ..node_core import CallbackTiming, declare_follower_parameters, log_settings
 from . import codec
 
 # frames and patches must all arrive, in order, or the planning mirror drifts from the map
@@ -33,6 +33,7 @@ def setup(node):
     if off:
         node.set_parameters(off)
     node.timing = CallbackTiming(node)
+    log_settings(node)
 
 
 def _u8(data):

@@ -54,6 +54,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('steady_rock', 0.08, rng(0.0, 1.0, 'max body rocking for the full camera range'))
     node.declare_parameter('steady_pitch_deg', 3.0, rng(0.0, 20.0, 'max |pitch| for the full camera range [deg]'))
     node.declare_parameter('x_far_unsteady', 0.50, rng(0.3, 1.0, 'camera range while rocking / on a hill [m]'))
+    node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
     node.declare_parameter('rise_cut_s0', 0.05, rng(0.0, 0.3, 'rise cut only when the near ground is level within this slope'))
     node.declare_parameter('rise_cut_margin', 0.0, rng(-0.2, 0.3, 'range kept beyond the bend [m]'))
@@ -156,6 +157,7 @@ class PoseEstimator(Frames):
         self.yaw_off = None
         self.odom_xy, self.odom_yaw = None, 0.0
         self.imu = []               # (stamp, nose-up pitch [rad])
+        self.yaw_hist = []          # (stamp, unwrapped IMU yaw [rad], yaw rate [rad/s])
         self.rock = 0.0             # filtered |pitch rate| [rad/s]
         self.pitch_f = 0.0          # lightly filtered pitch, used to notice the hill
         self.travel = 0.0
@@ -168,6 +170,17 @@ class PoseEstimator(Frames):
         h = self.hist
         if not h:
             return self.pose
+        pose = self._pose_from_odom(ts)
+        if (self.get_parameter('pose_sync_imu').value and self.yaw_hist
+                and self.yaw_off is not None):
+            # heading straight from the IMU at the image time (200 Hz, interpolated / briefly
+            # extrapolated with the gyro): the image may be handled before the IMU and odometry
+            # of the same instant, which left the heading one frame behind while turning
+            pose = (pose[0], pose[1], wrap(self.imu_yaw_at(ts) + self.yaw_off))
+        return pose
+
+    def _pose_from_odom(self, ts):
+        h = self.hist
         if ts >= h[-1][0]:
             # image newer than the last odometry message: extrapolate with the command
             dt = min(0.1, ts - h[-1][0])
@@ -181,6 +194,18 @@ class PoseEstimator(Frames):
                 return (p0[0] + u * (p1[0] - p0[0]), p0[1] + u * (p1[1] - p0[1]),
                         wrap(p0[2] + u * wrap(p1[2] - p0[2])))
         return h[0][1]
+
+    def imu_yaw_at(self, ts):
+        """Raw IMU yaw at time ts: interpolated between samples, extrapolated with the gyro for
+        at most 0.1 s past the newest sample."""
+        hy = self.yaw_hist
+        t1, y1, w1 = hy[-1]
+        if ts >= t1:
+            return y1 + w1 * min(0.1, ts - t1)
+        for (ta, ya, _), (tb, yb, _) in zip(reversed(hy[:-1]), reversed(hy[1:])):
+            if ta <= ts <= tb:
+                return ya + (ts - ta) / max(1e-9, tb - ta) * (yb - ya)
+        return hy[0][1]
 
     def on_odom(self, msg):
         """Dead reckoning: distance from the wheel odometry, heading from the IMU.
@@ -219,9 +244,12 @@ class PoseEstimator(Frames):
                 # the map along the track, which becomes a sideways offset after a turn.
                 ds *= 1.0 - slip
             if self.imu_yaw is not None:
+                imu_yaw = self.imu_yaw
+                if self.get_parameter('pose_sync_imu').value and self.yaw_hist:
+                    imu_yaw = self.imu_yaw_at(t_od)      # heading at the odom stamp, not the latest
                 if self.yaw_off is None:
-                    self.yaw_off = wrap(self.pose[2] - self.imu_yaw)
-                yaw = wrap(self.imu_yaw + self.yaw_off)
+                    self.yaw_off = wrap(self.pose[2] - imu_yaw)
+                yaw = wrap(imu_yaw + self.yaw_off)
             else:
                 yaw = wrap(self.pose[2] + wrap(oyaw - self.odom_yaw))
             ym = self.pose[2] + 0.5 * wrap(yaw - self.pose[2])
@@ -257,6 +285,10 @@ class PoseEstimator(Frames):
                     v += self.get_parameter('imu_slip_k').value * (getattr(self, 'v_enc', 0.0) - v) * dt
                 self.v_imu = v
         self.imu.append((t_imu, pitch))
+        prev = self.yaw_hist[-1][1] if self.yaw_hist else self.imu_yaw
+        self.yaw_hist.append((t_imu, prev + wrap(self.imu_yaw - prev), msg.angular_velocity.z))
+        if len(self.yaw_hist) > 400:
+            del self.yaw_hist[:200]
         if len(self.imu) > 400:
             del self.imu[:200]
 
@@ -405,3 +437,37 @@ def spin(node, finalize=()):
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+SETTING_KEYS = ('perception', 'map_mode', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
+                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu',
+                'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
+
+
+def code_version():
+    """Commit hash of the source tree this node runs from (reads .git directly), or 'unknown'."""
+    from pathlib import Path
+    for root in Path(__file__).resolve().parents:
+        git = root / '.git'
+        if git.is_dir():
+            try:
+                head = (git / 'HEAD').read_text().strip()
+                if head.startswith('ref:'):
+                    ref = git / head[5:]
+                    head = ref.read_text().strip() if ref.exists() else head
+                return head[:7]
+            except OSError:
+                return 'unknown'
+    return 'unknown'
+
+
+def log_settings(node):
+    """One startup line with the settings that decide what perception does, and the code version,
+    so a result folder always says what ran (rule.yaml values can't be seen in the command line)."""
+    vals = []
+    for k in SETTING_KEYS:
+        try:
+            vals.append(f'{k}={node.get_parameter(k).value}')
+        except Exception:
+            pass
+    node.get_logger().info(f'settings: {" ".join(vals)} code={code_version()}')
