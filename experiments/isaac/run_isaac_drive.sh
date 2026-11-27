@@ -7,7 +7,7 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
 Usage: run_isaac_drive.sh --map official|JSON --out DIR [--run-user|--run-split|--map-dump]
                           [--replay-speed V] [--profile-overlay YAML] [renderer options]
 Environment: ISAAC_HOME, LAB_NAME, ROS_DOMAIN_ID (90–109), ISAAC_HOST, ISAAC_BIND,
-ISAAC_HOLD (wall periods per sim tick, default 1), ISAAC_X_FAR (camera BEV range [m], default 0.85), ISAAC_FOLLOWER_ARGS (extra ROS args for the follower, e.g. "-p perception:=depth -p depth.model_path:=/ws/...onnx").
+ISAAC_HOLD (wall periods per sim tick, default 1), ISAAC_X_FAR / ISAAC_Y_HALF (camera BEV range / half width [m], default 1.3 / 0.8), ISAAC_FOLLOWER_ARGS (extra ROS args for the follower, e.g. "-p perception:=depth -p depth.model_path:=/ws/...onnx").
 Use --run-user for a follower with no Gazebo truth logger.
 Use --run-split for the same follower as four nodes (perception, map, planning, control;
 docs/architecture/NODE_SPLIT.md). It needs line_follower_interfaces built in /ws/install.
@@ -130,7 +130,7 @@ source /opt/ros/jazzy/setup.bash
 cd /ws
 exec 9>/tmp/line-follower-bench-"$ROS_DOMAIN_ID".lock
 flock -n 9 || { echo "Bench domain $ROS_DOMAIN_ID is in use" >&2; exit 1; }
-export LF_PARAMS=/ws/src/line_follower/config/rule.yaml LF_X_FAR=${ISAAC_X_FAR:-0.85} LF_Y_HALF=${ISAAC_Y_HALF:-0.55}
+export LF_PARAMS=/ws/src/line_follower/config/rule.yaml LF_X_FAR=${ISAAC_X_FAR:-1.3} LF_Y_HALF=${ISAAC_Y_HALF:-0.8}
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 run_dir=$(mktemp -d /tmp/isaac-drive.XXXXXX)
 export ROS_LOG_DIR="$run_dir/ros" GZ_PARTITION="isaac_drive_${run_dir##*.}"
@@ -198,7 +198,7 @@ exit "$status"
 plog=
 if [[ ${ISAAC_PERCEPTION_LOG:-1} != 0 && $out == "$root"/* ]]; then plog=/ws/${out#"$root"/}/perception_log; fi
 docker_args=(docker exec -i -e "LAB_NAME=$lab" -e "ROS_DOMAIN_ID=$domain" -e "FOLLOWER_ARGS=${ISAAC_FOLLOWER_ARGS:-}" -e "ISAAC_HOLD=${ISAAC_HOLD:-1}" -e "LF_PERCEPTION_LOG=$plog"
-    -e "ISAAC_STARTUP_SECONDS=${ISAAC_STARTUP_SECONDS:-900}" -e "ISAAC_X_FAR=${ISAAC_X_FAR:-0.85}" -e "ISAAC_Y_HALF=${ISAAC_Y_HALF:-0.55}"
+    -e "ISAAC_STARTUP_SECONDS=${ISAAC_STARTUP_SECONDS:-900}" -e "ISAAC_X_FAR=${ISAAC_X_FAR:-1.3}" -e "ISAAC_Y_HALF=${ISAAC_Y_HALF:-0.8}"
     -e "ISAAC_DUMP_DIR=$dump_dir"
     -e ROS2CLI_NO_DAEMON=1 "$lab" bash -c "exec 3<&0
 $container_script" isaac-drive "$profile" "$relay_host" "$port")
