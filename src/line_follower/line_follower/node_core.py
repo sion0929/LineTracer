@@ -62,6 +62,8 @@ def declare_follower_parameters(node):
     node.declare_parameter('map_near_priority', False)   # a frame rewrites a cell only from about as near or nearer
     node.declare_parameter('map_near_erase', 0)          # near priority: a miss erases a line only from this much nearer (confidence 0-255), 0 = off
     node.declare_parameter('map_near_margin', 20)        # confidence slack (0-255) for the near-priority test
+    node.declare_parameter('map_far_confirm', 0)         # near priority: a line seen only from far (confidence < map_far_conf) enters after this many sightings in a row, 0 = off
+    node.declare_parameter('map_far_conf', 180)
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)
     node.declare_parameter('rule.bh_min', 30.0, rng(0.0, 255.0, 'black-hat: darker than the local ground by more than this [grey levels]'))
@@ -461,7 +463,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'rule.method', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
+SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_far_confirm', 'rule.method', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
 
