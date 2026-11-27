@@ -56,7 +56,8 @@ def declare_follower_parameters(node):
     node.declare_parameter('steady_pitch_deg', 3.0, rng(0.0, 20.0, 'max |pitch| for the full camera range [deg]'))
     node.declare_parameter('x_far_unsteady', 0.50, rng(0.3, 1.0, 'camera range while rocking / on a hill [m]'))
     node.declare_parameter('image_delay', 0.0, rng(0.0, 0.3, 'image stamp minus the actual capture time [s] (real camera latency), 0 in Isaac / Gazebo'))
-    node.declare_parameter('search_creep', 0.0, rng(0.0, 1.0, 'no path: drive straight this far before turning on the spot to search [m] (0 = turn at once; the old behaviour was 0.35)'))
+    node.declare_parameter('search_creep', 0.35, rng(0.0, 1.0, 'no path: drive straight this far before turning on the spot to search [m] (0 = turn at once: lost the first right-angle corner in 5-8 of 10 laps)'))
+    node.declare_parameter('search_follow_turn', False)   # search turns toward the last turn direction (False: always left, as before)
     node.declare_parameter('sharp_turn_v', 0.06, rng(0.0, 0.3, 'forward speed while turning toward a target more than 60 deg off the heading [m/s] (0 = on the spot: left the line at the first right-angle corner in 4/5 laps)'))
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)
@@ -371,7 +372,8 @@ class ControlLoop:
             self.v_cmd = v_min if creep else 0.0
             # turn toward the side the robot was last turning to: losing the path in a corner
             # means the line went that way (always turning left lost right-hand corners)
-            self.w_cmd = 0.0 if creep else 0.8 * getattr(self, 'last_turn', 1.0)
+            turn = getattr(self, 'last_turn', 1.0) if self.get_parameter('search_follow_turn').value else 1.0
+            self.w_cmd = 0.0 if creep else 0.8 * turn
             cmd.linear.x, cmd.angular.z = self.v_cmd, self.w_cmd
             self.cmd_pub.publish(cmd)
             return
