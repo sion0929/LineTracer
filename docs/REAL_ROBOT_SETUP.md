@@ -67,7 +67,7 @@
 4. jetson-io로 IMX219-A 켜기 → 재부팅 → `/dev/video0` → GStreamer로 한 장 저장.
 5. 카메라 래퍼를 우리 설정(위 2–4번)으로 띄우기 → `ros2 topic hz /camera/image_raw` 30 Hz, 640×480 확인.
 6. 체커보드 보정, 장착 높이·피치 실측 → 실물 파라미터.
-7. `experiments/jetson/robot.launch.py`로 인지 노드 실행, `/line_follower/debug`로 선 검출 확인 (바퀴 끈 상태).
+7. 한 줄 실행: `ros2 launch line_follower robot.launch.py` — 카메라(`csi_camera`, 1640×1232@30 → 640×480), 라이다 없는 베이스(`turtlebot3_node`가 설치돼 있으면), 20초 뒤 follower. 인자: `camera:=false`, `base:=false`, `mode:=split`, `start_delay:=20.0`. 시작 로그의 `settings:` 줄과 `ros2 param get /follower_node x_far_slope`로 설정을 확인하고, `/line_follower/debug`로 선 검출을 본다(바퀴 끈 상태). 컨테이너에서 확인함(2026-11-27): 지연 동작, `use_sim_time=False`, 베이스 미설치 경고.
 8. `docs/REAL_ROBOT_TEST.md` 순서로 정지·직진 기록 → 잡음 측정 → 저속 주행.
 
 ## 4. 시스템 변경 주의

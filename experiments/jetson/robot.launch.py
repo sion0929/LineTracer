@@ -1,54 +1,67 @@
-"""Real-robot launch for the Python line_follower node (no Gazebo, no ros_gz).
+"""Real robot, one line (rule R3): camera + base + line follower, the follower starts after 20 s.
 
-Installed into the line_follower package share by
-experiments/jetson/Dockerfile.jazzy-l4t, so on the Orin the command is:
+    ros2 launch line_follower robot.launch.py [mode:=single|split] [camera:=true] [base:=true]
+                                              [start_delay:=20.0] [params_file:=<robot.yaml>]
 
-    ros2 launch line_follower robot.launch.py
-
-The camera driver is expected to publish sensor_msgs/Image on /camera/image_raw.
-The base driver is expected to consume /cmd_vel and publish /odom and /imu.
+- camera:=true  starts our CSI camera node (line_follower csi_camera: IMX219 1640x1232@30 -> 640x480).
+- base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
+                /odom, /imu, /cmd_vel over the OpenCR) when the package is installed; otherwise a
+                warning and the base must be started by hand.
+- mode:=split   runs the four split nodes (docs/NODE_DEV_GUIDE.md) instead of follower_node.
+The start log of the follower prints the perception settings and the code version.
+Installed into the line_follower share by experiments/jetson/Dockerfile.jazzy-l4t.
 """
 import os
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, TimerAction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+def _nodes(context):
+    lc = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
+    params = lc('params_file')
+    common = {'use_sim_time': False}
+    out = []
+    if lc('camera') == 'true':
+        out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
+                        output='screen', parameters=[{'sensor_id': int(lc('sensor_id'))}]))
+    if lc('base') == 'true':
+        try:
+            share = get_package_share_directory('turtlebot3_bringup')
+            get_package_share_directory('turtlebot3_node')
+            model = lc('tb3_model')
+            out.append(Node(package='turtlebot3_node', executable='turtlebot3_ros', output='screen',
+                            parameters=[os.path.join(share, 'param', f'{model}.yaml')],
+                            arguments=['-i', lc('usb_port')]))
+        except PackageNotFoundError:
+            out.append(LogInfo(msg='[robot.launch] turtlebot3_node is not installed: start the base '
+                                   '(OpenCR: /odom, /imu, /cmd_vel) separately'))
+    if lc('mode') == 'split':
+        from line_follower.split.params import SPLIT_NODES, write_all_nodes
+        split_params = write_all_nodes(params)
+        follower = [Node(package='line_follower', executable=n, name=n, output='screen',
+                         parameters=[split_params, common]) for n in SPLIT_NODES]
+    else:
+        follower = [Node(package='line_follower', executable='follower_node', name='follower_node',
+                         output='screen', parameters=[params, common])]
+    out.append(TimerAction(period=float(lc('start_delay')), actions=follower))
+    return out
+
+
 def generate_launch_description():
-    # Same perception/IMU settings as the evaluated V0-NearRule640 (rule.yaml minus sim time and
-    # the track-specific speed_profile). Command-line args below override the file.
     params_file = os.path.join(get_package_share_directory('line_follower'), 'config', 'robot.yaml')
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=params_file),
-        DeclareLaunchArgument('camera_topic', default_value='/camera/image_raw',
-                              description='sensor_msgs/Image from the CSI-2 or USB camera'),
-        DeclareLaunchArgument('odom_topic', default_value='/odom'),
-        DeclareLaunchArgument('imu_topic', default_value='/imu'),
-        DeclareLaunchArgument('cmd_vel_topic', default_value='/cmd_vel'),
-        DeclareLaunchArgument('perception', default_value='rule',
-                              description='rule | depth | hybrid (see docs/VERSIONS.md)'),
-        DeclareLaunchArgument('controller', default_value='rule'),
-        DeclareLaunchArgument('restore_model', default_value='',
-                              description='ONNX line-restoration model; empty (default) = off'),
-        Node(
-            package='line_follower',
-            executable='follower_node',
-            name='follower_node',
-            output='screen',
-            parameters=[LaunchConfiguration('params_file'), {
-                'use_sim_time': False,
-                'perception': LaunchConfiguration('perception'),
-                'controller': LaunchConfiguration('controller'),
-                'restore_model': LaunchConfiguration('restore_model'),
-            }],
-            remappings=[
-                ('/camera/image_raw', LaunchConfiguration('camera_topic')),
-                ('/odom', LaunchConfiguration('odom_topic')),
-                ('/imu', LaunchConfiguration('imu_topic')),
-                ('/cmd_vel', LaunchConfiguration('cmd_vel_topic')),
-            ],
-        ),
+        DeclareLaunchArgument('mode', default_value='single', description='single | split'),
+        DeclareLaunchArgument('camera', default_value='true'),
+        DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
+        DeclareLaunchArgument('base', default_value='true'),
+        DeclareLaunchArgument('tb3_model', default_value='waffle_pi'),
+        DeclareLaunchArgument('usb_port', default_value='/dev/ttyACM0'),
+        DeclareLaunchArgument('start_delay', default_value='20.0',
+                              description='the follower starts this long after launch (rule R3)'),
+        OpaqueFunction(function=_nodes),
     ])
