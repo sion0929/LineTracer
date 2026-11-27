@@ -54,6 +54,9 @@ def declare_follower_parameters(node):
     node.declare_parameter('steady_rock', 0.08, rng(0.0, 1.0, 'max body rocking for the full camera range'))
     node.declare_parameter('steady_pitch_deg', 3.0, rng(0.0, 20.0, 'max |pitch| for the full camera range [deg]'))
     node.declare_parameter('x_far_unsteady', 0.50, rng(0.3, 1.0, 'camera range while rocking / on a hill [m]'))
+    node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
+    node.declare_parameter('rise_cut_s0', 0.05, rng(0.0, 0.3, 'rise cut only when the near ground is level within this slope'))
+    node.declare_parameter('rise_cut_margin', 0.0, rng(-0.2, 0.3, 'range kept beyond the bend [m]'))
     node.declare_parameter('hill_memory', False)        # remember climbed hills; flat-ground frames write no line there
     node.declare_parameter('slope_y_half', 0.0, rng(0.0, 0.6, 'on a climb / descent keep line cells only within this lateral distance [m], 0 = off'))
     node.declare_parameter('x_far_slope', 0.0, rng(0.0, 1.0, 'camera range on a slope only (|pitch| >= steady_pitch_deg) [m], 0 = use x_far_unsteady'))

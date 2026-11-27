@@ -90,6 +90,17 @@ class PerceptionStage:
         if (deck > 0.0 and not symmetric
                 and (getattr(node, 'on_deck', False) or getattr(node, 'elev', 0.0) > 0.01)):
             x_far = min(x_far, deck)
+        rise = gp('rise_cut_ds').value
+        node.rise_cut = None
+        if rise > 0.0 and getattr(node, 'slope_state', 'flat') == 'flat':
+            # standing on flat ground but the ground ahead rises (the foot of a ramp, seen by the
+            # line getting wider than a flat floor would make it): only trust the view up to the
+            # bend. A wrong guess only shortens the view; it never projects anything wrongly.
+            prof_r, _ = terrain.estimate(gray, REST_PITCH, gp('terrain_calib').value)
+            if (prof_r is not None and prof_r.b is not None and prof_r.ds > rise
+                    and abs(prof_r.s0) < gp('rise_cut_s0').value and prof_r.b < x_far):
+                x_far = min(x_far, max(vision.X_NEAR + 0.05, prof_r.b + gp('rise_cut_margin').value))
+                node.rise_cut = x_far
         add_only = None
         if (not steady and gp('far_add_unsteady').value and x_far < vision.X_FAR
                 and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value)):
