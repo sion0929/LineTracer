@@ -156,5 +156,5 @@ def _synthetic_log(believed_pitch, true_pitch=0.0):
 def test_pitch_self_calibration_finds_the_error(error_deg):
     module = _calibration_module()
     log = _synthetic_log(math.radians(error_deg))
-    found = math.degrees(module.self_calibrate(log, vision))
+    found = math.degrees(module.self_calibrate(log, vision, window=5.0))   # the synthetic drive is 1.2 m: one piece
     assert found == pytest.approx(error_deg, abs=0.15)

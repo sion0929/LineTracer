@@ -203,14 +203,44 @@ def pitch_concentration(log, delta, vision, step=0.02, cell=0.005):
     return float((hits * hits).sum() / hits.sum())
 
 
-def self_calibrate(log, vision, span_deg=2.0, step=0.02):
-    """Pitch correction [rad] (true camera pitch = logged pitch - correction): 0.25 deg grid over
-    +-span_deg, then 0.1 deg around the best."""
-    def score(deg):
-        return pitch_concentration(log, math.radians(deg), vision, step)
-    coarse = max(np.arange(-span_deg, span_deg + 1e-9, 0.25), key=score)
-    fine = max(np.arange(coarse - 0.2, coarse + 0.2 + 1e-9, 0.1), key=score)
-    return math.radians(round(float(fine), 2))
+def self_calibrate(log, vision, span_deg=2.0, step=0.02, window=1.0, min_frames=20):
+    """Pitch correction [rad] (true camera pitch = logged pitch - correction).
+
+    The drive is cut into `window`-metre pieces; each piece votes for the correction that stacks
+    its line observations best (0.25 deg grid over +-span_deg, then 0.1 deg around it) and the
+    median vote is returned. One piece can be misleading (turning slowly through a corner keeps
+    lines at the same distance and favoured ~0 in Isaac closed-loop logs); the median is not."""
+    used = log['used'].astype(bool)
+    travel = np.asarray(log['travel'], float)
+    t_max = float(travel[used].max()) if used.any() else 0.0
+    votes = []
+    for a in np.arange(0.0, t_max, window):
+        piece = dict(log)
+        piece['used'] = used & (travel > a) & (travel <= a + window)
+        if int(piece['used'].sum()) < min_frames:
+            continue
+
+        def score(deg, piece=piece):
+            return pitch_concentration(piece, math.radians(deg), vision, step)
+        # candidates are offset by half a step so none is exactly 0: at 0 the warp is the identity
+        # and keeps every mask pixel while every other candidate is resampled
+        grid = np.arange(-span_deg + 0.125, span_deg, 0.25)
+        scores = np.array([score(d) for d in grid])
+        k = int(np.argmax(scores))
+        # weight = how much the best stands out from the candidates 0.75 deg either side (a piece
+        # with only straight lines, or one whose score just slopes one way, has no clear peak)
+        side = [scores[j] for j in (k - 3, k + 3) if 0 <= j < len(grid)]
+        weight = scores[k] - max(side) if len(side) == 2 else 0.0
+        if weight <= 0:
+            continue
+        best = max(np.arange(grid[k] - 0.15, grid[k] + 0.15 + 1e-9, 0.1), key=score)
+        votes.append((best, weight))
+    if not votes:
+        raise ValueError('not enough driving with corners in the log for pitch self-calibration')
+    votes.sort()
+    cum = np.cumsum([w for _, w in votes])
+    median = votes[int(np.searchsorted(cum, cum[-1] / 2.0))][0]      # weighted median
+    return math.radians(round(float(median), 2))
 
 
 def main(argv=None):
