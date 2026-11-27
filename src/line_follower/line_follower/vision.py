@@ -2,12 +2,16 @@
 
 Robot frame: x forward from the wheel axle, y to the left.
 Camera: 76 mm ahead of the axle, 103 mm above the ground, looking straight ahead.
+
+LF_CAMERA_CALIB names a YAML file with real-camera intrinsics / mounting; if set it
+overrides the defaults below at import time (fx, cx, cy, cam_h, cam_x, pitch, dist).
 """
 import math
 import os
 
 import numpy as np
 import cv2
+import yaml
 
 CAM_X = 0.076
 CAM_H = 0.103
@@ -15,6 +19,39 @@ HFOV = 1.085595
 W, H = 640, 480
 FX = (W / 2.0) / math.tan(HFOV / 2.0)
 CX, CY = (W - 1) / 2.0, (H - 1) / 2.0
+MOUNT_PITCH = 0.0            # camera pitch relative to the body [rad], positive = nose up
+CALIB_FILE = ''              # LF_CAMERA_CALIB value used for this import ('' = defaults)
+_DIST = ()                   # OpenCV distortion coefficients (k1, k2, p1, p2[, k3])
+
+CALIB_FILE = os.environ.get('LF_CAMERA_CALIB', '')
+if CALIB_FILE:
+    try:
+        with open(CALIB_FILE, encoding='utf-8') as _f:
+            _calib = yaml.safe_load(_f)
+    except Exception as _exc:
+        raise ValueError(f'camera calibration {CALIB_FILE!r}: {_exc}') from _exc
+    if _calib is None:
+        _calib = {}
+    if not isinstance(_calib, dict):
+        raise ValueError(f'camera calibration {CALIB_FILE!r}: expected a mapping at top level')
+    try:
+        if _calib.get('fx') is not None:
+            FX = float(_calib['fx'])
+            HFOV = 2.0 * math.atan((W / 2.0) / FX)
+        if _calib.get('cx') is not None:
+            CX = float(_calib['cx'])
+        if _calib.get('cy') is not None:
+            CY = float(_calib['cy'])
+        if _calib.get('cam_h') is not None:
+            CAM_H = float(_calib['cam_h'])
+        if _calib.get('cam_x') is not None:
+            CAM_X = float(_calib['cam_x'])
+        if _calib.get('pitch') is not None:
+            MOUNT_PITCH = float(_calib['pitch'])
+        if _calib.get('dist') is not None:
+            _DIST = tuple(float(v) for v in _calib['dist'])
+    except (TypeError, ValueError, ZeroDivisionError) as _exc:
+        raise ValueError(f'camera calibration {CALIB_FILE!r}: {_exc}') from _exc
 
 RES = 0.005                  # metres per BEV / map cell
 X_NEAR = 0.31                # forward range seen by the camera (from the axle)
@@ -23,6 +60,23 @@ X_FAR = float(os.environ.get('LF_X_FAR', '0.85'))
 Y_HALF = 0.55
 BW = int(round(2 * Y_HALF / RES))
 BH = int(round((X_FAR - X_NEAR) / RES))
+
+
+_undistort_maps = {}
+
+
+def undistort(img):
+    """Remove lens distortion when a calibration supplied coefficients; else return img itself."""
+    if not _DIST:
+        return img
+    h, w = img.shape[:2]
+    maps = _undistort_maps.get((h, w))
+    if maps is None:
+        k = np.array([[FX, 0.0, CX], [0.0, FX, CY], [0.0, 0.0, 1.0]], np.float64)
+        maps = cv2.initUndistortRectifyMap(k, np.array(_DIST, np.float64), None, k, (w, h),
+                                           cv2.CV_16SC2)
+        _undistort_maps[(h, w)] = maps
+    return cv2.remap(img, maps[0], maps[1], interpolation=cv2.INTER_LINEAR)
 
 
 def ground_to_image(x, y, theta=0.0):

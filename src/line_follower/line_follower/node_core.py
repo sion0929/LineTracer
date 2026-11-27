@@ -22,6 +22,7 @@ try:
 except ImportError:          # pure-python tests: only the math below is used
     Twist = FloatingPointRange = ParameterDescriptor = None
 
+from . import vision
 from .perception.stage import REST_PITCH
 
 
@@ -295,24 +296,27 @@ class PoseEstimator(Frames):
         if len(self.imu) > 400:
             del self.imu[:200]
 
-    def imu_pitch_at(self, ts):
-        """Raw IMU body pitch nearest to time ts (nose up > 0)."""
+    def body_pitch_at(self, ts):
+        """Raw IMU body pitch nearest to time ts (nose up > 0), without the camera mount offset."""
         if not self.imu:
             return REST_PITCH
         k = min(range(len(self.imu) - 1, max(-1, len(self.imu) - 80), -1), key=lambda i: abs(self.imu[i][0] - ts))
         return self.imu[k][1]
 
+    def imu_pitch_at(self, ts):
+        """IMU body pitch nearest to time ts plus the camera mount pitch (nose up > 0)."""
+        return self.body_pitch_at(ts) + vision.MOUNT_PITCH
+
     def pitch_at(self, ts):
         """Camera pitch relative to the ground at time ts.
 
-        On flat ground this is the IMU pitch (the body rocks when accelerating / braking).
-        On the hill the ground itself is tilted, so the IMU says nothing about the angle
-        between camera and ground: the rest value is used there.
+        On flat ground this is the IMU pitch plus the camera mount pitch (the body rocks
+        when accelerating / braking). On the hill the ground itself is tilted, so the IMU
+        says nothing about the angle between camera and ground: the rest value is used there.
         """
         if not self.imu or abs(self.pitch_f) > math.radians(3.0):
-            return REST_PITCH
-        k = min(range(len(self.imu) - 1, max(-1, len(self.imu) - 80), -1), key=lambda i: abs(self.imu[i][0] - ts))
-        return self.imu[k][1]
+            return REST_PITCH + vision.MOUNT_PITCH
+        return self.body_pitch_at(ts) + vision.MOUNT_PITCH
 
 
 class ControlLoop:

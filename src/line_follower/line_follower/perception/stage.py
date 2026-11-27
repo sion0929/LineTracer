@@ -24,6 +24,7 @@ from .log import PerceptionLog
 from .slope import HillMemory, SlopeTracker, middle_band
 
 REST_PITCH = math.radians(0.33)   # nose-up tilt of the robot standing on flat ground
+CAM_REST = REST_PITCH + vision.MOUNT_PITCH   # camera resting pitch (body tilt + mount)
 
 
 class PerceptionStage:
@@ -67,6 +68,8 @@ class PerceptionStage:
         if gray.shape != (vision.H, vision.W):
             gray = cv2.resize(gray, (vision.W, vision.H))
             bgr = cv2.resize(bgr, (vision.W, vision.H))
+        bgr = vision.undistort(bgr)
+        gray = vision.undistort(gray)
         ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         # real cameras stamp the frame when it is published, after exposure and transfer: the
         # ground was seen image_delay seconds earlier (Isaac stamps the capture instant: 0)
@@ -99,7 +102,7 @@ class PerceptionStage:
             # standing on flat ground but the ground ahead rises (the foot of a ramp, seen by the
             # line getting wider than a flat floor would make it): only trust the view up to the
             # bend. A wrong guess only shortens the view; it never projects anything wrongly.
-            prof_r, _ = terrain.estimate(gray, REST_PITCH, gp('terrain_calib').value)
+            prof_r, _ = terrain.estimate(gray, CAM_REST, gp('terrain_calib').value)
             if (prof_r is not None and prof_r.b is not None and prof_r.ds > rise
                     and abs(prof_r.s0) < gp('rise_cut_s0').value and prof_r.b < x_far):
                 x_far = min(x_far, max(vision.X_NEAR + 0.05, prof_r.b + gp('rise_cut_margin').value))
@@ -119,23 +122,23 @@ class PerceptionStage:
         bend_z = gp('terrain_bend_z').value
         if not on_hill and bend_z > 0.0:
             # standing level (ramp deck, foot of a ramp) but the ground ahead drops or rises
-            prof_b, _ = terrain.estimate(gray, REST_PITCH, gp('terrain_calib').value)
+            prof_b, _ = terrain.estimate(gray, CAM_REST, gp('terrain_calib').value)
             if (prof_b is not None and prof_b.b is not None
                     and abs(prof_b.ds) * max(0.0, vision.X_FAR - prof_b.b) > bend_z):
-                line, valid = terrain.line_mask_profile(gray, REST_PITCH, prof_b, x_far)
+                line, valid = terrain.line_mask_profile(gray, CAM_REST, prof_b, x_far)
                 out = PerceptionOutput(line=line, valid=valid, obstacle=None)
                 add_only = None
         if on_hill and gp('terrain_hill').value:
             # the ground ahead is not the plane the robot stands on (crest / foot of a ramp):
             # measure its height profile from the line width instead of assuming a plane
-            prof, _ = terrain.estimate(gray, REST_PITCH, gp('terrain_calib').value)
+            prof, _ = terrain.estimate(gray, CAM_REST, gp('terrain_calib').value)
             if prof is not None:
                 node.terrain_prof, node.terrain_t = prof, ts
             elif ts - getattr(node, 'terrain_t', -9.0) < 0.4:
                 prof = node.terrain_prof
             if prof is not None:
                 xt = min(vision.X_FAR, gp('x_far_terrain').value)
-                line, valid = terrain.line_mask_profile(gray, REST_PITCH, prof, xt)
+                line, valid = terrain.line_mask_profile(gray, CAM_REST, prof, xt)
                 out = PerceptionOutput(line=line, valid=valid, obstacle=None)
                 add_only = None
         elev = getattr(node, 'elev', 0.0)
@@ -144,18 +147,18 @@ class PerceptionStage:
             # deck edge from the climb instead of shortening the view
             edge_offset = gp('deck_edge_offset').value
             ground = lambda xs: self.slope.deck_ground(xs, elev, edge_offset)
-            line, valid = terrain.line_mask_profile(gray, REST_PITCH, ground, vision.X_FAR)
+            line, valid = terrain.line_mask_profile(gray, CAM_REST, ground, vision.X_FAR)
             out = PerceptionOutput(line=line, valid=valid, obstacle=None)
         if out is None and gp('imu_floor').value and (on_hill or elev > gp('imu_floor_min_h').value):
             # the floor ahead is level in the world: in the body frame it lies at
             # z = -(h + x sin b) / cos b (h: wheel height above the floor, b: IMU body pitch).
             # The ground ahead is the higher of the plane under the wheels and that floor.
-            b = node.imu_pitch_at(ts) - REST_PITCH
+            b = node.body_pitch_at(ts) - REST_PITCH
             cb, sb = math.cos(b), math.sin(b)
 
             def ground(xs, h=elev, cb=cb, sb=sb):
                 return np.maximum(0.0, (-h - xs * sb) / cb)
-            line, valid = terrain.line_mask_profile(gray, REST_PITCH, ground, min(x_far, vision.X_FAR))
+            line, valid = terrain.line_mask_profile(gray, CAM_REST, ground, min(x_far, vision.X_FAR))
             out = PerceptionOutput(line=line, valid=valid, obstacle=None)
         far = None
         node.far_stats = getattr(node, 'far_stats', [0, 0])
