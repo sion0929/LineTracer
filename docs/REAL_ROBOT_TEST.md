@@ -288,6 +288,8 @@ python3 experiments/real/analyze_static.py \
 | 좁은 시야 | V7 + 시야 앞 0.85 m, 좌우 ±0.55 m | 환경 변수 `LF_X_FAR=0.85 LF_Y_HALF=0.55`(모든 노드에 같게) + `real_day1_nosync.yaml` |
 | V8 지도 규칙 | V7 + 가까운 쪽 우선 + 먼 선 3연속 확인 | `real_day1_nosync.yaml` 다음에 `v8_map.yaml` |
 
+**피치 자동 보정 (짝 비교 전에 먼저):** 피치가 1° 틀리면 지도 정밀도가 0.41까지 떨어지고 Isaac 폐루프가 0/6이다(`docs/VERSIONS.md` "카메라 피치 오차 견딤 시험"). 코너가 몇 개 있는 코스를 천천히 8 m 이상 한 번 달리며 인지 로그를 남기고(`LF_PERCEPTION_LOG=<폴더>`), `python3 experiments/jetson/calibrate_camera.py selfcal --log <폴더> --calib <지금 calib.yaml> --out <새 calib.yaml>`로 피치를 고친다. 보정값이 0.1° 이하가 될 때까지 새 calib로 한 번 더 달려 확인한다. 언덕 구간 프레임은 자동으로 뺀다.
+
 판정 (정지 상태, 바닥 테이프):
 - 0.5 m·1.0 m 지점 테이프의 BEV 위치 오차가 2 cm 이하인지 본다. 1.0 m에서 2 cm를 넘고 0.5 m에서는 괜찮으면 피치·높이 보정(`calibrate_camera.py mount`)을 다시 하고, 그래도 넘으면 좁은 시야를 기본으로 쓴다.
 - 제자리 회전 bag과 저속 주행 bag으로 지도를 다시 만들어 정밀도를 비교한다(`perception_log_tool.py rebuild`). 정밀도 0.95 이상인 설정 가운데 재현율이 가장 높은 것을 고른다.

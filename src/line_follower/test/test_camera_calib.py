@@ -125,3 +125,36 @@ def test_mount_estimation_on_a_synthetic_floor_board(pitch, monkeypatch):
     assert result['cam_h'] == pytest.approx(0.103, abs=0.003)
     assert result['pitch'] == pytest.approx(pitch, abs=math.radians(0.5))
     assert result['cam_x'] == pytest.approx(0.076, abs=0.003)
+
+
+def _synthetic_log(believed_pitch, true_pitch=0.0):
+    """Perception-log-like dict: an L-shaped floor line seen while driving towards its corner.
+    BEV masks are made with the believed pitch from images rendered with the true pitch."""
+    pts = [(x, 0.0) for x in np.arange(0.0, 1.6, 0.005)] + [(1.6, y) for y in np.arange(0.0, 0.8, 0.005)]
+    frames = {'line': [], 'valid': [], 'pose': [], 'pitch': [], 'travel': [], 'used': []}
+    for k, px in enumerate(np.arange(0.0, 1.2, 0.03)):
+        for yaw in (0.0, 0.25, -0.25):
+            img = np.full((vision.H, vision.W), 200, np.uint8)
+            c, s = math.cos(yaw), math.sin(yaw)
+            for wx, wy in pts:
+                rx, ry = c * (wx - px) + s * wy, -s * (wx - px) + c * wy
+                if rx > vision.X_NEAR - 0.05:
+                    u, v = vision.ground_to_image(rx, ry, true_pitch)
+                    if 0 <= u < vision.W and 0 <= v < vision.H:
+                        cv2.circle(img, (int(u), int(v)), 2, 20, -1)
+            bev, valid = vision.bev_warp(img, believed_pitch)
+            frames['line'].append((bev < 100) & (valid > 0))
+            frames['valid'].append(valid > 0)
+            frames['pose'].append((px, 0.0, yaw))
+            frames['pitch'].append(believed_pitch)
+            frames['travel'].append(px + 0.01 * (yaw != 0.0))
+            frames['used'].append(True)
+    return {k: np.asarray(v) for k, v in frames.items()}
+
+
+@pytest.mark.parametrize('error_deg', [0.0, 1.0, -1.0])
+def test_pitch_self_calibration_finds_the_error(error_deg):
+    module = _calibration_module()
+    log = _synthetic_log(math.radians(error_deg))
+    found = math.degrees(module.self_calibrate(log, vision))
+    assert found == pytest.approx(error_deg, abs=0.15)

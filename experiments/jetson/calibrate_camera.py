@@ -11,6 +11,13 @@ x축(전방), 열(column)은 +y(좌측) 방향을 따라 놓였다고 가정한�
 차축 기준 카메라 전방 오프셋(`cam_x`), 바닥 위 높이(`cam_h`), 카메라 피치(`pitch`, 위쪽이
 양수)를 계산하고, 참고용으로 yaw/roll을 출력한다. 입력 calib.yaml의 기존 키는 그대로 둔다.
 
+`selfcal` 서브커맨드는 정답 없이 주행 로그만으로 카메라 피치를 보정한다. 인지 로그
+(`LF_PERCEPTION_LOG`로 남긴 폴더)의 BEV 선 마스크를 후보 피치 보정값마다 다시 투영해 odom 지도에
+쌓고, 같은 선이 같은 칸에 가장 많이 겹치는 보정값을 고른다(피치가 틀리면 같은 선을 다른 거리에서
+볼 때 다른 자리에 찍혀 선이 두꺼워진다). 직선만 달린 구간에는 정보가 거의 없으니 코너가 몇 개 있는
+주행(약 6 m 이상)을 쓴다. 결과의 `pitch`를 `--calib` 파일에 써서 `--out`으로 저장한다. Isaac 검증 맵
+10개에서 ±1° 오차를 30/30회 0.1° 안으로 찾았다(`docs/VERSIONS.md`).
+
 YAML 키의 의미: `fx`는 초점거리(픽셀, fy도 같은 값으로 쓴다), `cx`/`cy`는 주점(픽셀),
 `dist`는 OpenCV 왜곡 계수 k1, k2, p1, p2, k3, `cam_h`는 바닥에서 본 카메라 높이(m),
 `cam_x`는 차축에서 전방으로 떨어진 거리(m), `pitch`는 카메라가 위를 보는 각도(rad, 위가 +),
@@ -155,6 +162,57 @@ def estimate_mount(image, calib, board, square, board_x, board_y):
     }
 
 
+def _bev_homography(vision, theta):
+    src = np.float32([vision.ground_to_image(x, y, theta) for x, y in vision._GP])
+    return cv2.getPerspectiveTransform(src, vision._DST)
+
+
+def pitch_concentration(log, delta, vision, step=0.02, cell=0.005):
+    """How tightly the logged line observations stack in the odom map after re-projecting every
+    BEV mask with the camera pitch lowered by delta [rad] (larger = more consistent)."""
+    xs = vision.X_FAR - (np.arange(vision.BH) + 0.5) * vision.RES
+    ys = vision.Y_HALF - (np.arange(vision.BW) + 0.5) * vision.RES
+    gx, gy = np.meshgrid(xs, ys, indexing='ij')
+    keys = []
+    # one frame per `step` metres driven: standing still (the 20 s start wait) stacks the same view
+    # on the same cells for any pitch and drowns the signal
+    frames, last = [], -1.0
+    flat = log['used'].astype(bool)
+    if 'slope' in log:          # log format 2: hill frames are projected on a terrain model, not the plane
+        flat &= (np.asarray(log['slope']) == 0) & (np.abs(np.asarray(log['elev'])) < 0.01)
+    for i in np.nonzero(flat)[0]:
+        if float(log['travel'][i]) - last >= step:
+            frames.append(i)
+            last = float(log['travel'][i])
+    for i in frames:
+        theta = float(log['pitch'][i])
+        m = _bev_homography(vision, theta - delta) @ np.linalg.inv(_bev_homography(vision, theta))
+        size = (vision.BW, vision.BH)
+        line = cv2.warpPerspective((log['line'][i] > 0).astype(np.uint8), m, size, flags=cv2.INTER_NEAREST)
+        valid = cv2.warpPerspective((log['valid'][i] > 0).astype(np.uint8), m, size, flags=cv2.INTER_NEAREST)
+        sel = (line > 0) & (valid > 0)
+        x, y, yaw = (float(v) for v in log['pose'][i])
+        c, s = math.cos(yaw), math.sin(yaw)
+        wx = x + c * gx[sel] - s * gy[sel]
+        wy = y + s * gx[sel] + c * gy[sel]
+        keys.append(np.round(wy / cell).astype(np.int64) * 1_000_003 + np.round(wx / cell).astype(np.int64))
+    if not keys:
+        return 0.0
+    _, hits = np.unique(np.concatenate(keys), return_counts=True)
+    hits = hits.astype(np.float64)
+    return float((hits * hits).sum() / hits.sum())
+
+
+def self_calibrate(log, vision, span_deg=2.0, step=0.02):
+    """Pitch correction [rad] (true camera pitch = logged pitch - correction): 0.25 deg grid over
+    +-span_deg, then 0.1 deg around the best."""
+    def score(deg):
+        return pitch_concentration(log, math.radians(deg), vision, step)
+    coarse = max(np.arange(-span_deg, span_deg + 1e-9, 0.25), key=score)
+    fine = max(np.arange(coarse - 0.2, coarse + 0.2 + 1e-9, 0.1), key=score)
+    return math.radians(round(float(fine), 2))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Camera calibration for the line follower.')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -176,8 +234,36 @@ def main(argv=None):
     p_mount.add_argument('--calib', required=True, help='input calib.yaml with intrinsics')
     p_mount.add_argument('--out', required=True, help='output calib.yaml')
 
+    p_self = sub.add_parser('selfcal', help='camera pitch from a driving perception log (no board)')
+    p_self.add_argument('--log', required=True, help='perception log folder (LF_PERCEPTION_LOG)')
+    p_self.add_argument('--calib', default='', help='calib.yaml used while logging (its pitch is corrected)')
+    p_self.add_argument('--out', required=True, help='output calib.yaml')
+    p_self.add_argument('--max-travel', type=float, default=0.0, help='use only the first metres (0 = all)')
+
     args = parser.parse_args(argv)
     try:
+        if args.command == 'selfcal':
+            calib = load_calib(args.calib) if args.calib else {}
+            import os
+            if args.calib:
+                os.environ['LF_CAMERA_CALIB'] = args.calib
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'line_follower'))
+            from line_follower import vision
+            from line_follower.perception.log import load
+            _, log = load(args.log)
+            if args.max_travel:
+                log = dict(log)
+                log['used'] = log['used'] & (log['travel'] <= args.max_travel)
+            if not log['used'].any():
+                raise ValueError(f'no usable frames in {args.log}')
+            delta = self_calibrate(log, vision)
+            old = float(calib.get('pitch', 0.0))
+            calib['pitch'] = old - delta
+            calib['pitch_selfcal_correction'] = delta
+            save_calib(args.out, calib)
+            print(f'pitch correction {math.degrees(delta):+.2f} deg: pitch {old:.4f} -> {calib["pitch"]:.4f} rad '
+                  f'({int(log["used"].sum())} frames) -> {args.out}')
+            return 0
         board = parse_board(args.board)
         if args.command == 'intrinsics':
             data = calibrate_intrinsics(args.images, board, args.square, args.out)
