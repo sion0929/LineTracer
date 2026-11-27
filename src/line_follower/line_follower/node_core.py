@@ -56,6 +56,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('steady_pitch_deg', 3.0, rng(0.0, 20.0, 'max |pitch| for the full camera range [deg]'))
     node.declare_parameter('x_far_unsteady', 0.50, rng(0.3, 1.0, 'camera range while rocking / on a hill [m]'))
     node.declare_parameter('image_delay', 0.0, rng(0.0, 0.3, 'image stamp minus the actual capture time [s] (real camera latency), 0 in Isaac / Gazebo'))
+    node.declare_parameter('search_creep', 0.0, rng(0.0, 1.0, 'no path: drive straight this far before turning on the spot to search [m] (0 = turn at once; the old behaviour was 0.35)'))
     node.declare_parameter('sharp_turn_v', 0.0, rng(0.0, 0.3, 'forward speed while turning toward a target more than 60 deg off the heading [m/s] (0 = on the spot; the old behaviour was v_min)'))
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)
@@ -363,10 +364,10 @@ class ControlLoop:
         rp = [self.to_robot(*p) for p in self.path]
         cmd = Twist()
         if len(rp) < 2:
-            # nothing known ahead: creep straight for a while, then turn to search
+            # nothing known ahead: (optionally creep straight search_creep metres, then) turn on the spot to search
             self.controller.reset()
             self.blind += self.v_cmd * dt
-            creep = self.blind < 0.35
+            creep = self.blind < self.get_parameter('search_creep').value
             self.v_cmd = v_min if creep else 0.0
             self.w_cmd = 0.0 if creep else 0.8
             cmd.linear.x, cmd.angular.z = self.v_cmd, self.w_cmd
