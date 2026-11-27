@@ -276,7 +276,7 @@ class LineMap:
 
     def _clusters(self, X, Y, h, radius, span=_ANGLES):
         """Directions (relative to h) in which the line continues at `radius`."""
-        flags = [self.hit(X + radius * math.cos(h + a), Y + radius * math.sin(h + a)) for a in span]
+        flags = self._ring(X, Y, h, radius, span)
         out, s = [], None
         for i, f in enumerate(flags):
             if f and s is None:
@@ -287,6 +287,20 @@ class LineMap:
         if s is not None:
             out.append(0.5 * (span[s] + span[-1]))
         return out
+
+    def _ring(self, X, Y, h, radius, span):
+        """hit() at every angle of `span` in one vectorised lookup (same cells as hit())."""
+        ang = h + np.asarray(span)
+        i = np.rint((Y + radius * np.sin(ang)) / RES).astype(np.int64) + C0
+        j = np.rint((X + radius * np.cos(ang)) / RES).astype(np.int64) + C0
+        ok = (i >= 0) & (i < SIZE) & (j >= 0) & (j < SIZE)
+        flags = np.zeros(len(ang), bool)
+        ii, jj = i[ok], j[ok]
+        hit = self.grid[ii, jj] > 0
+        if self.restored is not None:
+            hit |= self.restored[ii, jj] > 0
+        flags[ok] = hit
+        return flags.tolist()
 
     def _bridge(self, X, Y, h):
         """The line stops: look a little further ahead for its continuation (map gaps)."""
