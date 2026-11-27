@@ -31,8 +31,15 @@ follower_node:
     # climb (symmetric hill). Held-out test maps: deck map precision 0.672 -> 0.826 (15/15 maps),
     # official track closed loop of this exact setting: 8/10 (both failures at the 12.6 m loop crossing);
     # 10/10 was the earlier Slope40DeckSym2 variant (x_far_unsteady 0.40); one smoke run left the line at 5.64 m.
-    x_far_slope: 0.40       # camera range on a slope only (rocking on flat ground keeps x_far_unsteady 0.50) [m]
+    x_far_slope: 0.36       # camera range on a slope only (rocking on flat ground keeps x_far_unsteady 0.50) [m]
     deck_model: symmetric   # deck: full range, ground ahead from the measured climb (perception/slope.py)
     # V4-NearRule640HillMem (2026-11-27): remember climbed hills; frames from flat ground write no
     # line cells on them (ramp edges / shadow). Held-out test maps: up 0.640 -> 0.801, down 0.660 -> 0.990.
     hill_memory: true
+    # V5-NearRule640Sync (2026-11-27): slopes 0.36 m (test maps deck 0.945 -> 0.999, 15/15), heading at the
+    # image time from the IMU history (node map precision 0.76 -> 0.97 on the official closed loop; the
+    # node used to stamp images with the heading one frame late), shadow-blob width filter (random light
+    # test maps 0.981 -> 0.989, recall unchanged). Official closed loop: 10/10 without / 9/10 with the
+    # width filter (the one stop had the line fully in the map). Dummy control tracking S11 2.20 cm.
+    pose_sync_imu: true
+    rule.max_width_m: 0.05
