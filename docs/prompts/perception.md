@@ -10,7 +10,7 @@
 1. `AGENTS.md` — 팀 규칙 R1–R10, 현재 상태
 2. `docs/NODE_DEV_GUIDE.md`, `docs/architecture/NODE_SPLIT.md` — 노드와 토픽 계약
 3. `docs/PERCEPTION_HANDOFF.md` — 판단에 넘기는 것, 품질 수치, 언덕 처리(7장)
-4. `docs/VERSIONS.md` — 인지 버전 이름표(지금 기본 **V5-NearRule640Slope36**), 비교용 설정 오버레이
+4. `docs/VERSIONS.md` — 인지 버전 이름표(지금 기본 **V6-NearRule640MapSync**), 비교용 설정 오버레이
 5. `docs/MAPS.md`, `docs/PERCEPTION_LOG.md` — 맵 세트, 인지 로그
 6. `src/line_follower/line_follower/perception/stage.py`, `slope.py`, `rule.py`, `vision.py`, `line_map.py`, `split/perception_node.py`, `split/map_node.py`
 

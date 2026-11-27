@@ -36,7 +36,10 @@ follower_node:
     # V4-NearRule640HillMem (2026-11-27): remember climbed hills; frames from flat ground write no
     # line cells on them (ramp edges / shadow). Held-out test maps: up 0.640 -> 0.801, down 0.660 -> 0.990.
     hill_memory: true
-    # Slope range 0.36 m (2026-11-27): decoy1000_test hill maps deck 0.945 -> 0.999 (15/15); official
-    # closed loop 9/10, 13.5/14 sections within 2 cm. pose_sync_imu / width filter are not default yet:
-    # with sync on, S11 tracking error exceeded 2 cm in 20/20 laps with the current control (cause being
-    # separated: map vs control pose), docs/PERCEPTION_HANDOFF.md 7.
+    # V5: slope range 0.36 m — decoy1000_test hill maps deck 0.945 -> 0.999 (15/15).
+    # V6-NearRule640MapSync (2026-11-27): the image is mapped with the heading at its own time from the
+    # IMU history (the node used one frame old heading while turning), the dead-reckoned pose that
+    # control gets is unchanged. Official closed loop (this exact setting): 10/10, 13.8/14 sections
+    # within 2 cm, S11 1.83-1.98 cm (0/10 over 2 cm), node map precision 0.76 -> 0.97-0.99.
+    pose_sync_imu: true
+    pose_sync_odom: false
