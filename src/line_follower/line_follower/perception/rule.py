@@ -10,7 +10,14 @@ class RulePerception(Perception):
     def process(self, bgr, gray, pitch, x_max):
         # near_scale (node parameter, dual resolution): 0.5 = threshold the 320x240 image
         scale = self.node.get_parameter('near_scale').value if self.node.has_parameter('near_scale') else 1.0
-        line, valid = vision.line_mask(gray, pitch, x_max, scale=scale)
+        gp = lambda n, d: self.node.get_parameter(n).value if self.node.has_parameter(n) else d  # noqa: E731
+        if gp('rule.method', 'threshold') == 'blackhat':
+            # local contrast: robust to exposure / gamma changes, ignores wide shadow blobs
+            line, valid = vision.line_mask_blackhat(gray, pitch, x_max, scale=scale,
+                                                    kernel=gp('rule.bh_kernel', 9),
+                                                    min_diff=gp('rule.bh_min', 30.0), rel=gp('rule.bh_rel', 0.25))
+        else:
+            line, valid = vision.line_mask(gray, pitch, x_max, scale=scale)
         # rule.max_width_m: drop broad shadow/dark blobs (0 = off, legacy bit-identical)
         max_width = (float(self.node.get_parameter('rule.max_width_m').value)
                      if self.node.has_parameter('rule.max_width_m') else 0.0)

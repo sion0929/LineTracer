@@ -130,6 +130,30 @@ def line_mask(gray, theta=0.0, x_max=X_FAR, thresh_cap=125.0, scale=1.0):
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
 
 
+def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25):
+    """Gray camera image -> (BEV line mask, BEV validity mask) by local contrast (black-hat).
+
+    The ground brightness around each BEV cell is estimated with a morphological closing over a
+    `kernel`-cell disc (wider than the 2 cm line, 4 cells); a cell is line when it is darker than
+    that local ground by more than `min_diff` grey levels and by more than `rel` of it. Unlike the
+    global threshold (0.62 x median, capped at 125) this keeps working when the whole image gets
+    brighter or darker (auto exposure, gamma), and blobs wider than the kernel (shadows) become
+    their own background instead of a false line.
+    """
+    if scale != 1.0:
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    bev, valid = bev_warp(gray, theta, x_max, scale)
+    seen = valid > 0
+    if not seen.any():
+        return np.zeros((BH, BW), np.uint8), valid
+    fill = bev.copy()
+    fill[~seen] = int(np.median(bev[seen]))       # no artificial dark border at the view edge
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel), int(kernel)))
+    ground = cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc).astype(np.float32)
+    diff = ground - fill.astype(np.float32)
+    return (((diff > min_diff) & (diff > rel * ground)) & seen).astype(np.uint8) * 255, valid
+
+
 def remove_wide(mask, max_width_m):
     """Remove connected components of a BEV line mask thicker than max_width_m [m].
 
