@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Fast DDS profile for the robot (robot.launch.py sets FASTRTPS_DEFAULT_PROFILES_FILE to it).
+     A 640x480 bgr8 image is 921 KB, more than the default 0.5 MB shared-memory segment, so images went
+     over UDP fragments and best-effort subscribers lost them: in the four-node mode on the Jetson the
+     perception node got 68 % of the frames. With a 16 MB segment it gets 300/300 per 10 s.
+     UDP stays on for other machines (rviz on a PC). -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>shm_big</transport_id>
+      <type>SHM</type>
+      <segment_size>16777216</segment_size>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>udp_big</transport_id>
+      <type>UDPv4</type>
+      <sendBufferSize>8388608</sendBufferSize>
+      <receiveBufferSize>8388608</receiveBufferSize>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="lf_participant" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>shm_big</transport_id>
+        <transport_id>udp_big</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

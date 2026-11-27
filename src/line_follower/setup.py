@@ -23,7 +23,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + pkg]),
         ('share/' + pkg, ['package.xml']),
         ('share/' + pkg + '/launch', glob('launch/*.py')),
-        ('share/' + pkg + '/config', glob('config/*.yaml')),
+        ('share/' + pkg + '/config', glob('config/*.yaml') + glob('config/*.xml')),
         ('share/' + pkg + '/worlds', glob('worlds/*.sdf')),
     ] + tree('models', 'models'),
     install_requires=['setuptools'],

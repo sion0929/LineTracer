@@ -8,6 +8,9 @@
                 /odom, /imu, /cmd_vel over the OpenCR) when the package is installed; otherwise a
                 warning and the base must be started by hand.
 - mode:=split   runs the four split nodes (docs/NODE_DEV_GUIDE.md) instead of follower_node.
+- dds_profile: a Fast DDS profile with a 16 MB shared-memory segment (config/fastdds_shm.xml) is set
+                for every node unless FASTRTPS_DEFAULT_PROFILES_FILE is already set; '' turns it off.
+                Without it the four-node mode lost a third of the camera frames on the Jetson.
 The start log of the follower prints the perception settings and the code version.
 Installed into the line_follower share by experiments/jetson/Dockerfile.jazzy-l4t.
 """
@@ -15,7 +18,7 @@ import os
 
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, TimerAction
+from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, SetEnvironmentVariable, TimerAction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -25,6 +28,9 @@ def _nodes(context):
     params = lc('params_file')
     common = {'use_sim_time': False}
     out = []
+    profile = lc('dds_profile')
+    if profile and not os.environ.get('FASTRTPS_DEFAULT_PROFILES_FILE'):
+        out.append(SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE', profile))
     if lc('camera') == 'true':
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
                         output='screen', parameters=[{'sensor_id': int(lc('sensor_id'))}]))
@@ -55,6 +61,8 @@ def generate_launch_description():
     params_file = os.path.join(get_package_share_directory('line_follower'), 'config', 'robot.yaml')
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=params_file),
+        DeclareLaunchArgument('dds_profile', default_value=os.path.join(
+            get_package_share_directory('line_follower'), 'config', 'fastdds_shm.xml')),
         DeclareLaunchArgument('mode', default_value='single', description='single | split'),
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
