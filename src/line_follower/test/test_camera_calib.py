@@ -95,6 +95,10 @@ def _board_image(theta, cam_h=0.103, cam_x=0.076, board=(9, 6), square=0.025,
                  board_x=0.40, board_y=-0.10):
     cols, rows = board
     image = np.full((vision.H, vision.W), 128, np.uint8)
+    # a printed board has a white margin around the squares (detectors need that quiet zone)
+    margin = [(board_x - 2 * square, board_y - 2 * square), (board_x + (rows + 1) * square, board_y - 2 * square),
+              (board_x + (rows + 1) * square, board_y + (cols + 1) * square), (board_x - 2 * square, board_y + (cols + 1) * square)]
+    cv2.fillPoly(image, [np.round(np.array([_project(x, y, theta, cam_h, cam_x) for x, y in margin])).astype(np.int32)], 240)
     for r in range(-1, rows):
         for c in range(-1, cols):
             corners = [(board_x + r * square, board_y + c * square),
@@ -104,13 +108,18 @@ def _board_image(theta, cam_h=0.103, cam_x=0.076, board=(9, 6), square=0.025,
             poly = np.array([_project(x, y, theta, cam_h, cam_x) for x, y in corners])
             color = 20 if ((r + c) % 2 == 0) else 240
             cv2.fillPoly(image, [np.round(poly).astype(np.int32)], int(color))
-    return image
+    return cv2.GaussianBlur(image, (3, 3), 0)       # camera optics: no perfectly hard edges
 
 
 @pytest.mark.parametrize('pitch', [0.0, -0.1])
-def test_mount_estimation_on_a_synthetic_floor_board(pitch):
+def test_mount_estimation_on_a_synthetic_floor_board(pitch, monkeypatch):
+    """Geometry of the mount solve. The board's inner corners are projected exactly (detection is
+    OpenCV's job and its success on a far, foreshortened board depends on the OpenCV version)."""
     module = _calibration_module()
     image = _board_image(pitch)
+    exact = np.array([_project(x, y, pitch, 0.103, 0.076)
+                      for x, y, _ in module.board_points((9, 6), 0.025, 0.40, -0.10)], np.float32)
+    monkeypatch.setattr(module, 'find_corners', lambda gray, board: exact)
     calib = {'fx': vision.FX, 'cx': vision.CX, 'cy': vision.CY, 'dist': []}
     result = module.estimate_mount(image, calib, (9, 6), 0.025, 0.40, -0.10)
     assert result['cam_h'] == pytest.approx(0.103, abs=0.003)

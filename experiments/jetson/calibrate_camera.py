@@ -51,7 +51,12 @@ def find_corners(gray, board):
     flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE
     ok, corners = cv2.findChessboardCorners(gray, (cols, rows), flags=flags)
     if not ok:
-        return None
+        # older OpenCV (4.6 on the Jetson / ros:jazzy) misses strongly foreshortened floor
+        # boards with the classic detector; the sector-based one finds them
+        ok, corners = cv2.findChessboardCornersSB(gray, (cols, rows), flags=cv2.CALIB_CB_NORMALIZE_IMAGE)
+        if not ok:
+            return None
+        return corners.reshape(-1, 2)          # already sub-pixel accurate
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
     # A board seen low on the floor can be only a few pixels per row; a large window
     # jumps to the neighbouring corner, so keep it small.
