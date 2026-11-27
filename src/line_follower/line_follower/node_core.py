@@ -132,6 +132,8 @@ def declare_follower_parameters(node):
     # rule.max_width_m: remove rule-mask components thicker than this [m] (0 = off)
     node.declare_parameter('rule.max_width_m', 0.0, rng(0.0, 0.5,
                                                           'rule mask: drop components thicker than this [m], 0 = off'))
+    node.declare_parameter('rule.thick_cut_m', 0.0)    # cut BEV line parts wider than this [m] (shadow bands), 0 = off
+    node.declare_parameter('rule.shade_ratio', 0.0)    # drop line cells more saturated than this x the ground (shadows on a coloured mat), 0 = off
     node.declare_parameter('hybrid.mode', 'rule_gated')  # 'and' | 'rule_gated'
     node.declare_parameter('hybrid.gate_px', 2)          # cells from the depth line that gate a rule component
     node.declare_parameter('controller', 'rule')    # rule | learned
@@ -463,7 +465,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'rule.method', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
+SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
 

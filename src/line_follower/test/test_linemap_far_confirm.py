@@ -48,3 +48,15 @@ def test_near_line_enters_at_once_and_default_is_unchanged():
     plain = far_map(0)
     plain.update(far_line, far_valid, (0.0, 0.0, 0.0))
     assert plain.hit(1.2, 0.0)
+
+
+def test_cut_thick_keeps_a_line_crossed_by_a_shadow_band():
+    mask = np.zeros((vision.BH, vision.BW), np.uint8)
+    col = vision.BW // 2
+    mask[:, col - 2:col + 2] = 255                       # 2 cm line along x
+    mask[80:100, :] = 255                                # 10 cm shadow band across it
+    out = vision.cut_thick(mask, 0.035)
+    assert out[80:100, :].max() == 0                     # band removed
+    assert (out[:70, col - 2:col + 2] > 0).mean() > 0.9  # line kept on both sides
+    assert (out[110:, col - 2:col + 2] > 0).mean() > 0.9
+    assert vision.cut_thick(mask, 0.0) is mask

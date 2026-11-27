@@ -23,4 +23,13 @@ class RulePerception(Perception):
                      if self.node.has_parameter('rule.max_width_m') else 0.0)
         if max_width > 0.0:
             line = vision.remove_wide(line, max_width)
+        # rule.thick_cut_m: cut only the parts wider than this (shadow bands), keep thin pieces
+        thick = (float(self.node.get_parameter('rule.thick_cut_m').value)
+                 if self.node.has_parameter('rule.thick_cut_m') else 0.0)
+        if thick > 0.0:
+            line = vision.cut_thick(line, thick)
+        # rule.shade_ratio: drop line cells as coloured as the shaded mat (shadows), 0 = off
+        shade = gp('rule.shade_ratio', 0.0)
+        if shade > 0.0:
+            line = vision.reject_shaded(line, valid, bgr, pitch, x_max, scale, ratio=shade)
         return PerceptionOutput(line=line, valid=valid, obstacle=None)

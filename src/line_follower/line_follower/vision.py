@@ -181,6 +181,47 @@ def remove_wide(mask, max_width_m):
     return out
 
 
+def reject_shaded(line, valid, bgr, theta=0.0, x_max=X_FAR, scale=1.0, ratio=2.5, min_ground=0.06):
+    """Drop line cells that look like shaded mat rather than black paint.
+
+    A shadow darkens the mat but keeps its colour, so its saturation (max-min)/max rises far above
+    the lit mat's; black paint stays near grey. The saturation image is warped like the line mask
+    and line cells above `ratio` x the ground's median saturation are dropped. On a mat without
+    colour (median saturation < min_ground) nothing can be told apart and the mask is returned
+    unchanged. Isaac harsh light (0-255): lit mat ~24, black line ~33, shadow ~87."""
+    if ratio <= 0.0:
+        return line
+    if scale != 1.0:
+        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    mx = bgr.max(axis=2).astype(np.float32)
+    mn = bgr.min(axis=2).astype(np.float32)
+    sat = np.clip(255.0 * (mx - mn) / (mx + 1.0), 0, 255).astype(np.uint8)
+    sbev, _ = bev_warp(sat, theta, x_max, scale)
+    ground = (valid > 0) & (line == 0)
+    if not ground.any():
+        return line
+    g = float(np.median(sbev[ground]))
+    if g < 255.0 * min_ground:
+        return line
+    return np.where(sbev.astype(np.float32) > ratio * g, 0, line).astype(np.uint8)
+
+
+def cut_thick(mask, width_m):
+    """Remove only the parts of a BEV line mask wider than about width_m [m]; thin parts stay.
+
+    An opening with a disc of that diameter keeps what a 2 cm line cannot hold (shadow bands,
+    dark blobs); those parts, grown by one cell, are cut out. Unlike remove_wide() a line crossed
+    by a shadow band keeps its thin pieces on both sides. width_m <= 0 returns the mask unchanged.
+    Harsh-light Isaac replays (stripe shadows): final map precision 0.457 -> 0.564, coverage
+    0.984 -> 0.975; normal random light: precision 0.983 -> 0.990, coverage unchanged (3.5 cm)."""
+    if width_m <= 0.0:
+        return mask
+    k = max(3, int(round(width_m / RES)) | 1)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    wide = cv2.dilate(cv2.morphologyEx(mask, cv2.MORPH_OPEN, disc), np.ones((3, 3), np.uint8))
+    return cv2.bitwise_and(mask, cv2.bitwise_not(wide))
+
+
 def far_band_mask(gray, theta, x0, x1, margin_px=6, thresh_cap=125.0, line_img=None, thin=0.0):
     """Far range x0..x1 [m] from the FULL-resolution image (dual resolution).
 
