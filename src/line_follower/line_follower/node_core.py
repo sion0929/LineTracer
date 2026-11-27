@@ -494,4 +494,7 @@ def log_settings(node):
             vals.append(f'{k}={node.get_parameter(k).value}')
         except Exception:
             pass
+    # camera model (LF_CAMERA_CALIB) and view (LF_X_FAR / LF_Y_HALF) come from the environment
+    vals.append(f'calib={vision.CALIB_FILE or "none"} mount_pitch={vision.MOUNT_PITCH:.4f} '
+                f'x_far={vision.X_FAR} y_half={vision.Y_HALF}')
     node.get_logger().info(f'settings: {" ".join(vals)} code={code_version()}')

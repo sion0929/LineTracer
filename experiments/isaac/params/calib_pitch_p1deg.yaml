@@ -1,0 +1,2 @@
+# robustness test: perception believes the camera is pitched +1 deg (nose up) while it is level
+pitch: 0.017453
