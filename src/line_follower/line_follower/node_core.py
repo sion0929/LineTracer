@@ -54,6 +54,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('steady_rock', 0.08, rng(0.0, 1.0, 'max body rocking for the full camera range'))
     node.declare_parameter('steady_pitch_deg', 3.0, rng(0.0, 20.0, 'max |pitch| for the full camera range [deg]'))
     node.declare_parameter('x_far_unsteady', 0.50, rng(0.3, 1.0, 'camera range while rocking / on a hill [m]'))
+    node.declare_parameter('image_delay', 0.0, rng(0.0, 0.3, 'image stamp minus the actual capture time [s] (real camera latency), 0 in Isaac / Gazebo'))
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
     node.declare_parameter('rise_cut_s0', 0.05, rng(0.0, 0.3, 'rise cut only when the near ground is level within this slope'))
@@ -440,7 +441,7 @@ def spin(node, finalize=()):
 
 
 SETTING_KEYS = ('perception', 'map_mode', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
-                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu',
+                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu', 'image_delay',
                 'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
 
 

@@ -269,3 +269,11 @@ python3 experiments/real/analyze_static.py \
 ## 4. 이번에 확인하지 못한 것
 
 `record_run.sh`와 `analyze_static.py`는 이 환경에서 ROS를 실행할 수 없어 `python3 -m py_compile`, 모의 `ros2` 명령, 모의 bag으로만 확인했다. 실제 ROS 2 Jazzy에서 `rosbag2_py`, mcap 플러그인, 카메라 토픽 이름, `/tf_static` QoS는 첫 실행 때 한 번 더 확인한다.
+
+## 카메라 지연 측정 (첫날, 2026-11-27 추가)
+
+노드는 영상 시각의 자세로 선을 지도에 찍는다. 시각이 33 ms만 틀려도 회전 중에 선이 어긋나 지도 정밀도가 크게 떨어진다(Isaac 로그 재현: 정밀도 0.934 → 0.735, `docs/PERCEPTION_HANDOFF.md` 7장). 실물 카메라 드라이버는 영상을 발행한 순간의 시각을 붙이므로, 노출과 전송만큼 늦다.
+
+1. 로봇을 제자리에서 좌우로 회전시키며(0.5–1.5 rad/s) bag을 녹화한다: `/camera/image_raw`, `/imu`, `/odom`.
+2. 바닥의 직선 하나를 보면서, 영상에서 잰 선 방향 변화와 IMU 적분 방향이 가장 잘 맞는 시차를 찾는다(상호상관). 이것이 `image_delay`다.
+3. `config/robot.yaml`에 `image_delay: <값>`과 `pose_sync_imu: true`를 넣는다. 회전 중 지도가 겹쳐 그려지지 않는지 `/lf/map`으로 확인한다.

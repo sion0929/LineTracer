@@ -68,6 +68,9 @@ class PerceptionStage:
             gray = cv2.resize(gray, (vision.W, vision.H))
             bgr = cv2.resize(bgr, (vision.W, vision.H))
         ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        # real cameras stamp the frame when it is published, after exposure and transfer: the
+        # ground was seen image_delay seconds earlier (Isaac stamps the capture instant: 0)
+        ts -= node.get_parameter('image_delay').value
         # while the body rocks or the robot is on the hill, only trust the near ground
         gp = node.get_parameter
         steady = (node.rock < gp('steady_rock').value
