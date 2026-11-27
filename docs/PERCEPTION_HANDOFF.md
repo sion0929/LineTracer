@@ -161,6 +161,18 @@ V6·V7(규칙 기반)은 Jetson ROS 경로로 쟀다: V6 p95 19.6–20.0 ms(`exp
 3. 지도에서 이상한 것(선이 겹쳐 그려짐, 코너에서 밀림, 덩어리)을 보면 맵 이름, 시각, `/line_follower/debug` 영상과 함께 인지 파트에 알려 준다.
 4. 인지 기본값을 바꿀 때는 `docs/VERSIONS.md`에 먼저 적고 알린다.
 
+### 6.1 판단·제어에 넘기는 사례: 급한 꺾임에서 제자리 맴돌기 (2026-11-27)
+
+지도에는 꺾인 뒤의 선이 끊김 없이 있는데, 로봇이 꺾임 앞에서 제자리를 맴돌다 멈춘다. 인지 설정(V7, V8)과 무관하다.
+
+| 어디 | 무엇 | 자료 |
+|---|---|---|
+| 공식 트랙 3.45 m (S4 끝 직각) | 4노드 모드에서 V8 3/13, 가까운 쪽 우선만 1/5, V7 단일 노드 스모크 1/21 | `docs/VERSIONS.md` V8 행, `docs/report_img/` 없음(로그: `experiments/results/lead/split_v7v8`, `split_v8b`) |
+| 불규칙 맵 07·08·09 (`make_irregular.py`) | 예각(V자) 꺾임에서 맴돌다 정지: 5.83 m, 13.24 m, 6.50 m | `docs/report_img/irregular_acute_corner_spin.png` (빨강 = 로봇 경로, 검정 = 로그로 다시 쌓은 지도, 파랑 = 멈춘 곳) |
+| 불규칙 맵 00·01·02 | 출발 1.0–1.3 m의 급커브(예: 138° 원호 뒤 14 cm, 73° 꺾임)에서 안쪽을 가로질러 12 cm 이탈. V7·V8이 같은 시각·같은 횡오차 | `experiments/results/lead/irregular/i0*_v7_01` |
+
+재현: `python3 experiments/worlds/make_irregular.py`로 맵을 만들고 `bash experiments/isaac/run_isaac_drive.sh --run-user --map experiments/worlds/suites/irregular/maps/irregular_07.json --out <폴더>`. 맵은 튜닝용이다(R8).
+
 ## 7. 언덕에서 인지가 하는 일
 
 IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. 판단은 언덕에서 지도가 앞쪽으로 덜 채워진다는 것만 알면 된다.
