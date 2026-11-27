@@ -59,6 +59,8 @@ def declare_follower_parameters(node):
     node.declare_parameter('search_creep', 0.35, rng(0.0, 1.0, 'no path: drive straight this far before turning on the spot to search [m] (0 = turn at once: lost the first right-angle corner in 5-8 of 10 laps)'))
     node.declare_parameter('search_follow_turn', False)   # search turns toward the last turn direction (False: always left, as before)
     node.declare_parameter('sharp_turn_v', 0.06, rng(0.0, 0.3, 'forward speed while turning toward a target more than 60 deg off the heading [m/s] (0 = on the spot: left the line at the first right-angle corner in 4/5 laps)'))
+    node.declare_parameter('map_near_priority', False)   # a frame rewrites a cell only from about as near or nearer
+    node.declare_parameter('map_near_margin', 20)        # confidence slack (0-255) for the near-priority test
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)
     node.declare_parameter('rule.bh_min', 30.0, rng(0.0, 255.0, 'black-hat: darker than the local ground by more than this [grey levels]'))
@@ -458,7 +460,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'map_mode', 'rule.method', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
+SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'rule.method', 'rule.max_width_m', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
 

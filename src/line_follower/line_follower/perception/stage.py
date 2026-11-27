@@ -30,7 +30,8 @@ CAM_REST = REST_PITCH + vision.MOUNT_PITCH   # camera resting pitch (body tilt +
 class PerceptionStage:
     @staticmethod
     def make_map(node):
-        parameters = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh')
+        parameters = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh',
+                      'map_near_priority', 'map_near_margin')
         return LineMap(**{name: node.get_parameter(name).value for name in parameters})
 
     def __init__(self, node):

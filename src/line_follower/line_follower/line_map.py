@@ -39,9 +39,12 @@ def _bev_conf_tables(x_far, height, width, scale):
 
 class LineMap:
     logodds = None  # Only logodds maps allocate an evidence layer.
+    near = None     # Only near-priority maps allocate the nearest-observation layer.
+    near_margin = 20
 
     def __init__(self, *, map_mode='legacy', map_l_hit=0.85, map_l_miss=-0.4,
-                 map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6):
+                 map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
+                 map_near_margin=20):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -51,6 +54,12 @@ class LineMap:
         # Legacy confidence of every line cell (0-255, see confidence()):
         # near observations high, falling with distance; far-band cells lower; restored cells low
         self.conf = np.zeros((SIZE, SIZE), np.uint8)
+        # near priority: the best (nearest) observation confidence that wrote each cell. A frame
+        # may only rewrite a cell it sees from about as near or nearer, so a near view corrects a
+        # far one, but a far miss cannot erase a line seen up close (wide view, docs/VERSIONS V7)
+        if map_near_priority:
+            self.near = np.zeros((SIZE, SIZE), np.uint8)
+            self.near_margin = int(map_near_margin)
         self.last = None
         if map_mode == 'logodds':
             if not map_l_min <= 0.0 <= map_l_thresh <= map_l_max:
@@ -200,6 +209,9 @@ class LineMap:
         win = self.grid[world]
         cwin = self.conf[world]
         cobs = cobs[region]
+        if self.near is not None:
+            nwin = self.near[world]
+            seen &= cobs.astype(np.int16) + self.near_margin >= nwin
         if add_only is not None:
             add = val if add_only is bev_valid else cv2.warpAffine(
                 add_only, m, warp_size, flags=cv2.INTER_NEAREST)
@@ -242,6 +254,8 @@ class LineMap:
                 cv2.copyTo(delta, seen_u8, evidence)
                 active = (delta > self._l_thresh).astype(np.uint8) * 255
                 cv2.copyTo(active, seen_u8, win)
+        if self.near is not None:
+            np.maximum(nwin, np.where(seen, cobs, 0).astype(np.uint8), out=nwin)
         self.last = debug
         # every layer this call wrote lies in this window (map rows / cols): the split map node
         # sends it to planning (map.last's seen is narrowed in place above, so it can be smaller)
