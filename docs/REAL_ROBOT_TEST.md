@@ -10,7 +10,7 @@
 |---|---|
 | `src/line_follower/line_follower/vision.py` | 카메라 모델 (640×480, HFOV 1.085595 rad, 축에서 0.076 m 앞, 지면에서 0.103 m 위) |
 | `src/line_follower/config/rule.yaml` | 시뮬레이션 설정. `use_sim_time: true`이므로 실물에서 그대로 쓰지 않는다 |
-| `experiments/jetson/robot.launch.py` | 실물용 launch (`use_sim_time:=false`) |
+| `src/line_follower/launch/robot.launch.py` | 실물용 launch: `ros2 launch line_follower robot.launch.py` (카메라 + 베이스 + 20초 뒤 follower, `use_sim_time:=false`) |
 | `experiments/real/record_run.sh` | rosbag + 메타데이터 YAML 기록 |
 | `experiments/real/analyze_static.py` | 정지·직진 bag 분석 |
 
@@ -80,11 +80,11 @@ theta = atan2(tau*xc - CAM_H, tau*CAM_H + xc)   # rad, +면 위로 들림
 
 `vision.py`의 선 검출은 "화면 아래 지면 밝기의 중앙값 × 0.62"를 문턱으로 쓴다. 전체 밝기가 조금 달라도 적응하지만, 포화(하얗게 날아감)와 심한 플리커에는 약하다.
 
-- [ ] 카메라 제어값을 저장한다: `v4l2-ctl --list-ctrls > cam_controls_<날짜>.txt` (UVC 카메라인 경우).
+- [ ] 우리 카메라는 CSI(IMX219, Argus)라서 `v4l2-ctl` 노출 제어가 없다. 노출·이득·화이트밸런스는 `csi_camera` 노드 파라미터로 고정한다(GStreamer `nvarguscamerasrc` 속성).
+  - 노출 고정: `-p exposure_ns:=<나노초>` (0 = 자동), 이득 고정: `-p gain:=<1–16>` (0 = 자동), 자동 노출 잠금: `-p aelock:=true`
+  - 화이트밸런스: `-p wbmode:=<0 끔, 1 자동, 2 백열등, 3 형광등, 5 주광 ...>`
+  - 정한 값을 실행 기록에 적는다(시작 로그에 파이프라인 문자열이 찍힌다).
 - [ ] 같은 세션에서는 노출과 화이트밸런스를 **고정**한다. 자동 노출/자동 WB가 계속 바뀌면 run끼리 비교할 수 없다.
-  - UVC 예: `v4l2-ctl -c auto_exposure=1 -c exposure_time_absolute=<값>`
-  - WB 예: `v4l2-ctl -c white_balance_automatic=0 -c white_balance_temperature=<값>`
-  - 드라이버마다 제어 이름이 다르므로 `v4l2-ctl --list-ctrls`에 있는 이름을 쓴다.
 - [ ] 매트가 하얗게 포화되지 않았는지, 선이 충분히 어두운지 확인한다. 대략 매트 90–200, 선 60 이하를 목표로 한다.
 - [ ] 50/60 Hz 조명 아래에서 가로 줄무늬(밴딩)가 보이면 노출 시간을 10 ms(50 Hz) 또는 8.33 ms(60 Hz)의 배수로 맞춘다.
 - [ ] 조명이 바뀌면(햇빛 방향, 형광등 교체 등) 다시 고정하고 그 사실을 적는다.
@@ -276,4 +276,4 @@ python3 experiments/real/analyze_static.py \
 
 1. 로봇을 제자리에서 좌우로 회전시키며(0.5–1.5 rad/s) bag을 녹화한다: `/camera/image_raw`, `/imu`, `/odom`.
 2. 바닥의 직선 하나를 보면서, 영상에서 잰 선 방향 변화와 IMU 적분 방향이 가장 잘 맞는 시차를 찾는다(상호상관). 이것이 `image_delay`다.
-3. `config/robot.yaml`에 `image_delay: <값>`과 `pose_sync_imu: true`를 넣는다. 회전 중 지도가 겹쳐 그려지지 않는지 `/lf/map`으로 확인한다.
+3. `config/robot.yaml`에 `image_delay: <값>`을 넣는다. 자세 동기화(`pose_sync_imu`)는 아직 기본 꺼짐이다(`docs/PERCEPTION_HANDOFF.md` 7장). 켤 때는 `image_delay`를 먼저 재야 한다. `csi_camera`는 발행 순간 시각을 찍으므로 그대로 켜면 방향이 오히려 앞서 찍힌다. 회전 중 지도가 겹쳐 그려지지 않는지 `/lf/map`으로 확인한다.

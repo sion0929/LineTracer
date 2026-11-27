@@ -1,5 +1,5 @@
 # Real robot (Jetson Orin Nano, Ubuntu 24.04, Jazzy): rule.yaml minus sim time and the
-# track-specific speed_profile. Same perception settings as the evaluated V0-NearRule640.
+# track-specific speed_profile. Same perception settings as rule.yaml (docs/VERSIONS.md).
 /**:
   ros__parameters:
     use_sim_time: false
@@ -36,10 +36,7 @@ follower_node:
     # V4-NearRule640HillMem (2026-11-27): remember climbed hills; frames from flat ground write no
     # line cells on them (ramp edges / shadow). Held-out test maps: up 0.640 -> 0.801, down 0.660 -> 0.990.
     hill_memory: true
-    # V5-NearRule640Sync (2026-11-27): slopes 0.36 m (test maps deck 0.945 -> 0.999, 15/15), heading at the
-    # image time from the IMU history (node map precision 0.76 -> 0.97 on the official closed loop; the
-    # node used to stamp images with the heading one frame late), shadow-blob width filter (random light
-    # test maps 0.981 -> 0.989, recall unchanged). Official closed loop: 10/10 without / 9/10 with the
-    # width filter (the one stop had the line fully in the map). Dummy control tracking S11 2.20 cm.
-    pose_sync_imu: true
-    rule.max_width_m: 0.05
+    # Slope range 0.36 m (2026-11-27): decoy1000_test hill maps deck 0.945 -> 0.999 (15/15); official
+    # closed loop 9/10, 13.5/14 sections within 2 cm. pose_sync_imu / width filter are not default yet:
+    # with sync on, S11 tracking error exceeded 2 cm in 20/20 laps with the current control (cause being
+    # separated: map vs control pose), docs/PERCEPTION_HANDOFF.md 7.

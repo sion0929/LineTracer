@@ -128,7 +128,7 @@ RUN if [ -x /usr/src/tensorrt/bin/trtexec ]; then \
 #        ros2 launch line_follower robot.launch.py
 # ---------------------------------------------------------------------------
 COPY src/line_follower /ws/src/line_follower
-COPY experiments/jetson/robot.launch.py /ws/src/line_follower/launch/robot.launch.py
+# robot.launch.py now lives in src/line_follower/launch (installed with the package)
 
 RUN source /opt/ros/jazzy/setup.bash && \
     colcon build --packages-select line_follower --event-handlers console_direct+ && \

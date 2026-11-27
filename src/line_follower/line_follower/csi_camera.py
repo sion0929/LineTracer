@@ -7,8 +7,10 @@ stereo camera, so we use this small node instead (docs/REAL_ROBOT_SETUP.md 2-4).
 
     ros2 run line_follower csi_camera [--ros-args -p sensor_id:=0 -p flip_method:=0]
 
-Stamps are the time the frame left the driver; perception subtracts `image_delay` to get the
-capture time (docs/REAL_ROBOT_TEST.md, camera latency).
+Stamps are the time the frame left the driver (OpenCV's appsink gives no wall-clock capture time:
+CAP_PROP_POS_MSEC is pipeline running time); perception subtracts `image_delay`, measured on the
+first day, to get the capture time (docs/REAL_ROBOT_TEST.md, camera latency). Exposure / gain /
+white balance can be fixed with the exposure_ns, gain, aelock and wbmode parameters.
 """
 import time
 
@@ -19,8 +21,16 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
 
-def pipeline(sensor_id=0, width=640, height=480, fps=30, flip_method=0):
-    return (f'nvarguscamerasrc sensor-id={sensor_id} ! '
+def pipeline(sensor_id=0, width=640, height=480, fps=30, flip_method=0, exposure_ns=0, gain=0.0,
+             aelock=False, wbmode=1):
+    fixed = ''
+    if exposure_ns > 0:
+        fixed += f' exposuretimerange="{int(exposure_ns)} {int(exposure_ns)}"'
+    if gain > 0:
+        fixed += f' gainrange="{gain} {gain}"'
+    if aelock:
+        fixed += ' aelock=true'
+    return (f'nvarguscamerasrc sensor-id={sensor_id} wbmode={int(wbmode)}{fixed} ! '
             f'video/x-raw(memory:NVMM),width=1640,height=1232,framerate={fps}/1 ! '
             f'nvvidconv flip-method={flip_method} ! video/x-raw,width={width},height={height},format=BGRx ! '
             'videoconvert ! video/x-raw,format=BGR ! appsink drop=1 max-buffers=1 sync=false')
@@ -30,7 +40,8 @@ class CsiCamera(Node):
     def __init__(self):
         super().__init__('csi_camera')
         for name, default in (('sensor_id', 0), ('width', 640), ('height', 480), ('fps', 30),
-                              ('flip_method', 0), ('frame_id', 'camera_rgb_frame')):
+                              ('flip_method', 0), ('frame_id', 'camera_rgb_frame'),
+                              ('exposure_ns', 0), ('gain', 0.0), ('aelock', False), ('wbmode', 1)):
             self.declare_parameter(name, default)
         self.pub = self.create_publisher(Image, '/camera/image_raw', qos_profile_sensor_data)
         self.cap = None
@@ -39,7 +50,8 @@ class CsiCamera(Node):
 
     def open(self):
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
-        desc = pipeline(gp('sensor_id'), gp('width'), gp('height'), gp('fps'), gp('flip_method'))
+        desc = pipeline(gp('sensor_id'), gp('width'), gp('height'), gp('fps'), gp('flip_method'),
+                        gp('exposure_ns'), gp('gain'), gp('aelock'), gp('wbmode'))
         cap = cv2.VideoCapture(desc, cv2.CAP_GSTREAMER)
         if not cap.isOpened():
             self.get_logger().error(f'camera did not open (is it connected? sensor-id {gp("sensor_id")}): {desc}')

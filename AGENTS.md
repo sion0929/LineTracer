@@ -14,7 +14,7 @@
 | R2 | `src/line_follower_bringup/worlds/`, `models/` 원본은 수정하지 않는다 | CI가 `SHA256SUMS`로 검사한다 |
 | R3 | 실행은 `ros2 launch` 한 줄이고, 20초 뒤에 출발한다 | 과제 규칙 |
 | R4 | **가짜 길(막다른 교차, 곁가지)을 고르는 것은 판단 몫이다.** 인지는 칠해진 선을 가짜 길까지 모두 지도에 올린다 | 인지는 지도 정밀도·재현율, BEV IoU로만 판정한다. 가짜 길 맵의 완주율로 인지를 판정하지 않는다 |
-| R5 | 판단은 **지금 인지 출력(V0 계열, 기본 V5-NearRule640Sync) 기준으로** 만든다. 인지는 여기서 나빠지지 않는다. 지금 잡음에 강한 판단이면 인지가 좋아져도 손해가 없다 | 2026-11-27 결정. 잡음 예시는 인지 로그(`docs/PERCEPTION_LOG.md`)로 준다 |
+| R5 | 판단은 **지금 인지 출력(V0 계열, 기본 V5-NearRule640Slope36) 기준으로** 만든다. 인지는 여기서 나빠지지 않는다. 지금 잡음에 강한 판단이면 인지가 좋아져도 손해가 없다 | 2026-11-27 결정. 잡음 예시는 인지 로그(`docs/PERCEPTION_LOG.md`)로 준다 |
 | R6 | 인지 버전은 `V<번호>-<직관적 이름>`으로 부르고 `docs/VERSIONS.md`에 먼저 등록한다. 파일 이름에는 `&` 대신 `+`를 쓴다 | 예: `V1-Near320&Far640` → 파일 `V1-Near320+Far640.yaml` |
 | R7 | `rule.yaml`에 있는 키를 명령행에서 바꿀 때는 `-p follower_node:키:=값`으로 쓴다. 그냥 `-p 키:=값`은 **조용히 무시된다** | 노드 전용 yaml이 전역 `-p`보다 우선한다. 시작 로그의 `perception=` 값으로 실제 설정을 확인한다 |
 | R8 | 튜닝에는 튜닝용 맵만 쓴다. 시드 0–39 평가 세트, `decoy1000`의 시험 맵(950–999), 공식 트랙은 **최종 확인에만** 쓴다 | 과적합 방지. 맵 분할은 `docs/MAPS.md` |
@@ -50,10 +50,10 @@
 
 | 항목 | 값 |
 |---|---|
-| 인지 기본값 | **V5-NearRule640Sync** (`config/rule.yaml`): 규칙 기반 640×480 + 언덕 시야(경사 0.36 m, 정상 평지 높이 모델) + 언덕 위치 기억 + 영상 시각 방향 동기화 + 그림자 폭 필터. 2026-11-27 채택. **제어는 이 지도로 다시 튜닝해야 한다**(S11 추종 오차 2.20 cm) |
+| 인지 기본값 | **V5-NearRule640Slope36** (`config/rule.yaml`): 규칙 기반 640×480 + 언덕 시야(경사 0.36 m, 정상 평지 높이 모델) + 언덕 위치 기억. 영상 시각 방향 동기화와 폭 필터는 **보류**(동기화를 켜면 지금 제어로 S11 추종 오차가 20/20회 2 cm를 넘음, 원인 분리 중) |
 | 노드 분리 모드 | 4노드(`split.launch.py`) 공식 트랙 5/5 완주, 2 cm 이하 구간 14.0/14 — 단일 노드와 같은 수준 |
 | Isaac 공식 트랙 폐루프 10회 | V0 **10/10 완주**, 랩 68.1 s, 2 cm 이하 구간 13.9/14 |
-| 같은 조건 다른 설정 | 폭 필터 9/10, log-odds 지도 9/10, 폭 필터 + log-odds 6/10 (V0 대비 p = 0.04), DL V4 + log-odds 3/10 → 폭 필터·log-odds는 채택 안 함 |
+| 같은 조건 다른 설정 | 폭 필터 9/10, log-odds 지도 9/10, 폭 필터 + log-odds 6/10 (V0 대비 p = 0.04), DL V4 + log-odds 3/10 → log-odds 채택 안 함. 폭 필터는 근거 약함(무작위 조명 시험 맵 8/15맵만 개선), 보류 |
 | 언덕 | 지도 정밀도가 평지 0.99에 비해 언덕에서 0.5–0.8로 가장 약함. V3로 정상 평지 0.67 → 0.83 (시험 맵). 남은 오류는 경사로 양옆 가장자리와 경사로 그림자가 선으로 잡히는 것(판단이 걸러야 함, `docs/report_img/hill_errors_v0_v3.png`) |
 | 새 맵 10개 오프라인 인식(무작위 조명) | V0 정밀도 0.909 / 재현율 0.910, V0 + 폭 필터 5 cm 0.996 / 0.910 |
 | 실물 | 카메라(IMX219, CSI)와 OpenCR 연결 대기. Jetson 설정은 `docs/REAL_ROBOT_SETUP.md` |
@@ -78,7 +78,7 @@ PYTHONPATH=src/line_follower python3 -m pytest -q src/line_follower/test
 # 실행 (시뮬레이션 기본 = V0)
 ros2 launch line_follower line_follower.launch.py
 # 실물 (Jetson)
-ros2 launch experiments/jetson/robot.launch.py
+ros2 launch line_follower robot.launch.py      # 카메라 + 베이스 + 20초 뒤 follower
 
 # 인지 로그 보기
 python3 experiments/eval/perception_log_tool.py summary experiments/planning_logs/V0-NearRule640-width5-logodds/*/perception_log
