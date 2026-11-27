@@ -57,7 +57,7 @@ RES = 0.005                  # metres per BEV / map cell
 X_NEAR = 0.31                # forward range seen by the camera (from the axle)
 # LF_X_FAR (dev experiments): how far ahead the BEV reaches; the camera sees further
 X_FAR = float(os.environ.get('LF_X_FAR', '0.85'))
-Y_HALF = 0.55
+Y_HALF = float(os.environ.get('LF_Y_HALF', '0.55'))   # LF_Y_HALF: half width of the BEV / map write [m]
 BW = int(round(2 * Y_HALF / RES))
 BH = int(round((X_FAR - X_NEAR) / RES))
 
