@@ -369,7 +369,9 @@ class ControlLoop:
             self.blind += self.v_cmd * dt
             creep = self.blind < self.get_parameter('search_creep').value
             self.v_cmd = v_min if creep else 0.0
-            self.w_cmd = 0.0 if creep else 0.8
+            # turn toward the side the robot was last turning to: losing the path in a corner
+            # means the line went that way (always turning left lost right-hand corners)
+            self.w_cmd = 0.0 if creep else 0.8 * getattr(self, 'last_turn', 1.0)
             cmd.linear.x, cmd.angular.z = self.v_cmd, self.w_cmd
             self.cmd_pub.publish(cmd)
             return
@@ -377,6 +379,8 @@ class ControlLoop:
 
         # drive: the controller plugin turns the path ahead into (v, w)
         v, w = self.controller.compute(rp, dt)
+        if abs(w) > 0.05:
+            self.last_turn = 1.0 if w > 0 else -1.0
         cap = self.get_parameter('rock_v_cap').value
         if cap > 0.0 and self.rocking and v > cap:
             # perception is degraded (near range only): slow down until the body settles,
