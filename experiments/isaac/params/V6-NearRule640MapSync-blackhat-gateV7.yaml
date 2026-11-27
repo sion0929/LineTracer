@@ -1,0 +1,14 @@
+follower_node:
+  ros__parameters:
+    perception: hybrid
+    deck_model: symmetric
+    x_far_slope: 0.36
+    hill_memory: true
+    pose_sync_imu: true
+    pose_sync_odom: false
+    rule.method: blackhat
+    hybrid.mode: rule_gated
+    hybrid.gate_px: 2
+    depth.model_path: /ws/experiments/isaac/models/V7-NearB320FPRobust-Isaac.onnx
+    depth.splat: close
+    depth.use_pitch: false

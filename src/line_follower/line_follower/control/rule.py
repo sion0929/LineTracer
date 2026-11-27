@@ -71,7 +71,10 @@ class RuleController(Controller):
         d2 = max(1e-4, tgt[0] ** 2 + tgt[1] ** 2)
         alpha = math.atan2(tgt[1], tgt[0])
         if abs(alpha) > math.radians(60):
-            v = min(v, v_min)               # sharp corner: turn almost on the spot
+            # sharp corner or target beside / behind: turn on the spot (sharp_turn_v 0) until the
+            # path is ahead again. Creeping forward here (the old v_min) drew small circles
+            # around a target that stayed beside the robot.
+            v = min(v, gp('sharp_turn_v').value)
             w = 2.5 * alpha
         else:
             w = 2.0 * v * tgt[1] / d2
