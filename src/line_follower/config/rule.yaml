@@ -48,10 +48,3 @@ follower_node:
     # (vision.py defaults, env LF_X_FAR / LF_Y_HALF). Official closed loop (this setting): 10/10,
     # 14.0/14 sections within 2 cm in every lap, lap 66.08 s; Jetson callback p95 19.5-20.9 ms.
     rule.method: blackhat
-    # V8-NearBlackhat640WideMap (2026-11-27): map update rules for the wide view. A frame rewrites a
-    # cell only from as near or nearer (near priority, margin 0), and a line seen only from far
-    # (confidence < 180) enters after 3 sightings in a row. Final node maps, 9 val maps, random light:
-    # coverage 0.898 -> 0.984, precision 0.951 -> 0.983. Official closed loop: 10/10, 14.0/14, lap 66.34 s.
-    map_near_priority: true
-    map_near_margin: 0
-    map_far_confirm: 3
