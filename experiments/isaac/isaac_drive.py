@@ -56,6 +56,29 @@ class Renderer:
             fill.GetIntensityAttr().Set(rng.uniform(120, 700))
             UsdGeom.XformCommonAPI(key).SetRotate(
                 Gf.Vec3f(rng.uniform(10, 65), rng.uniform(-45, 45), 0))
+        if os.environ.get("ISAAC_HARSH_LIGHT"):
+            # harsh light test: low sun, strong key / weak fill (high contrast) and floating bars
+            # 0.8-1.2 m up placed so that their stripe shadows fall across the mat (people, lamps,
+            # beams in a real room). Seeded like --lights.
+            rng = random.Random(10_000 + args.seed)
+            key.GetIntensityAttr().Set(rng.uniform(1800, 3200))
+            key.GetAngleAttr().Set(0.53)                     # the sun's size: crisp shadow edges
+            fill.GetIntensityAttr().Set(rng.uniform(40, 150))
+            rx, ry = rng.uniform(55, 75), rng.uniform(-60, 60)        # 15-35 deg sun elevation
+            UsdGeom.XformCommonAPI(key).SetRotate(Gf.Vec3f(rx, ry, 0))
+            # light direction: -Z rotated about X, then Y (XformCommonAPI order XYZ)
+            ax, ay = math.radians(rx), math.radians(ry)
+            d = (-math.sin(ay) * math.cos(ax), math.sin(ax), -math.cos(ay) * math.cos(ax))
+            for k in range(int(os.environ.get("ISAAC_HARSH_BARS", "6"))):
+                h = rng.uniform(0.8, 1.2)
+                sx, sy = rng.uniform(0.3, 3.0), rng.uniform(0.3, 3.0)       # where the shadow falls
+                t = -h / d[2]
+                bar = UsdGeom.Cube.Define(stage, f"/World/ShadowBar{k}")
+                bar.CreateSizeAttr(1.0)
+                xf = UsdGeom.XformCommonAPI(bar)
+                xf.SetTranslate(Gf.Vec3d(sx - t * d[0], sy - t * d[1], h))
+                xf.SetRotate(Gf.Vec3f(0, 0, rng.uniform(0, 180)))
+                xf.SetScale(Gf.Vec3f(rng.uniform(1.0, 2.5), rng.uniform(0.04, 0.15), 0.02))
         if args.texture:
             texture_dir = Path(os.environ.get("ISAAC_CAPTURE_DIR", CAPTURE_DIR))
             if not (texture_dir / "mat_texture.py").is_file():
