@@ -178,6 +178,17 @@ V6·V7(규칙 기반)은 Jetson ROS 경로로 쟀다: V6 p95 19.6–20.0 ms(`exp
 
 재현: `python3 experiments/worlds/make_irregular.py`로 맵을 만들고 `bash experiments/isaac/run_isaac_drive.sh --run-user --map experiments/worlds/suites/irregular/maps/irregular_07.json --out <폴더>`. 맵은 튜닝용이다(R8).
 
+### 6.2 판단·제어에 넘기는 사례 (2026-11-29)
+
+| 어디 | 무엇 | 인지 확인 결과 | 자료 |
+|---|---|---|---|
+| `corner_repeat/corner4_hill` 약 10.4 m, (2.6, 2.33) | 직각 코너를 빠져나와 직선(서쪽)에 들어선 뒤 제자리 맴돌기. IMU 바이어스 −0.3° 시험에서 A 2/5, B 1/5 | **맴돌기 시작 프레임의 V8 지도가 완전하고 맞음**, BEV에서 선이 정면 가운데(요 −179°). 인지 원인 아님 | `experiments/results/lead/noise_bias/c4h_bm0.3_A_01`(시작 프레임 1249), `c4h_bm0.3_B_02`(1305) — `perception_log`로 지도 재구성 |
+| `hills60/easy_9009` 3.5 m | 반경 약 0.3 m 180° 머리핀 출구 직선이 시야에 한 번도 안 들어옴(가까운 시야 ±0.1 m). 지도에는 "호 끝 + 0.8 m 앞 평행 선"만 있어 평행 선으로 질러감. 잡음 없이 0/3 | 관측 합집합에도 그 직선이 없음 → 지도 규칙 문제 아님, 시야 한계 | `experiments/results/lead/noise_bias/h9009_clean_A_0*` |
+
+부탁: (1) 호가 사각지대에서 끊기면 곡률을 이어 가며 찾고, 멀리 떨어진 평행 선으로 건너뛰기 전에 확인. (2) 지도가 맞는데 도는 맴돌기는 복구 회전 조건을 확인.
+
+**공용 launch 변경 알림 (2026-11-28):** 실물 `robot.launch.py`는 `start_after`(기본 20 s)로 R3를 직접 지킨다. 4노드 모드에서 판단·제어 노드는 20 s에, 인지·지도 노드는 2 s에 뜬다(정지 중 IMU 피치 측정). 자기 제어 노드를 붙일 때도 `/cmd_vel`을 내는 노드는 20 s 뒤에 띄운다.
+
 ## 7. 언덕에서 인지가 하는 일
 
 IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. 판단은 언덕에서 지도가 앞쪽으로 덜 채워진다는 것만 알면 된다.
