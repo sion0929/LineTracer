@@ -58,7 +58,7 @@
 
 ## 5. 작업 규칙과 환경 (세션이 바뀌어도 지킬 것)
 
-- 한국어로만 답한다. push는 사용자가 명시적으로 승인할 때만(`ALLOW_PUSH=1 git push origin dev/two-track:wlsgur0317/two-track`). **사용자가 "PR 말고"라고 함 → 지금은 올리지 않음.** 원격보다 로컬 커밋 73개 앞섬. push 전 CI 5단계(`/tmp/ci_run.sh`를 컨테이너 `line_follower_lab`의 `/tmp/ci_ws`에서; 마지막 green은 HEAD `bc94aa3`(2026-11-29) 5단계 모두 통과, 272 tests).
+- 한국어로만 답한다. push는 사용자가 명시적으로 승인할 때만(`ALLOW_PUSH=1 git push origin dev/two-track:wlsgur0317/two-track`). **사용자가 "PR 말고"라고 함 → 지금은 올리지 않음.** 원격보다 로컬 커밋 73개 앞섬. push 전 CI 5단계(`/tmp/ci_run.sh`를 컨테이너 `line_follower_lab`의 `/tmp/ci_ws`에서; 마지막 green은 HEAD `dfb6cb7`(2026-11-29) 5단계 모두 통과).
 - 커밋: `git -c user.name=wlsgur0317 -c user.email=wlsgur0317@chungbuk.ac.kr commit`, 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. `--no-verify` 금지.
 - 판단용 로그 100개는 **사용자가 시킬 때만**. 다른 파트 코드(planning/control) 수정 금지, 알릴 내용만 정리.
 - Isaac: 레인 2개까지. 레인 1 = 포트 18993 / 도메인 107, 레인 2 = 18996 / 109. 장기 작업은 `/home/rvlab/bin/lfrun <unit> 8G <repo> "<cmd>"`(systemd). 배치는 `run_isaac_drive.sh`의 frozen 복사본으로. 설정은 시작 로그 `settings:` 줄로 확인(R7 함정).
