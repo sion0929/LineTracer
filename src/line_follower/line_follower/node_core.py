@@ -75,7 +75,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('elev_reset_after_m', 0.0)   # after a descent, this much level driving zeroes the elevation (real robot), 0 = off
     node.declare_parameter('start_hold_s', 0.0)         # stand still this long before moving (start wait inside the node), 0 = off
     node.declare_parameter('rest_pitch_track_m', 0.0)  # follow the level-ground pitch while driving (baseline), time constant [m], 0 = off
-    node.declare_parameter('camera_pitch_source', 'imu')   # flat-ground camera pitch: imu | lowpass | rest (baseline)
+    node.declare_parameter('camera_pitch_source', 'imu')   # flat-ground camera pitch: imu | lowpass | hybrid | rest (baseline)
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
@@ -408,7 +408,7 @@ class PoseEstimator(Frames):
         """
         if not self.imu or abs(self.pitch_f) > math.radians(3.0):
             return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH
-        # camera_pitch_source: 'imu' (the raw sample at ts; follows braking / accelerating tilt but
+        # camera_pitch_source: 'hybrid' (lowpass, raw across fast changes), 'imu' (the raw sample at ts; follows braking / accelerating tilt but
         # also every IMU jitter), 'lowpass' (the filtered body pitch), 'rest' (the level-ground
         # baseline: no jitter, no body rocking)
         src = self.get_parameter('camera_pitch_source').value
@@ -416,7 +416,17 @@ class PoseEstimator(Frames):
             return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH
         if src == 'lowpass':
             return self.pitch_f + vision.MOUNT_PITCH
-        return self.body_pitch_at(ts) + vision.MOUNT_PITCH
+        raw = self.body_pitch_at(ts)
+        if src == 'hybrid':
+            # lowpass against IMU jitter, but not across a fast pitch change: just off the ramp the
+            # body is level (raw 0) while the filter still reads a few degrees, and those frames drew
+            # the next corner in the wrong place (clean Isaac: lateral 0.62 -> 0.72 cm with 'lowpass')
+            if abs(raw) > math.radians(3.0):
+                return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH   # wheels on the ramp
+            if abs(raw - self.pitch_f) > math.radians(1.0):
+                return raw + vision.MOUNT_PITCH
+            return self.pitch_f + vision.MOUNT_PITCH
+        return raw + vision.MOUNT_PITCH
 
 
 class ControlLoop:
