@@ -2,6 +2,11 @@
 
     ros2 launch line_follower robot.launch.py [mode:=single|split] [camera:=true] [base:=true]
                                               [start_delay:=20.0] [params_file:=<robot.yaml>]
+                                              [extra_params:=<a.yaml>,<b.yaml>]
+
+- extra_params  overlays on top of robot.yaml (later wins): give only the keys that change.
+                params_file REPLACES robot.yaml - a partial file there silently falls back to the
+                node defaults (threshold line test, v_max 0.25).
 
 - camera:=true  starts our CSI camera node (line_follower csi_camera: IMX219 1640x1232@30 -> 640x480).
 - base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
@@ -26,6 +31,11 @@ from launch_ros.actions import Node
 def _nodes(context):
     lc = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
     params = lc('params_file')
+    # extra_params: overlays applied AFTER params_file (later files win), e.g. the day-1 comparisons
+    extras = [f.strip() for f in lc('extra_params').split(',') if f.strip()]
+    for f in extras:
+        if not os.path.isfile(f):
+            raise FileNotFoundError(f'extra_params: {f} not found')
     common = {'use_sim_time': False}
     out = []
     profile = lc('dds_profile')
@@ -47,12 +57,12 @@ def _nodes(context):
                                    '(OpenCR: /odom, /imu, /cmd_vel) separately'))
     if lc('mode') == 'split':
         from line_follower.split.params import SPLIT_NODES, write_all_nodes
-        split_params = write_all_nodes(params)
+        split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
         follower = [Node(package='line_follower', executable=n, name=n, output='screen',
-                         parameters=[split_params, common]) for n in SPLIT_NODES]
+                         parameters=[*split_params, common]) for n in SPLIT_NODES]
     else:
         follower = [Node(package='line_follower', executable='follower_node', name='follower_node',
-                         output='screen', parameters=[params, common])]
+                         output='screen', parameters=[params, *extras, common])]
     out.append(TimerAction(period=float(lc('start_delay')), actions=follower))
     return out
 
@@ -61,6 +71,8 @@ def generate_launch_description():
     params_file = os.path.join(get_package_share_directory('line_follower'), 'config', 'robot.yaml')
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=params_file),
+        DeclareLaunchArgument('extra_params', default_value='',
+                              description='comma-separated overlay yaml files applied after params_file'),
         DeclareLaunchArgument('dds_profile', default_value=os.path.join(
             get_package_share_directory('line_follower'), 'config', 'fastdds_shm.xml')),
         DeclareLaunchArgument('mode', default_value='single', description='single | split'),

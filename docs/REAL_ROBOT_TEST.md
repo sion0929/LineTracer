@@ -278,15 +278,19 @@ python3 experiments/real/analyze_static.py \
 2. 바닥의 직선 하나를 보면서, 영상에서 잰 선 방향 변화와 IMU 적분 방향이 가장 잘 맞는 시차를 찾는다(상호상관). 이것이 `image_delay`다.
 3. `config/robot.yaml`에 `image_delay: <값>`을 넣는다. `robot.yaml`은 자세 동기화(`pose_sync_imu: true`)가 켜져 있다(`docs/PERCEPTION_HANDOFF.md` 7장). `csi_camera`는 발행 순간 시각을 찍으므로, `image_delay`를 재기 전 첫 주행은 동기화를 끄는 오버레이 `experiments/isaac/params/real_day1_nosync.yaml`로 한다. 회전 중 지도가 겹쳐 그려지지 않는지 `/lf/map`으로 확인한다.
 
-## 첫날 짝 비교 (2026-11-27 추가)
+## 첫날 짝 비교 (2026-11-28 고침)
 
-넓은 시야(V7, 앞 1.3 m)는 카메라가 낮아서(0.103 m) 피치 오차에 가장 약하다. 피치가 1° 틀리면 1.3 m 지점 거리 오차는 −21/+32 cm, 0.85 m 지점은 −9/+12 cm다. 그래서 첫날은 아래 세 설정을 같은 장면·같은 노출로 짝지어 비교한다. 오버레이 파일은 `experiments/isaac/params/`에 있다.
+넓은 시야(앞 1.3 m)는 카메라가 낮아서(0.103 m) 자세 오차에 가장 약하다. 피치가 1° 틀리면 1.3 m 지점 거리 오차는 −21/+32 cm, 0.85 m 지점은 −9/+12 cm다. roll 1°이면 옆 0.8 m·앞 1.3 m 지점이 16–20 cm 어긋난다. 그래서 첫날은 아래 세 설정을 같은 장면·같은 노출로 짝지어 비교한다. 오버레이는 `extra_params:=`로 `robot.yaml` **위에 덧붙인다**(`params_file:=`은 `robot.yaml`을 통째로 바꿔, 일부 키만 든 파일을 주면 노드 기본값인 `threshold`·0.25 m/s로 조용히 돈다). `P=$(ros2 pkg prefix line_follower)/../../experiments/isaac/params` 대신 저장소 경로를 그대로 쓴다.
 
-| 이름 | 무엇 | 실행 |
+| 이름 | 무엇 | 실행 (저장소 루트에서) |
 |---|---|---|
-| 기준 V7 | `robot.yaml` 그대로, 단 동기화 끔 | `--params-file real_day1_nosync.yaml` |
-| 좁은 시야 | V7 + 시야 앞 0.85 m, 좌우 ±0.55 m | 환경 변수 `LF_X_FAR=0.85 LF_Y_HALF=0.55`(모든 노드에 같게) + `real_day1_nosync.yaml` |
-| V8 지도 규칙 | V7 + 가까운 쪽 우선 + 먼 선 3연속 확인 | `real_day1_nosync.yaml` 다음에 `v8_map.yaml` |
+| 기준 V8 | `robot.yaml` 그대로(V8 기본값), 영상 지연을 재기 전이라 동기화 끔 | `ros2 launch line_follower robot.launch.py extra_params:=$PWD/experiments/isaac/params/real_day1_nosync.yaml` |
+| 비교 V7 지도 규칙 | 위 + 지도 "최근 관측이 덮어씀" | `ros2 launch line_follower robot.launch.py extra_params:=$PWD/experiments/isaac/params/real_day1_nosync.yaml,$PWD/experiments/isaac/params/v7_map.yaml` |
+| 좁은 시야 | 기준 V8 + 시야 앞 0.85 m, 좌우 ±0.55 m | `LF_X_FAR=0.85 LF_Y_HALF=0.55 ros2 launch line_follower robot.launch.py extra_params:=$PWD/experiments/isaac/params/real_day1_nosync.yaml` |
+
+각 실행의 시작 로그 `settings:` 줄에서 `rule.method=blackhat`, `map_near_priority`(V8 True, V7 False), `pose_sync_imu=False`, `rest_pitch_auto=True`, `calib=<쓴 calib.yaml>`, `x_far`를 확인한다. `ros2 param get /follower_node v_max`는 0.12다(컨테이너에서 단일·4노드 모두 확인, 2026-11-28). 출발 전 20초 대기가 끝나면 `rest pitch … deg from N IMU samples` 줄이 나온다: 이 값이 Isaac의 0.33°와 0.3° 넘게 다르면 IMU 바이어스가 있다는 뜻이고, `rest_pitch_auto`가 그것을 흡수한다.
+
+**장착 보정(`mount`) 주의:** `calib.yaml`의 `pitch`는 몸체 기준이다. 보드 사진을 찍는 순간 `/imu` 피치를 읽어(`ros2 topic echo /imu --once`의 쿼터니언 → 피치) `--body-pitch-deg`로 넘긴다. `mount`가 roll이 0.3°를 넘는다고 경고하면 받침을 고치고 다시 잰다.
 
 **피치 자동 보정 (짝 비교 전에 먼저):** 피치가 1° 틀리면 지도 정밀도가 0.41까지 떨어지고 Isaac 폐루프가 0/10이다(`docs/VERSIONS.md` "카메라 피치 오차 견딤 시험"). 코너가 몇 개 있는 코스를 천천히 8 m 이상 한 번 달리며 인지 로그를 남기고(`LF_PERCEPTION_LOG=<폴더>`), `python3 experiments/jetson/calibrate_camera.py selfcal --log <폴더> --calib <지금 calib.yaml> --out <새 calib.yaml>`로 피치를 고친다. 보정값이 0.1° 이하가 될 때까지 새 calib로 한 번 더 달려 확인한다. 언덕 구간 프레임은 자동으로 뺀다. 체커보드 장착 보정(`mount`)을 먼저 하고 `selfcal`로 확인·미세 조정한다. 피치가 틀려 선을 벗어나며 끝난 3.5 m 이상의 주행 로그로도 10/10회 0.08° 안으로 맞혔고, 그 보정으로 다시 달리면 Isaac에서 0/10 → 10/10 완주였다.
 
