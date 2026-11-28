@@ -44,10 +44,13 @@ class LineMap:
     near_erase = 0
     far_confirm = 0
     far_conf = 180
+    miss_confirm = 0
+    edge_guard = 0
 
     def __init__(self, *, map_mode='legacy', map_l_hit=0.85, map_l_miss=-0.4,
                  map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
-                 map_near_margin=20, map_near_erase=0, map_far_confirm=0, map_far_conf=180):
+                 map_near_margin=20, map_near_erase=0, map_far_confirm=0, map_far_conf=180,
+                 map_miss_confirm=0, map_edge_guard=0):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -68,6 +71,15 @@ class LineMap:
             self.far_conf = int(map_far_conf)
             if self.far_confirm > 1:
                 self.pend = np.zeros((SIZE, SIZE), np.uint8)
+            # miss confirmation: a line cell is erased only after map_miss_confirm misses in a row
+            # (a line seen in 6-12 of 11-17 frames was erased by its last misses at the first corner)
+            self.miss_confirm = int(map_miss_confirm)
+            # edge guard: a miss within map_edge_guard cells of the view edge never erases a line
+            # (a line cut by the edge of the camera's view is detected unreliably; at the first corner
+            # the line beyond it was seen only at the far left edge, its last edge misses erased it)
+            self.edge_guard = int(map_edge_guard)
+            if self.miss_confirm > 1:
+                self.miss = np.zeros((SIZE, SIZE), np.uint8)
         self.last = None
         if map_mode == 'logodds':
             if not map_l_min <= 0.0 <= map_l_thresh <= map_l_max:
@@ -255,6 +267,17 @@ class LineMap:
             np.add(pwin, far_new.astype(np.uint8), out=pwin, where=far_new)
             pwin[seen & ~obs] = 0
             obs = obs & ~(far_new & (pwin < self.far_confirm))
+        if width and self.near is not None and self.edge_guard > 0:
+            k = 2 * self.edge_guard + 1
+            inner = cv2.erode((bev_valid > 0).astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0)
+            inner = cv2.warpAffine(inner, m, warp_size, flags=cv2.INTER_NEAREST)[region] > 0
+            seen &= ~(~obs & (win > 0) & ~inner)                 # edge misses keep the line
+        if width and self.near is not None and self.miss_confirm > 1:
+            mwin = self.miss[world]
+            missed = seen & ~obs & (win > 0)
+            np.add(mwin, missed.astype(np.uint8), out=mwin, where=missed)
+            mwin[seen & obs] = 0
+            seen &= ~(missed & (mwin < self.miss_confirm))      # keep the line until enough misses
         if width and self.near is not None and self.near_erase:
             # a miss erases a line only when seen clearly nearer than whatever drew it: at the same
             # distance 'line' wins (a far line seen in 13 of 15 frames was erased by the last miss)
