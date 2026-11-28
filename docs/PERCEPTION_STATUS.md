@@ -10,6 +10,7 @@
   - `rest_pitch_track_m: 1.0` — 평지 주행 중 피치를 기준선으로 따라감(사용자 아이디어)
   - `elev_deadband_deg: 1.5`, `elev_reset_after_m: 0.3` — 평지에서 고도 안 쌓음, 내리막 뒤 평지 복귀
   - `imu_slip_max_s: 0.5` — 0.5 s 넘는 "미끄러짐"은 IMU 표류로 보고 바퀴를 믿음
+  - `camera_pitch_source: lowpass` — 평지 카메라 피치를 거른 IMU 피치로(강한 잡음 0/8 → 8/8)
   - `start_hold_s: 18.0` + `robot.launch` `start_delay` 2.0 → 합계 20 s(R3), 노드 안에서 정지 측정
   - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
 - **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`.
@@ -40,11 +41,11 @@
   1. 고도 적분이 평지에서 되돌지 않아 언덕 상태에 갇힘 → 시야 0.45 m. (고도 데드밴드·내리막 뒤 초기화·기준선 추적)
   2. IMU 피치 바이어스 때문에 `imu_slip`이 꼭대기마다 미끄러짐으로 오판 → **이동 거리가 4 s 넘게 멈춤** → 지도·검출 붕괴. (가속도 잔차 보정, 미끄러짐 시간 제한, 노드 안 출발 대기)
 - 실물 수준 잡음(odom +1.5 %, 바이어스 0.3°, 흔들림 0.1°, 표류 0.015°/s): A(보완 없음) 5/5, B(보완 전부) 4/5 — B 실패 1회는 IMU와 무관한 코너 틈 맴돌기(`noise_ab/B_03`, 6.45 m). 차이 없음.
-- 강한 잡음(odom +3 %, 바이어스 0.5°, 흔들림 0.3°): A 0/2(2.66, 2.72 m), B 0/3(2.81, 6.59, 9.56 m). B가 더 가지만 못 막음.
+- 강한 잡음(odom +3 %, 바이어스 0.5°, 흔들림 0.3°): A 0/2, B(원시 IMU 피치) 0/8, **B + `camera_pitch_source: lowpass` 8/8**(p ≈ 0.0002). 잡음 없을 때 lowpass 횡오차 +0.1 cm라 실물 설정에만 켬.
 
 ## 4. 다음 할 일 (우선순위)
 
-1. **평지 카메라 피치를 거른 값으로** (Opus 4번, 강한 잡음 실패의 유력 원인): 지금 `node_core.pitch_at`은 프레임마다 원시 IMU 피치를 씀 → 흔들림 0.3°가 그대로 투영 오차. 옵션 `imu|rest|lowpass` 만들고 강한 잡음 B로 짝 비교. `selfcal` 점수로도 비교 가능.
+1. ~~평지 카메라 피치를 거른 값으로~~ 완료(`camera_pitch_source: lowpass`, 실물 설정). 남은 것: lowpass가 잡음 없을 때 0.1 cm 나빠지는 원인(언덕 경계 지연) — 필요하면 경사 구간에서만 원시값 쓰기.
 2. 코너 틈: `map_edge_guard`를 실제 폐루프 궤적 기준 "앞 0.6 m 안 9 cm 넘는 틈 비율"로 평가(Opus 3번). 판단 팀에 틈 연결 한도 9 → 12 cm 요청.
 3. 지도 정밀도 허용 오차가 2 cm라 1 cm 치우침이 안 보임 → cm 오프셋 지표 추가(Opus 측정 결함).
 4. odom 드리프트에서 V8 near 층 점검(재방문 교차, Opus 5번).

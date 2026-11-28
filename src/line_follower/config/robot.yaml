@@ -48,6 +48,9 @@ follower_node:
     # return to the floor after the hill, or the stage leaves the black-hat test and cuts the view
     # the level-ground pitch while driving is the baseline (follows an IMU bias or its drift)
     rest_pitch_track_m: 1.0
+    # real robot: the flat-ground camera pitch from the filtered IMU pitch, not the raw sample (a 0.3 deg
+    # IMU jitter went straight into the projection: Isaac strong noise 0/8 with imu, 8/8 with lowpass)
+    camera_pitch_source: lowpass
     elev_deadband_deg: 1.5
     elev_reset_after_m: 0.3
     # real robot: a 'wheel slip' longer than 0.5 s is IMU speed drift (an IMU pitch bias froze the
