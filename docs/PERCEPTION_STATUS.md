@@ -1,0 +1,62 @@
+# 인지 파트 현재 상태와 다음 할 일 (2026-11-28 저녁 기준)
+
+리드 세션(Claude)이 오토 컴팩트 전에 남기는 인수인계 문서다. 숫자의 근거와 표는 `docs/VERSIONS.md`에 있고, 여기는 요약과 할 일이다.
+
+## 1. 기본값과 설정
+
+- **인지 기본값: V8-NearBlackhat640WideMap** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, 넓은 시야 0.31–1.3 m × ±0.8 m, 지도 가까운 쪽 우선 + 먼 선 3프레임 확인. 리뷰 권고로 **실물 첫날까지 동결**.
+- **실물 전용 설정 (`robot.yaml`에만 켬, 시뮬 `rule.yaml`은 끔):**
+  - `rest_pitch_auto: true` — 출발 전 정지 동안 IMU 정지 피치·가속도 잔차 측정
+  - `rest_pitch_track_m: 1.0` — 평지 주행 중 피치를 기준선으로 따라감(사용자 아이디어)
+  - `elev_deadband_deg: 1.5`, `elev_reset_after_m: 0.3` — 평지에서 고도 안 쌓음, 내리막 뒤 평지 복귀
+  - `imu_slip_max_s: 0.5` — 0.5 s 넘는 "미끄러짐"은 IMU 표류로 보고 바퀴를 믿음
+  - `start_hold_s: 18.0` + `robot.launch` `start_delay` 2.0 → 합계 20 s(R3), 노드 안에서 정지 측정
+  - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
+- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`.
+- Isaac 오버레이: `experiments/isaac/params/` — `v7_map.yaml`, `v8_map.yaml`, `real_pose_guard.yaml`(실물 설정 묶음, 시뮬용 hold 3 s), `real_day1_nosync.yaml`, `calib_*.yaml`.
+
+## 2. 오늘까지 확인한 것 (요약)
+
+| 항목 | 결과 |
+|---|---|
+| V8 지도 | 검증 맵(무작위 조명) 0.984/0.983, 불규칙 맵 0.993/0.997, 언덕 구간 재현율 0.98–1.00 |
+| 폐루프 | 공식 단일 13/13, 4노드 35/38(V7 15/15, p 0.55), split_v8c 13.9/14 |
+| 피치 1° 오차 | 정밀도 0.41(V7)/0.70(V8), 폐루프 0/10 → `selfcal`로 0/10 → 10/10 |
+| `selfcal` | 피치·roll 자동 보정. 처음 보는 조건(불규칙 맵, 피치+0.7°·roll−0.6° 동시) 20/20 0.08° 안 |
+| roll 1° | V8 0.93/0.88. 첫날 허용 0.3° |
+| 카메라 높이 | +1 cm → 0.59. `selfcal`이 피치와 구별 못 함 → `mount`+자로 ±2–3 mm |
+| 선 폭 2–5 cm | 견딤 |
+| 속도 0.5 m/s, 프레임 10 Hz | 견딤(Isaac은 번짐 없음, 실물 노출 짧게) |
+| 강한 줄무늬 그림자 | 약점: 정밀도 0.46, 폐루프 0/10 |
+| 영상 지연 자동 추정 | 실패(최대 20 ms 틀림) → 회전 bag으로 측정 |
+| 첫 직각 코너 맴돌기 | 원인 = 맴돌기 시작 순간 지도의 10–11 cm 틈(멀리 시야 가장자리에서만 본 선이 가장자리 놓침에 지워짐). `map_edge_guard`가 메우나 정밀도 −0.02, 기본 꺼짐 |
+| Jetson 4노드 | 인지 p95 10–12 ms, 지도 11–14 ms, DDS 수정으로 영상 68 % → 100 % |
+
+## 3. 센서 잡음 시험 (Isaac `ISAAC_NOISE`, 2026-11-28 오후)
+
+`experiments/isaac/drive_core.py`의 `ISAAC_NOISE="odom_scale=..,imu_pitch_bias_deg=..,imu_pitch_std_deg=..,imu_yaw_drift_deg_s=..,gyro_std=..,seed=.."`. 맵 `corner4_hill`.
+
+- 발견한 실물 버그 2개(둘 다 고침, 합성 시험 있음, `test_pose_reference.py`):
+  1. 고도 적분이 평지에서 되돌지 않아 언덕 상태에 갇힘 → 시야 0.45 m. (고도 데드밴드·내리막 뒤 초기화·기준선 추적)
+  2. IMU 피치 바이어스 때문에 `imu_slip`이 꼭대기마다 미끄러짐으로 오판 → **이동 거리가 4 s 넘게 멈춤** → 지도·검출 붕괴. (가속도 잔차 보정, 미끄러짐 시간 제한, 노드 안 출발 대기)
+- 실물 수준 잡음(odom +1.5 %, 바이어스 0.3°, 흔들림 0.1°, 표류 0.015°/s): A(보완 없음) 5/5, B(보완 전부) 4/5 — B 실패 1회는 IMU와 무관한 코너 틈 맴돌기(`noise_ab/B_03`, 6.45 m). 차이 없음.
+- 강한 잡음(odom +3 %, 바이어스 0.5°, 흔들림 0.3°): A 0/2(2.66, 2.72 m), B 0/3(2.81, 6.59, 9.56 m). B가 더 가지만 못 막음.
+
+## 4. 다음 할 일 (우선순위)
+
+1. **평지 카메라 피치를 거른 값으로** (Opus 4번, 강한 잡음 실패의 유력 원인): 지금 `node_core.pitch_at`은 프레임마다 원시 IMU 피치를 씀 → 흔들림 0.3°가 그대로 투영 오차. 옵션 `imu|rest|lowpass` 만들고 강한 잡음 B로 짝 비교. `selfcal` 점수로도 비교 가능.
+2. 코너 틈: `map_edge_guard`를 실제 폐루프 궤적 기준 "앞 0.6 m 안 9 cm 넘는 틈 비율"로 평가(Opus 3번). 판단 팀에 틈 연결 한도 9 → 12 cm 요청.
+3. 지도 정밀도 허용 오차가 2 cm라 1 cm 치우침이 안 보임 → cm 오프셋 지표 추가(Opus 측정 결함).
+4. odom 드리프트에서 V8 near 층 점검(재방문 교차, Opus 5번).
+5. 실물 첫날: 카메라 재장착·OpenCR(사람), `mount`(`--body-pitch-deg`), `selfcal`, `image_delay` 회전 bag, 노출(문서의 4 ms와 8.33 ms 배수 지침 충돌 정리 필요), 실제 코스 사진·선 폭·매트 색.
+
+## 5. 작업 규칙과 환경 (세션이 바뀌어도 지킬 것)
+
+- 한국어로만 답한다. push는 사용자가 명시적으로 승인할 때만(`ALLOW_PUSH=1 git push origin dev/two-track:wlsgur0317/two-track`). **사용자가 "PR 말고"라고 함 → 지금은 올리지 않음.** 원격보다 로컬 커밋 73개 앞섬. push 전 CI 5단계(`/tmp/ci_run.sh`를 컨테이너 `line_follower_lab`의 `/tmp/ci_ws`에서; 마지막 green은 HEAD `052813d` 무렵 260 tests — 이후 변경 많으니 다시 돌릴 것).
+- 커밋: `git -c user.name=wlsgur0317 -c user.email=wlsgur0317@chungbuk.ac.kr commit`, 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. `--no-verify` 금지.
+- 판단용 로그 100개는 **사용자가 시킬 때만**. 다른 파트 코드(planning/control) 수정 금지, 알릴 내용만 정리.
+- Isaac: 레인 2개까지. 레인 1 = 포트 18993 / 도메인 107, 레인 2 = 18996 / 109. 장기 작업은 `/home/rvlab/bin/lfrun <unit> 8G <repo> "<cmd>"`(systemd). 배치는 `run_isaac_drive.sh`의 frozen 복사본으로. 설정은 시작 로그 `settings:` 줄로 확인(R7 함정).
+- 재생 평가 스크립트를 결과 폴더로 복사할 때는 `root=` 줄을 절대 경로로 바꾼다(아니면 경로 버그로 전부 실패).
+- 오프라인 평가 스크립트(스크래치): 최종 지도 규칙 비교 `rules_cmp.py`, 앞길 재현율 `ahead_cov.py`, 피치/roll 표 `pitch_cmp.py`, 맴돌기 시작 지도 `spin_snap.py` — 스크래치패드는 지워질 수 있으니 필요하면 `experiments/eval/`로 옮길 것(Opus 지적: 앞길 지표 스크립트가 저장소에 없음).
+- 리뷰: 6시간마다 `docs/reviews/REVIEW_*.md`(03/09/15/21시). **읽지 않은 리뷰: 1504, 2100.**
+- DeepSeek(opencode): 긴 지시는 저장소 안 임시 파일로 주고 "그 파일을 읽고 수행"이라고 해야 동작함(명령줄 인자로 길게 주면 아무것도 안 함). 결과는 반드시 검증.
