@@ -74,6 +74,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('elev_deadband_deg', 0.0)    # pitch differences below this do not change the elevation (real robot), 0 = off
     node.declare_parameter('elev_reset_after_m', 0.0)   # after a descent, this much level driving zeroes the elevation (real robot), 0 = off
     node.declare_parameter('start_hold_s', 0.0)         # stand still this long before moving (start wait inside the node), 0 = off
+    node.declare_parameter('rest_pitch_track_m', 0.0)  # follow the level-ground pitch while driving (baseline), time constant [m], 0 = off
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
@@ -299,6 +300,14 @@ class PoseEstimator(Frames):
             self.travel += abs(ds)
             # height of the wheels above the floor, from the IMU pitch along the way
             pitch_now = self.imu[-1][1] if self.imu else 0.0
+            track = self.get_parameter('rest_pitch_track_m').value
+            if track > 0.0 and ds > 0.0 and self.imu:
+                # the baseline is the pitch on level ground: while driving steadily on the floor or the
+                # deck (pitch within 1 deg of the baseline, body not rocking) follow it slowly, so an IMU
+                # bias (or its drift) never builds height and no start wait is needed
+                err = pitch_now - self.rest_pitch
+                if abs(err) < math.radians(1.0) and getattr(self, 'rock', 0.0) < 0.05:
+                    self.rest_pitch += min(1.0, ds / track) * err
             dp = pitch_now - self.rest_pitch
             if abs(dp) < math.radians(self.get_parameter('elev_deadband_deg').value):
                 dp = 0.0                 # flat-ground rocking / IMU bias: no height change
@@ -531,7 +540,7 @@ def spin(node, finalize=()):
 
 
 SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'hill_blackhat', 'x_far_slope', 'x_far_unsteady',
-                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
+                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 
 

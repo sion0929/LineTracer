@@ -3,6 +3,7 @@ follower_node:
     elev_deadband_deg: 1.5
     elev_reset_after_m: 0.3
     rest_pitch_auto: true
+    rest_pitch_track_m: 1.0
     imu_slip_max_s: 0.5
     start_hold_s: 3.0
 /**:
@@ -10,5 +11,6 @@ follower_node:
     elev_deadband_deg: 1.5
     elev_reset_after_m: 0.3
     rest_pitch_auto: true
+    rest_pitch_track_m: 1.0
     imu_slip_max_s: 0.5
     start_hold_s: 3.0

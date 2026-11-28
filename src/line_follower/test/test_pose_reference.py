@@ -59,7 +59,7 @@ class _FakeNode(PoseEstimator):
         self.init_pose_state()
 
     def get_parameter(self, name):
-        return SimpleNamespace(value=self.params[name])
+        return SimpleNamespace(value=self.params.get(name, 0.0))      # options not given: off
 
     def get_logger(self):
         return SimpleNamespace(info=self.logs.append, warning=self.logs.append)
@@ -218,3 +218,38 @@ def test_accelerometer_residual_from_the_start_wait_keeps_the_odometry():
 def test_slip_timeout_alone_keeps_the_odometry():
     node = _slip_drive(auto=False, max_s=0.5)
     assert node.travel > 9.0
+
+
+def _track_drive(track, profile_deg, bias_deg=0.5, band=0.0):
+    """No start wait. The IMU reads bias_deg high; profile: list of true pitches [deg] per 1 cm."""
+    params = {'rest_pitch_auto': False, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
+              'pose_sync_odom': False, 'elev_deadband_deg': band, 'rest_pitch_track_m': track}
+    node = _FakeNode(params)
+    t, x = 0.0, 0.0
+    node.on_odom(_odom(t, 0.0))
+    rest_on_ramp = []
+    for p in profile_deg:
+        t += 0.05
+        x += 0.01
+        node.on_imu(_imu(t, math.radians(0.33 + p + bias_deg)))
+        node.on_odom(_odom(t, x))
+        if abs(p) > 5:
+            rest_on_ramp.append(node.rest_pitch)
+    return node, rest_on_ramp
+
+
+def test_baseline_tracking_absorbs_an_imu_bias_without_a_start_wait():
+    node, _ = _track_drive(1.0, [0.0] * 1000)             # 10 m flat
+    assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.03)
+    assert node.elev < 0.01                               # ~0.5 deg x 1 m while it converges
+    plain, _ = _track_drive(0.0, [0.0] * 1000)
+    assert plain.elev > 0.05
+    both, _ = _track_drive(1.0, [0.0] * 1000, band=1.5)   # with the deadband (robot.yaml): nothing
+    assert both.elev == 0.0
+
+
+def test_baseline_tracking_ignores_the_ramp():
+    profile = [0.0] * 300 + [7.8] * 44 + [0.0] * 44 + [-7.8] * 44 + [0.0] * 300
+    node, rest_on_ramp = _track_drive(1.0, profile)
+    assert max(rest_on_ramp) - min(rest_on_ramp) < math.radians(0.05)   # frozen while on the ramp
+    assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.05)

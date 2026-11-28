@@ -46,6 +46,8 @@ follower_node:
     rest_pitch_auto: true
     # real robot: the integrated elevation must not climb on the flat (IMU bias, rocking) and must
     # return to the floor after the hill, or the stage leaves the black-hat test and cuts the view
+    # the level-ground pitch while driving is the baseline (follows an IMU bias or its drift)
+    rest_pitch_track_m: 1.0
     elev_deadband_deg: 1.5
     elev_reset_after_m: 0.3
     # real robot: a 'wheel slip' longer than 0.5 s is IMU speed drift (an IMU pitch bias froze the
