@@ -100,14 +100,18 @@ def write_line_mesh(path, lines, height, width=None):
             ))
         for (left, right), (next_left, next_right) in zip(strip, strip[1:]):
             triangles.extend(((left, right, next_left), (right, next_right, next_left)))
+    faces = []
+    for a, b, c in triangles:
+        ux, uy, uz = (q - p for p, q in zip(a, b))
+        vx, vy, vz = (q - p for p, q in zip(a, c))
+        normal = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+        length = math.hypot(*normal)
+        if length > 0.0:                      # some widths make zero-area triangles at path ends
+            faces.append((tuple(v / length for v in normal), a, b, c))
     with path.open("wb") as mesh:
-        mesh.write(struct.pack("<80sI", b"Generated track line", len(triangles)))
-        for a, b, c in triangles:
-            ux, uy, uz = (q - p for p, q in zip(a, b))
-            vx, vy, vz = (q - p for p, q in zip(a, c))
-            normal = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
-            length = math.hypot(*normal)
-            mesh.write(struct.pack("<12fH", *(v / length for v in normal), *a, *b, *c, 0))
+        mesh.write(struct.pack("<80sI", b"Generated track line", len(faces)))
+        for normal, a, b, c in faces:
+            mesh.write(struct.pack("<12fH", *normal, *a, *b, *c, 0))
 
 
 def turtle(x, y, heading, program, step=0.02):
