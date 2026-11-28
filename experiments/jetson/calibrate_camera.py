@@ -167,14 +167,23 @@ def estimate_mount(image, calib, board, square, board_x, board_y):
     }
 
 
-def _bev_homography(vision, theta):
-    src = np.float32([vision.ground_to_image(x, y, theta) for x, y in vision._GP])
-    return cv2.getPerspectiveTransform(src, vision._DST)
+def _bev_homography(vision, theta, roll=None):
+    """Image -> BEV homography for camera pitch theta and roll (None = vision.MOUNT_ROLL)."""
+    roll = vision.MOUNT_ROLL if roll is None else roll
+    pts = []
+    for x, y in vision._GP:
+        xc = x - vision.CAM_X
+        zc = xc * math.cos(theta) - vision.CAM_H * math.sin(theta)
+        u = vision.CX - vision.FX * y / zc
+        v = vision.CY + vision.FX * (xc * math.sin(theta) + vision.CAM_H * math.cos(theta)) / zc
+        pts.append(vision.apply_roll(u, v, roll))
+    return cv2.getPerspectiveTransform(np.float32(pts), vision._DST)
 
 
-def pitch_concentration(log, delta, vision, step=0.02, cell=0.005):
+def pitch_concentration(log, delta, vision, step=0.02, cell=0.005, droll=0.0):
     """How tightly the logged line observations stack in the odom map after re-projecting every
-    BEV mask with the camera pitch lowered by delta [rad] (larger = more consistent)."""
+    BEV mask with the camera pitch lowered by delta [rad] and the roll lowered by droll
+    (larger = more consistent)."""
     xs = vision.X_FAR - (np.arange(vision.BH) + 0.5) * vision.RES
     ys = vision.Y_HALF - (np.arange(vision.BW) + 0.5) * vision.RES
     gx, gy = np.meshgrid(xs, ys, indexing='ij')
@@ -191,7 +200,8 @@ def pitch_concentration(log, delta, vision, step=0.02, cell=0.005):
             last = float(log['travel'][i])
     for i in frames:
         theta = float(log['pitch'][i])
-        m = _bev_homography(vision, theta - delta) @ np.linalg.inv(_bev_homography(vision, theta))
+        roll = vision.MOUNT_ROLL
+        m = _bev_homography(vision, theta - delta, roll - droll) @ np.linalg.inv(_bev_homography(vision, theta, roll))
         size = (vision.BW, vision.BH)
         line = cv2.warpPerspective((log['line'][i] > 0).astype(np.uint8), m, size, flags=cv2.INTER_NEAREST)
         valid = cv2.warpPerspective((log['valid'][i] > 0).astype(np.uint8), m, size, flags=cv2.INTER_NEAREST)
@@ -208,8 +218,10 @@ def pitch_concentration(log, delta, vision, step=0.02, cell=0.005):
     return float((hits * hits).sum() / hits.sum())
 
 
-def self_calibrate(log, vision, span_deg=2.0, step=0.02, window=1.0, min_frames=20):
-    """Pitch correction [rad] (true camera pitch = logged pitch - correction).
+def self_calibrate(log, vision, span_deg=2.0, step=0.02, window=1.0, min_frames=20, axis='pitch', pitch_fix=0.0,
+                   roll_fix=0.0):
+    """Pitch (axis='pitch') or roll (axis='roll', with the pitch correction pitch_fix applied) correction
+    [rad]: true camera angle = logged angle - correction.
 
     The drive is cut into `window`-metre pieces; each piece votes for the correction that stacks
     its line observations best (0.25 deg grid over +-span_deg, then 0.1 deg around it) and the
@@ -226,7 +238,9 @@ def self_calibrate(log, vision, span_deg=2.0, step=0.02, window=1.0, min_frames=
             continue
 
         def score(deg, piece=piece):
-            return pitch_concentration(piece, math.radians(deg), vision, step)
+            if axis == 'roll':
+                return pitch_concentration(piece, pitch_fix, vision, step, droll=math.radians(deg))
+            return pitch_concentration(piece, math.radians(deg), vision, step, droll=roll_fix)
         # candidates are offset by half a step so none is exactly 0: at 0 the warp is the identity
         # and keeps every mask pixel while every other candidate is resampled
         grid = np.arange(-span_deg + 0.125, span_deg, 0.25)
@@ -294,12 +308,19 @@ def main(argv=None):
                 log['used'] = log['used'] & (log['travel'] <= args.max_travel)
             if not log['used'].any():
                 raise ValueError(f'no usable frames in {args.log}')
-            delta = self_calibrate(log, vision)
-            old = float(calib.get('pitch', 0.0))
+            # pitch and roll alternately, twice (a roll error biases the pitch search and back)
+            delta, droll = 0.0, 0.0
+            for _ in range(2):
+                delta = self_calibrate(log, vision, roll_fix=droll)
+                droll = self_calibrate(log, vision, axis='roll', pitch_fix=delta)
+            old, old_roll = float(calib.get('pitch', 0.0)), float(calib.get('roll', 0.0))
             calib['pitch'] = old - delta
+            calib['roll'] = old_roll - droll
             calib['pitch_selfcal_correction'] = delta
+            calib['roll_selfcal_correction'] = droll
             save_calib(args.out, calib)
-            print(f'pitch correction {math.degrees(delta):+.2f} deg: pitch {old:.4f} -> {calib["pitch"]:.4f} rad '
+            print(f'pitch correction {math.degrees(delta):+.2f} deg: pitch {old:.4f} -> {calib["pitch"]:.4f} rad, '
+                  f'roll correction {math.degrees(droll):+.2f} deg: roll {old_roll:.4f} -> {calib["roll"]:.4f} rad '
                   f'({int(log["used"].sum())} frames) -> {args.out}')
             return 0
         board = parse_board(args.board)

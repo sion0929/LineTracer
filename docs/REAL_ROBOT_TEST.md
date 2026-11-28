@@ -292,7 +292,7 @@ python3 experiments/real/analyze_static.py \
 
 **장착 보정(`mount`) 주의:** `calib.yaml`의 `pitch`는 몸체 기준이다. 보드 사진을 찍는 순간 `/imu` 피치를 읽어(`ros2 topic echo /imu --once`의 쿼터니언 → 피치) `--body-pitch-deg`로 넘긴다. `mount`가 roll이 0.3°를 넘는다고 경고하면 받침을 고치고 다시 잰다.
 
-**피치 자동 보정 (짝 비교 전에 먼저):** 피치가 1° 틀리면 지도 정밀도가 0.41까지 떨어지고 Isaac 폐루프가 0/10이다(`docs/VERSIONS.md` "카메라 피치 오차 견딤 시험"). 코너가 몇 개 있는 코스를 천천히 8 m 이상 한 번 달리며 인지 로그를 남기고(`LF_PERCEPTION_LOG=<폴더>`), `python3 experiments/jetson/calibrate_camera.py selfcal --log <폴더> --calib <지금 calib.yaml> --out <새 calib.yaml>`로 피치를 고친다. 보정값이 0.1° 이하가 될 때까지 새 calib로 한 번 더 달려 확인한다. 언덕 구간 프레임은 자동으로 뺀다. 체커보드 장착 보정(`mount`)을 먼저 하고 `selfcal`로 확인·미세 조정한다. 피치가 틀려 선을 벗어나며 끝난 3.5 m 이상의 주행 로그로도 10/10회 0.08° 안으로 맞혔고, 그 보정으로 다시 달리면 Isaac에서 0/10 → 10/10 완주였다.
+**피치 자동 보정 (짝 비교 전에 먼저):** 피치가 1° 틀리면 지도 정밀도가 0.41까지 떨어지고 Isaac 폐루프가 0/10이다(`docs/VERSIONS.md` "카메라 피치 오차 견딤 시험"). 코너가 몇 개 있는 코스를 천천히 8 m 이상 한 번 달리며 인지 로그를 남기고(`LF_PERCEPTION_LOG=<폴더>`), `python3 experiments/jetson/calibrate_camera.py selfcal --log <폴더> --calib <지금 calib.yaml> --out <새 calib.yaml>`로 피치와 roll을 고친다(번갈아 두 번 찾는다). 보정값이 0.1° 이하가 될 때까지 새 calib로 한 번 더 달려 확인한다. 언덕 구간 프레임은 자동으로 뺀다. 체커보드 장착 보정(`mount`)을 먼저 하고 `selfcal`로 확인·미세 조정한다. 피치가 틀려 선을 벗어나며 끝난 3.5 m 이상의 주행 로그로도 10/10회 0.08° 안으로 맞혔고, 그 보정으로 다시 달리면 Isaac에서 0/10 → 10/10 완주였다.
 
 판정 (정지 상태, 바닥 테이프):
 - 0.5 m·1.0 m 지점 테이프의 BEV 위치 오차가 2 cm 이하인지 본다. 1.0 m에서 2 cm를 넘고 0.5 m에서는 괜찮으면 피치·높이 보정(`calibrate_camera.py mount`)을 다시 하고, 그래도 넘으면 좁은 시야를 기본으로 쓴다.
