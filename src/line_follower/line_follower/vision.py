@@ -19,7 +19,9 @@ HFOV = 1.085595
 W, H = 640, 480
 FX = (W / 2.0) / math.tan(HFOV / 2.0)
 CX, CY = (W - 1) / 2.0, (H - 1) / 2.0
-MOUNT_PITCH = 0.0            # camera pitch relative to the body [rad], positive = nose up
+MOUNT_PITCH = 0.0            # camera pitch relative to the BODY [rad], positive = nose up (calib 'pitch';
+                             # calibrate_camera.py mount stores ground pitch minus the body pitch at capture)
+MOUNT_ROLL = 0.0             # camera roll about its optical axis [rad] (calib 'roll', same sign as mount reports)
 CALIB_FILE = ''              # LF_CAMERA_CALIB value used for this import ('' = defaults)
 _DIST = ()                   # OpenCV distortion coefficients (k1, k2, p1, p2[, k3])
 
@@ -48,6 +50,8 @@ if CALIB_FILE:
             CAM_X = float(_calib['cam_x'])
         if _calib.get('pitch') is not None:
             MOUNT_PITCH = float(_calib['pitch'])
+        if _calib.get('roll') is not None:
+            MOUNT_ROLL = float(_calib['roll'])
         if _calib.get('dist') is not None:
             _DIST = tuple(float(v) for v in _calib['dist'])
     except (TypeError, ValueError, ZeroDivisionError) as _exc:
@@ -79,11 +83,24 @@ def undistort(img):
     return cv2.remap(img, maps[0], maps[1], interpolation=cv2.INTER_LINEAR)
 
 
+def apply_roll(u, v, roll=None):
+    """Pixel (u, v) of a level camera -> pixel of the camera rolled by `roll` [rad] about its
+    optical axis (a rotation of the image about the principal point, fx = fy). Scalars or arrays.
+    roll 0 returns the inputs unchanged."""
+    r = MOUNT_ROLL if roll is None else roll
+    if r == 0.0:
+        return u, v
+    c, s = math.cos(r), math.sin(r)
+    du, dv = u - CX, v - CY
+    return CX + c * du - s * dv, CY + s * du + c * dv
+
+
 def ground_to_image(x, y, theta=0.0):
-    """Ground point in the robot frame -> pixel (u, v); camera pitched up by theta [rad]."""
+    """Ground point in the robot frame -> pixel (u, v); camera pitched up by theta [rad] and
+    rolled by MOUNT_ROLL."""
     xc = x - CAM_X
     zc = xc * math.cos(theta) - CAM_H * math.sin(theta)
-    return CX - FX * y / zc, CY + FX * (xc * math.sin(theta) + CAM_H * math.cos(theta)) / zc
+    return apply_roll(CX - FX * y / zc, CY + FX * (xc * math.sin(theta) + CAM_H * math.cos(theta)) / zc)
 
 
 _GP = [(X_FAR, Y_HALF), (X_FAR, -Y_HALF), (X_NEAR, -Y_HALF), (X_NEAR, Y_HALF)]

@@ -1,0 +1,117 @@
+"""Real-robot pose references: mount pitch is relative to the body, rest pitch from the IMU, roll."""
+import importlib.util
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from line_follower import vision
+from line_follower.node_core import PoseEstimator
+
+
+def _calibration_module():
+    path = Path(__file__).resolve().parents[3] / 'experiments' / 'jetson' / 'calibrate_camera.py'
+    spec = importlib.util.spec_from_file_location('calibrate_camera', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _project(x, y, theta, roll, cam_h=0.103, cam_x=0.076):
+    xc = x - cam_x
+    zc = xc * math.cos(theta) - cam_h * math.sin(theta)
+    u = vision.CX - vision.FX * y / zc
+    v = vision.CY + vision.FX * (xc * math.sin(theta) + cam_h * math.cos(theta)) / zc
+    return vision.apply_roll(u, v, roll)
+
+
+@pytest.mark.parametrize('roll_deg', [0.0, 0.7, -1.0])
+def test_mount_stores_pitch_relative_to_the_body_and_roll(roll_deg, tmp_path, monkeypatch):
+    """Robot standing with body pitch 0.33 deg, camera level relative to the body: the camera looks
+    0.33 deg up relative to the ground. mount must store ~0 (body-relative) so that the node's
+    IMU pitch + MOUNT_PITCH gives the ground pitch back, within 0.05 deg."""
+    module = _calibration_module()
+    body = math.radians(0.33)
+    roll = math.radians(roll_deg)
+    exact = np.array([_project(x, y, body, roll) for x, y, _ in module.board_points((9, 6), 0.025, 0.40, -0.10)],
+                     np.float32)
+    monkeypatch.setattr(module, 'find_corners', lambda gray, board: exact)
+    import cv2
+    image = tmp_path / 'board.png'
+    cv2.imwrite(str(image), np.full((480, 640), 128, np.uint8))
+    calib = tmp_path / 'calib.yaml'
+    calib.write_text(f'fx: {vision.FX}\ncx: {vision.CX}\ncy: {vision.CY}\n')
+    out = tmp_path / 'out.yaml'
+    assert module.main(['mount', '--image', str(image), '--board-y', '-0.10', '--calib', str(calib),
+                        '--out', str(out), '--body-pitch-deg', '0.33']) == 0
+    data = module.load_calib(out)
+    node_pitch = body + data['pitch']                    # node: IMU body pitch + MOUNT_PITCH
+    assert math.degrees(abs(node_pitch - body)) < 0.05
+    assert data['roll'] == pytest.approx(roll, abs=math.radians(0.05))
+
+
+class _FakeNode(PoseEstimator):
+    def __init__(self, params):
+        self.params = params
+        self.logs = []
+        self.init_pose_state()
+
+    def get_parameter(self, name):
+        return SimpleNamespace(value=self.params[name])
+
+    def get_logger(self):
+        return SimpleNamespace(info=self.logs.append, warning=self.logs.append)
+
+
+def _imu(t, pitch):
+    half = -pitch / 2.0                                   # on_imu: pitch = -asin(2(wy - zx))
+    q = SimpleNamespace(w=math.cos(half), x=0.0, y=math.sin(half), z=0.0)
+    return SimpleNamespace(orientation=q, angular_velocity=SimpleNamespace(y=0.0, z=0.0),
+                           linear_acceleration=SimpleNamespace(x=0.0),
+                           header=SimpleNamespace(stamp=SimpleNamespace(sec=int(t), nanosec=int((t % 1) * 1e9))))
+
+
+def _odom(t, x):
+    p = SimpleNamespace(position=SimpleNamespace(x=x, y=0.0), orientation=SimpleNamespace(w=1.0, x=0.0, y=0.0, z=0.0))
+    return SimpleNamespace(pose=SimpleNamespace(pose=p),
+                           header=SimpleNamespace(stamp=SimpleNamespace(sec=int(t), nanosec=int((t % 1) * 1e9))))
+
+
+def _drive(auto, bias_deg=0.5, metres=10.0):
+    params = {'rest_pitch_auto': auto, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
+              'pose_sync_odom': False}
+    node = _FakeNode(params)
+    pitch = math.radians(0.33 + bias_deg)                # this robot's IMU reads 0.5 deg more on the flat
+    t = 0.0
+    node.on_odom(_odom(t, 0.0))
+    for _ in range(400):                                  # 20 s standing still at 20 Hz
+        t += 0.05
+        node.on_imu(_imu(t, pitch))
+        node.on_odom(_odom(t, 0.0))
+    x = 0.0
+    while x < metres:                                     # then flat ground at 0.2 m/s
+        t += 0.05
+        x += 0.01
+        node.on_imu(_imu(t, pitch))
+        node.on_odom(_odom(t, x))
+    return node
+
+
+def test_rest_pitch_from_the_start_wait_keeps_the_flat_flat():
+    node = _drive(auto=True)
+    assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.01)
+    assert node.elev < 0.005
+    assert any('rest pitch' in str(m) for m in node.logs)
+
+
+def test_without_it_an_imu_bias_climbs_an_imaginary_hill():
+    node = _drive(auto=False)
+    assert node.elev > 0.05                               # 10 m x sin(0.5 deg) = 8.7 cm
+
+
+def test_roll_zero_is_bit_identical():
+    assert vision.apply_roll(100.0, 200.0, 0.0) == (100.0, 200.0)
+    u, v = vision.apply_roll(vision.CX + 10.0, vision.CY, math.radians(90.0))
+    assert u == pytest.approx(vision.CX) and v == pytest.approx(vision.CY + 10.0)

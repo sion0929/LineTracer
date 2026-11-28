@@ -69,6 +69,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('rule.bh_min', 30.0, rng(0.0, 255.0, 'black-hat: darker than the local ground by more than this [grey levels]'))
     node.declare_parameter('rule.bh_rel', 0.25, rng(0.0, 1.0, 'black-hat: and by more than this fraction of the local ground'))
     node.declare_parameter('pose_sync_odom', True)      # with pose_sync_imu: also the dead-reckoned pose (what control gets); False = image pose only
+    node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
     node.declare_parameter('rise_cut_s0', 0.05, rng(0.0, 0.3, 'rise cut only when the near ground is level within this slope'))
@@ -181,6 +182,10 @@ class PoseEstimator(Frames):
         self.rocking = False        # body rocking on flat ground (camera range is cut)
         self.v_cmd = 0.0
         self.w_cmd = 0.0
+        # body pitch standing on flat ground: REST_PITCH (Isaac) until rest_pitch_auto measures it
+        self.rest_pitch = REST_PITCH
+        self.rest_samples = []      # IMU pitch while the robot has not moved yet (rest_pitch_auto)
+        self.rest_done = False
 
     def pose_at(self, ts):
         """Odometry pose interpolated at time ts."""
@@ -275,7 +280,7 @@ class PoseEstimator(Frames):
             self.travel += abs(ds)
             # height of the wheels above the floor, from the IMU pitch along the way
             pitch_now = self.imu[-1][1] if self.imu else 0.0
-            self.elev = max(0.0, getattr(self, 'elev', 0.0) + ds * math.sin(pitch_now - REST_PITCH))
+            self.elev = max(0.0, getattr(self, 'elev', 0.0) + ds * math.sin(pitch_now - self.rest_pitch))
         self.odom_xy, self.odom_yaw = (p.position.x, p.position.y), oyaw
         self.hist.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, self.pose))
         if len(self.hist) > 100:
@@ -303,6 +308,22 @@ class PoseEstimator(Frames):
                     v += self.get_parameter('imu_slip_k').value * (getattr(self, 'v_enc', 0.0) - v) * dt
                 self.v_imu = v
         self.imu.append((t_imu, pitch))
+        if not self.rest_done and self.get_parameter('rest_pitch_auto').value:
+            # the robot stands still for 20 s before the start (rule R3): the IMU pitch there is the
+            # rest pitch of this robot / mount / IMU bias. Fixed when the robot first moves.
+            if self.travel < 0.005:
+                self.rest_samples.append(pitch)
+            else:
+                self.rest_done = True
+                if len(self.rest_samples) >= 50:
+                    tail = self.rest_samples[len(self.rest_samples) // 5:]   # skip settling at power-up
+                    self.rest_pitch = float(sum(tail) / len(tail))
+                    self.get_logger().info(f'rest pitch {math.degrees(self.rest_pitch):.3f} deg from '
+                                           f'{len(tail)} IMU samples (default {math.degrees(REST_PITCH):.2f})')
+                else:
+                    self.get_logger().warning(f'rest pitch: only {len(self.rest_samples)} IMU samples before '
+                                              f'moving, keeping {math.degrees(REST_PITCH):.2f} deg')
+                self.rest_samples = []
         prev = self.yaw_hist[-1][1] if self.yaw_hist else self.imu_yaw
         self.yaw_hist.append((t_imu, prev + wrap(self.imu_yaw - prev), msg.angular_velocity.z))
         if len(self.yaw_hist) > 400:
@@ -313,7 +334,7 @@ class PoseEstimator(Frames):
     def body_pitch_at(self, ts):
         """Raw IMU body pitch nearest to time ts (nose up > 0), without the camera mount offset."""
         if not self.imu:
-            return REST_PITCH
+            return getattr(self, 'rest_pitch', REST_PITCH)
         k = min(range(len(self.imu) - 1, max(-1, len(self.imu) - 80), -1), key=lambda i: abs(self.imu[i][0] - ts))
         return self.imu[k][1]
 
@@ -329,7 +350,7 @@ class PoseEstimator(Frames):
         says nothing about the angle between camera and ground: the rest value is used there.
         """
         if not self.imu or abs(self.pitch_f) > math.radians(3.0):
-            return REST_PITCH + vision.MOUNT_PITCH
+            return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH
         return self.body_pitch_at(ts) + vision.MOUNT_PITCH
 
 
@@ -466,7 +487,7 @@ def spin(node, finalize=()):
 
 
 SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'x_far_slope', 'x_far_unsteady',
-                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
+                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
 
 

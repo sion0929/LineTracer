@@ -8,8 +8,11 @@
 구한다. 첫 안쪽 코너가 차축 전방 `board-x`, 좌측 `board-y`에 있고 보드의 행(row)은 로봇의
 x축(전방), 열(column)은 +y(좌측) 방향을 따라 놓였다고 가정한다. `intrinsics`로 얻은 내부
 파라미터와 `solvePnP`를 써서
-차축 기준 카메라 전방 오프셋(`cam_x`), 바닥 위 높이(`cam_h`), 카메라 피치(`pitch`, 위쪽이
-양수)를 계산하고, 참고용으로 yaw/roll을 출력한다. 입력 calib.yaml의 기존 키는 그대로 둔다.
+차축 기준 카메라 전방 오프셋(`cam_x`), 바닥 위 높이(`cam_h`), 카메라 피치와 roll을 계산한다.
+저장하는 `pitch`는 **몸체 기준**이다: 바닥 기준으로 잰 피치에서 촬영 순간의 몸체 피치
+(`--body-pitch-deg`, `/imu`에서 읽은 값)를 뺀다. 노드는 주행 중 IMU 몸체 피치에 이 값을 더해 카메라
+피치를 얻는다. `roll`도 저장하고(0.3°를 넘으면 경고), yaw는 참고용으로만 출력한다. 입력 calib.yaml의
+기존 키는 그대로 둔다.
 
 `selfcal` 서브커맨드는 정답 없이 주행 로그만으로 카메라 피치를 보정한다. 인지 로그
 (`LF_PERCEPTION_LOG`로 남긴 폴더)의 BEV 선 마스크를 후보 피치 보정값마다 다시 투영해 odom 지도에
@@ -20,7 +23,9 @@ x축(전방), 열(column)은 +y(좌측) 방향을 따라 놓였다고 가정한�
 
 YAML 키의 의미: `fx`는 초점거리(픽셀, fy도 같은 값으로 쓴다), `cx`/`cy`는 주점(픽셀),
 `dist`는 OpenCV 왜곡 계수 k1, k2, p1, p2, k3, `cam_h`는 바닥에서 본 카메라 높이(m),
-`cam_x`는 차축에서 전방으로 떨어진 거리(m), `pitch`는 카메라가 위를 보는 각도(rad, 위가 +),
+`cam_x`는 차축에서 전방으로 떨어진 거리(m), `pitch`는 몸체에 대해 카메라가 위를 보는 각도(rad, 위가 +),
+`roll`은 광축 둘레 회전(rad, vision.apply_roll과 같은 부호), `mount_ground_pitch`/`mount_body_pitch`는
+`mount` 때 잰 바닥 기준 피치와 몸체 피치(기록용),
 `rms`/`n_images`는 내부 파라미터 보정의 재투영 오차와 사용한 사진 수이다.
 """
 import argparse
@@ -262,6 +267,9 @@ def main(argv=None):
     p_mount.add_argument('--board-y', type=float, default=0.0,
                          help='first inner corner left of the axle [m]')
     p_mount.add_argument('--calib', required=True, help='input calib.yaml with intrinsics')
+    p_mount.add_argument('--body-pitch-deg', type=float, default=0.33,
+                         help='robot body pitch from /imu while the board image was taken [deg] '
+                              '(the stored pitch is relative to the body; 0.33 = the Isaac rest pitch)')
     p_mount.add_argument('--out', required=True, help='output calib.yaml')
 
     p_self = sub.add_parser('selfcal', help='camera pitch from a driving perception log (no board)')
@@ -301,14 +309,24 @@ def main(argv=None):
                   f'-> {args.out}')
         else:
             calib = load_calib(args.calib)
-            result = estimate_mount(args.image, calib, board, args.square,
+            image = cv2.imread(args.image)
+            if image is None:
+                raise ValueError(f'cannot read image {args.image}')
+            result = estimate_mount(image, calib, board, args.square,
                                     args.board_x, args.board_y)
+            body = math.radians(args.body_pitch_deg)
+            # vision.MOUNT_PITCH is relative to the body: the node adds the live IMU body pitch
             calib.update({'cam_h': result['cam_h'], 'cam_x': result['cam_x'],
-                          'pitch': result['pitch'], 'mount_rms': result['mount_rms']})
+                          'pitch': result['pitch'] - body, 'roll': result['roll'],
+                          'mount_ground_pitch': result['pitch'], 'mount_body_pitch': body,
+                          'mount_rms': result['mount_rms']})
             save_calib(args.out, calib)
             print(f'cam_h={result["cam_h"]:.4f} m  cam_x={result["cam_x"]:.4f} m  '
                   f'pitch={result["pitch"]:.4f} rad  (rms={result["mount_rms"]:.3f} px)')
-            print(f'yaw={result["yaw"]:.4f} rad  roll={result["roll"]:.4f} rad')
+            print(f'yaw={result["yaw"]:.4f} rad  roll={result["roll"]:.4f} rad ({math.degrees(result["roll"]):+.2f} deg)')
+            print(f'stored pitch relative to the body: {calib["pitch"]:.4f} rad (body pitch {args.body_pitch_deg:.2f} deg)')
+            if abs(math.degrees(result['roll'])) > 0.3:
+                print('warning: roll above 0.3 deg - straighten the mount (1 deg moves lines 16-20 cm at 1.3 m, 0.8 m aside)')
             print(f'wrote {args.out}')
     except (OSError, ValueError, KeyError) as exc:
         print(f'error: {exc}', file=sys.stderr)
