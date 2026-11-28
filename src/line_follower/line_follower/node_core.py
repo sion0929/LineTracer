@@ -374,7 +374,9 @@ class PoseEstimator(Frames):
                         self.acc_bias = float(sum(acc) / len(acc))
                     self.v_imu = getattr(self, 'v_enc', 0.0)            # drop the speed drift of the wait
                     self.slipping = False
-                    self.get_logger().info(f'rest pitch {math.degrees(self.rest_pitch):.3f} deg, accelerometer residual '
+                    sd = math.sqrt(sum((v - self.rest_pitch) ** 2 for v in tail) / len(tail))
+                    self.get_logger().info(f'rest pitch {math.degrees(self.rest_pitch):.3f} deg '
+                                           f'(std {math.degrees(sd):.3f}), accelerometer residual '
                                            f'{getattr(self, "acc_bias", 0.0):+.3f} m/s2 from '
                                            f'{len(tail)} IMU samples (default {math.degrees(REST_PITCH):.2f})')
                 else:

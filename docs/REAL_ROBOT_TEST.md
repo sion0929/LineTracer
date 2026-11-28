@@ -294,7 +294,7 @@ python3 experiments/real/analyze_static.py \
 **기동 순서와 정지 측정 (2026-11-28 밤 고침, 리뷰 P1·P8):**
 1. launch **전에** 로봇을 출발점에 놓고, launch 뒤 20초 동안 아무도 로봇에 손대지 않는다. 대기 중 IMU 피치를 모두 정지 피치 표본으로 쓰므로, 만지면 정지 피치가 오염된다.
 2. 20초 규칙(R3)은 launch가 지킨다(`start_after:=20.0`). 단일 노드는 `start_delay`(2 s)에 떠서 `start_hold_s = start_after − start_delay`(18 s) 동안 `/cmd_vel` 0을 낸다. 이 값은 launch가 yaml보다 뒤에 넣으므로 `params_file:=`로 바꿔도 사라지지 않는다. 4노드는 인지·지도 노드가 2 s, 판단·제어 노드가 20 s에 뜬다. 컨테이너 확인(2026-11-28): 4노드 판단 20.97 s·제어 21.03 s, 단일 `params_file:=rule.yaml`에서도 `start_hold_s` 18.0.
-3. 출발 직후 로그 `rest pitch X deg, accelerometer residual Y m/s2 from N IMU samples`에서 확인한다: **N ≥ 300**(IMU 20 Hz × 15 s 이상 — 앞 20 %는 버림), **|Y| < 0.2 m/s²**(넘으면 대기 중 로봇이 움직였거나 IMU 이상). N이 50 아래면 경고가 나오고 기본 0.33°를 쓴다.
+3. 출발 직후 로그 `rest pitch X deg, accelerometer residual Y m/s2 from N IMU samples`에서 확인한다: **N ≥ 300**(IMU 20 Hz × 15 s 이상 — 앞 20 %는 버림), **|Y| < 0.2 m/s²**(넘으면 대기 중 로봇이 움직였거나 IMU 이상). 같은 줄의 `std`(정지 중 IMU 피치 흔들림)가 0.1° 아래면 `camera_pitch_source: hybrid`가 더 정확할 수 있다(`docs/VERSIONS.md` hybrid 시도), 0.3° 근처면 `lowpass` 유지. N이 50 아래면 경고가 나오고 기본 0.33°를 쓴다.
 
 **자이로 배율 (2026-11-29):** 바닥에 테이프로 방향 표시를 하고 제자리에서 360°를 5번 돌린 뒤(`ros2 topic pub /cmd_vel`로 천천히), `/imu` 쿼터니언 요의 누적 변화와 실제 1800°를 비교한다. 오차가 1 %(18°)를 넘으면 V8 지도가 재방문 자리에 이중 선을 만들 수 있다(`docs/VERSIONS.md` "재방문 이중 선", +2 %에서 29.5 %). 결과를 여기 적는다.
 
