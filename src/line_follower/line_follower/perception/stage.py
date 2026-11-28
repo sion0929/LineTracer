@@ -60,7 +60,8 @@ class PerceptionStage:
                 and gp0('rule.method').value == 'blackhat'):
             # the hill / deck projections use the same black-hat test as the plane
             bh = dict(kernel=gp0('rule.bh_kernel').value, min_diff=gp0('rule.bh_min').value,
-                      rel=gp0('rule.bh_rel').value, kernel2=gp0('rule.bh_kernel2').value)
+                      rel=gp0('rule.bh_rel').value, kernel2=gp0('rule.bh_kernel2').value,
+                      edge_fill=gp0('rule.bh_edge_fill').value)
         travel = getattr(node, 'travel', 0.0)
         if self.prev_travel is None:
             self.prev_travel = travel

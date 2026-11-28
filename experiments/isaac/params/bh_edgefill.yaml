@@ -1,0 +1,5 @@
+# bh_only + black-hat nearest-pixel fill outside the view (mat edge false line, 2026-11-29)
+follower_node:
+  ros__parameters:
+    rule.bh_edge_fill: 1
+    rule.method: blackhat

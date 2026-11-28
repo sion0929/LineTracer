@@ -283,3 +283,21 @@ def test_imu_filters_and_speed_do_not_depend_on_the_imu_rate():
         assert r['v'] == pytest.approx(ref['v'], abs=0.03)              # 0.5 m/s after 1 s of push
         assert math.degrees(r['f']) == pytest.approx(math.degrees(ref['f']), abs=0.35)
     assert ref['v'] == pytest.approx(0.5, abs=0.03)
+
+
+def test_blackhat_edge_fill_ignores_the_floor_beyond_the_mat_edge():
+    """V8 maps drew a false line along the mat edge: the dark floor beyond it reached into the view
+    only as a thin strip at the far edge, and the median fill outside the view made it 'thin'."""
+    import numpy as np
+    from line_follower import vision as V
+    bev = np.full((V.BH, V.BW), 170, np.uint8)            # bright mat
+    valid = np.zeros_like(bev)
+    valid[6:, :] = 255                                    # the view starts at row 6 (far edge)
+    bev[:9, :] = 40                                       # dark floor: 3 rows seen inside the view
+    bev[100:, 158:162] = 40                               # a real 2 cm line, along the driving direction
+    old = V.blackhat_bev(bev, valid, edge_fill=0)
+    new = V.blackhat_bev(bev, valid, edge_fill=1)
+    assert old[6:9, 50:270].mean() > 200                  # median fill: the floor strip is a 'line'
+    assert new[6:9, 50:270].mean() < 5                    # nearest fill: it is not
+    assert new[120:180, 158:162].mean() > 200             # the real line is still found
+    assert np.array_equal(old[20:], new[20:])             # nothing else changes

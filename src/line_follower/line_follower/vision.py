@@ -147,7 +147,8 @@ def line_mask(gray, theta=0.0, x_max=X_FAR, thresh_cap=125.0, scale=1.0):
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
 
 
-def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25, kernel2=0):
+def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25, kernel2=0,
+                       edge_fill=0):
     """Gray camera image -> (BEV line mask, BEV validity mask) by local contrast (black-hat).
 
     The ground brightness around each BEV cell is estimated with a morphological closing over a
@@ -160,16 +161,27 @@ def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_di
     if scale != 1.0:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     bev, valid = bev_warp(gray, theta, x_max, scale)
-    return blackhat_bev(bev, valid, kernel, min_diff, rel, kernel2), valid
+    return blackhat_bev(bev, valid, kernel, min_diff, rel, kernel2, edge_fill), valid
 
 
-def blackhat_bev(bev, valid, kernel=9, min_diff=30.0, rel=0.25, kernel2=0):
-    """The black-hat line test on a BEV grey image (any projection: plane or terrain profile)."""
+def blackhat_bev(bev, valid, kernel=9, min_diff=30.0, rel=0.25, kernel2=0, edge_fill=0):
+    """The black-hat line test on a BEV grey image (any projection: plane or terrain profile).
+
+    edge_fill: what the closing sees outside the view. 0 = the median ground (no artificial dark
+    border); 1 = the nearest seen pixel, so a dark area cut by the view edge (the floor beyond the
+    mat edge, seen as a thin strip at the far edge) stays wide instead of looking like a thin line."""
     seen = valid > 0
     if not seen.any():
         return np.zeros((BH, BW), np.uint8)
     fill = bev.copy()
-    fill[~seen] = int(np.median(bev[seen]))       # no artificial dark border at the view edge
+    if edge_fill and not seen.all():
+        _, lab = cv2.distanceTransformWithLabels((~seen).astype(np.uint8), cv2.DIST_L2, 3,
+                                                 labelType=cv2.DIST_LABEL_PIXEL)
+        vals = np.zeros(int(lab.max()) + 1, bev.dtype)
+        vals[lab[seen]] = bev[seen]
+        fill[~seen] = vals[lab[~seen]]
+    else:
+        fill[~seen] = int(np.median(bev[seen]))   # no artificial dark border at the view edge
     disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel), int(kernel)))
     ground = cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc).astype(np.float32)
     if kernel2 and int(kernel2) > int(kernel):
