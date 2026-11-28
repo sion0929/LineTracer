@@ -48,7 +48,7 @@
 1. ~~평지 카메라 피치를 거른 값으로~~ 완료(`camera_pitch_source: lowpass`, 실물 설정). 남은 것: lowpass가 잡음 없을 때 0.1 cm 나빠지는 원인(언덕 경계 지연) — 필요하면 경사 구간에서만 원시값 쓰기.
 2. ~~코너 틈 폐루프 평가~~ 완료(`experiments/eval/closed_loop_gaps.py`): 9 cm 넘는 틈 프레임 V8 4.03 %, 가장자리 보호 3.88 % — 대부분 구조적(출발·언덕·코너 너머), 기본값 안 넣음. 판단 팀에 틈 연결 한도 9 → 12 cm 요청은 여전히 유효.
 3. ~~cm 오프셋 지표~~ 완료(`experiments/eval/map_offset_eval.py`): 기준 평균 0.61 cm(바닥 ≈ 선 폭), 피치 +1°에서 0.95 cm·p95 2.5 cm.
-4. ~~odom 드리프트에서 V8 점검~~ 완료(`experiments/eval/odom_drift_eval.py`): 모든 드리프트 조건에서 V8 ≥ V7. 남은 것: 재방문 교차의 이중 선만 보는 국소 지표.
+4. ~~odom 드리프트에서 V8 점검~~ 완료(`experiments/eval/odom_drift_eval.py`): 모든 드리프트 조건에서 V8 ≥ V7. 재방문 이중 선 지표도 완료(`revisit_eval.py`): 자이로 배율 +2 %에서 V8 이중 선 29.5 %(V7 0 %), 보호 만료 시도는 기본 지도를 깎아 채택 안 함. 실물 첫날 자이로 배율 측정(제자리 360° 회전) 추가.
 5. ~~IMU 주기 독립~~ 완료(리뷰 P3): 필터·적분 문턱 시간 기반, 30 Hz에서 옛 값과 같음.
 6. 실물 첫날: 카메라 재장착·OpenCR(사람), `mount`(`--body-pitch-deg`), `selfcal`, `image_delay` 회전 bag, 노출(문서의 4 ms와 8.33 ms 배수 지침 충돌 정리 필요), 실제 코스 사진·선 폭·매트 색.
 
