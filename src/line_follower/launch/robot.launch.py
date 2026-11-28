@@ -1,7 +1,7 @@
 """Real robot, one line (rule R3): camera + base + line follower, the follower starts after 20 s.
 
     ros2 launch line_follower robot.launch.py [mode:=single|split] [camera:=true] [base:=true]
-                                              [start_delay:=20.0] [params_file:=<robot.yaml>]
+                                              [start_delay:=2.0] [params_file:=<robot.yaml>]
                                               [extra_params:=<a.yaml>,<b.yaml>]
 
 - extra_params  overlays on top of robot.yaml (later wins): give only the keys that change.
