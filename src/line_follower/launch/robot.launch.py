@@ -8,7 +8,8 @@
                 params_file REPLACES robot.yaml - a partial file there silently falls back to the
                 node defaults (threshold line test, v_max 0.25).
 
-- camera:=true  starts our CSI camera node (line_follower csi_camera: IMX219 1640x1232@30 -> 640x480).
+- camera:=true  starts our CSI camera node (line_follower csi_camera: IMX219 1640x1232@30 -> 640x480),
+                exposure fixed at exposure_ns (8.33 ms, 0 = auto).
 - base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
                 /odom, /imu, /cmd_vel over the OpenCR) when the package is installed; otherwise a
                 warning and the base must be started by hand.
@@ -43,7 +44,8 @@ def _nodes(context):
         out.append(SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE', profile))
     if lc('camera') == 'true':
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
-                        output='screen', parameters=[{'sensor_id': int(lc('sensor_id'))}]))
+                        output='screen', parameters=[{'sensor_id': int(lc('sensor_id')),
+                                                      'exposure_ns': int(lc('exposure_ns'))}]))
     if lc('base') == 'true':
         try:
             share = get_package_share_directory('turtlebot3_bringup')
@@ -87,6 +89,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mode', default_value='single', description='single | split'),
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
+        DeclareLaunchArgument('exposure_ns', default_value='8333333',
+                              description='fixed exposure [ns]: 8.33 ms = one 120 Hz lamp-flicker period (no '
+                                          'rolling-shutter bands; blur is harmless, docs/VERSIONS.md), 0 = auto; gain stays auto'),
         DeclareLaunchArgument('base', default_value='true'),
         DeclareLaunchArgument('tb3_model', default_value='waffle_pi'),
         DeclareLaunchArgument('usb_port', default_value='/dev/ttyACM0'),
