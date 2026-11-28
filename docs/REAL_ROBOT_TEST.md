@@ -291,6 +291,11 @@ python3 experiments/real/analyze_static.py \
 
 각 실행의 시작 로그 `settings:` 줄에서 `rule.method=blackhat`, `map_near_priority`(V8 True, V7 False), `pose_sync_imu=False`, `rest_pitch_auto=True`, `calib=<쓴 calib.yaml>`, `x_far`를 확인한다. `ros2 param get /follower_node v_max`는 0.12다(컨테이너에서 단일·4노드 모두 확인, 2026-11-28). 출발 전 20초 대기가 끝나면 `rest pitch … deg from N IMU samples` 줄이 나온다: 이 값이 Isaac의 0.33°와 0.3° 넘게 다르면 IMU 바이어스가 있다는 뜻이고, `rest_pitch_auto`가 그것을 흡수한다.
 
+**기동 순서와 정지 측정 (2026-11-28 밤 고침, 리뷰 P1·P8):**
+1. launch **전에** 로봇을 출발점에 놓고, launch 뒤 20초 동안 아무도 로봇에 손대지 않는다. 대기 중 IMU 피치를 모두 정지 피치 표본으로 쓰므로, 만지면 정지 피치가 오염된다.
+2. 20초 규칙(R3)은 launch가 지킨다(`start_after:=20.0`). 단일 노드는 `start_delay`(2 s)에 떠서 `start_hold_s = start_after − start_delay`(18 s) 동안 `/cmd_vel` 0을 낸다. 이 값은 launch가 yaml보다 뒤에 넣으므로 `params_file:=`로 바꿔도 사라지지 않는다. 4노드는 인지·지도 노드가 2 s, 판단·제어 노드가 20 s에 뜬다. 컨테이너 확인(2026-11-28): 4노드 판단 20.97 s·제어 21.03 s, 단일 `params_file:=rule.yaml`에서도 `start_hold_s` 18.0.
+3. 출발 직후 로그 `rest pitch X deg, accelerometer residual Y m/s2 from N IMU samples`에서 확인한다: **N ≥ 300**(IMU 20 Hz × 15 s 이상 — 앞 20 %는 버림), **|Y| < 0.2 m/s²**(넘으면 대기 중 로봇이 움직였거나 IMU 이상). N이 50 아래면 경고가 나오고 기본 0.33°를 쓴다.
+
 **카메라 높이:** 높이 오차 5 mm만으로 지도 정밀도가 0.98 → 0.75(+5 mm), 1 cm면 0.59다. `selfcal`은 높이를 피치와 구별하지 못한다. `mount`가 잰 `cam_h`를 자로 한 번 더 확인하고(렌즈 중심–바닥), 받침이나 배터리 위치를 바꾸면 `mount`를 다시 한다.
 
 **장착 보정(`mount`) 주의:** `calib.yaml`의 `pitch`는 몸체 기준이다. 보드 사진을 찍는 순간 `/imu` 피치를 읽어(`ros2 topic echo /imu --once`의 쿼터니언 → 피치) `--body-pitch-deg`로 넘긴다. `mount`가 roll이 0.3°를 넘는다고 경고하면 받침을 고치고 다시 잰다.

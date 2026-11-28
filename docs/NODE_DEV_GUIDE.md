@@ -38,7 +38,7 @@ ros2 launch line_follower split.launch.py control:=none
 ```
 
 - 파라미터: launch가 `config/rule.yaml`의 `follower_node:` 절을 네 노드 모두에 준다. 내 노드 파라미터는 내 yaml로 따로 준다.
-- 출발 20초 지연 규칙은 launch가 지킨다(`start_delay`).
+- 출발 20초 지연 규칙은 launch가 지킨다. 시뮬 `split.launch.py`는 `start_delay`. 실물 `robot.launch.py`는 `start_after`(기본 20 s): 판단·제어 노드는 20 s에 뜨고, 인지·지도 노드는 2 s(`start_delay`)에 떠서 정지 중 IMU 피치를 잰다. 자기 제어 노드를 쓸 때도 `/cmd_vel`을 내는 노드는 20 s 뒤에 띄운다(2026-11-28 변경).
 - 지도 사본 만들기(판단, Python): `line_follower.split.codec.paste_patch(line_map, patch)`로 패치를 붙이면 지도 노드와 칸 하나까지 같은 `LineMap`이 생긴다. `LineMap`의 `hit / snap / trace / confidence`를 그대로 쓸 수 있다. 예시는 `line_follower/split/planning_node.py`.
 - C++ 노드도 된다. 메시지를 구독해 `grid`(행 우선, `rows × cols` 바이트)를 자기 배열에 붙이면 된다.
 

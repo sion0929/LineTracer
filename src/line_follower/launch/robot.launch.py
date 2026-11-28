@@ -1,7 +1,7 @@
-"""Real robot, one line (rule R3): camera + base + line follower, the follower starts after 20 s.
+"""Real robot, one line (rule R3): camera + base + line follower; the robot moves 20 s after launch.
 
     ros2 launch line_follower robot.launch.py [mode:=single|split] [camera:=true] [base:=true]
-                                              [start_delay:=2.0] [params_file:=<robot.yaml>]
+                                              [start_after:=20.0] [start_delay:=2.0] [params_file:=<robot.yaml>]
                                               [extra_params:=<a.yaml>,<b.yaml>]
 
 - extra_params  overlays on top of robot.yaml (later wins): give only the keys that change.
@@ -55,15 +55,24 @@ def _nodes(context):
         except PackageNotFoundError:
             out.append(LogInfo(msg='[robot.launch] turtlebot3_node is not installed: start the base '
                                    '(OpenCR: /odom, /imu, /cmd_vel) separately'))
+    # rule R3 is kept here, whatever the yaml files say: nothing that can publish /cmd_vel moves
+    # before start_after seconds. The sensing nodes start earlier (start_delay) so the pose
+    # estimator measures the IMU rest pitch while the robot stands still.
+    delay, after = float(lc('start_delay')), float(lc('start_after'))
     if lc('mode') == 'split':
         from line_follower.split.params import SPLIT_NODES, write_all_nodes
         split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
-        follower = [Node(package='line_follower', executable=n, name=n, output='screen',
-                         parameters=[*split_params, common]) for n in SPLIT_NODES]
+        for n in SPLIT_NODES:
+            moves = n in ('planning_node', 'control_node')          # control publishes /cmd_vel
+            node = Node(package='line_follower', executable=n, name=n, output='screen',
+                        parameters=[*split_params, *([{'start_hold_s': 0.0}] if moves else []), common])
+            out.append(TimerAction(period=max(after, delay) if moves else delay, actions=[node]))
     else:
-        follower = [Node(package='line_follower', executable='follower_node', name='follower_node',
-                         output='screen', parameters=[params, *extras, common])]
-    out.append(TimerAction(period=float(lc('start_delay')), actions=follower))
+        # one node senses and drives: it starts at start_delay and holds /cmd_vel at zero for the rest
+        hold = {'start_hold_s': max(0.0, after - delay)}
+        out.append(TimerAction(period=delay, actions=[
+            Node(package='line_follower', executable='follower_node', name='follower_node',
+                 output='screen', parameters=[params, *extras, hold, common])]))
     return out
 
 
@@ -81,9 +90,12 @@ def generate_launch_description():
         DeclareLaunchArgument('base', default_value='true'),
         DeclareLaunchArgument('tb3_model', default_value='waffle_pi'),
         DeclareLaunchArgument('usb_port', default_value='/dev/ttyACM0'),
+        DeclareLaunchArgument('start_after', default_value='20.0',
+                              description='rule R3: the robot moves this long after launch. Single node: '
+                                          'start_hold_s = start_after - start_delay is forced here (overrides '
+                                          'any yaml). Split: planning and control nodes start at start_after'),
         DeclareLaunchArgument('start_delay', default_value='2.0',
-                              description='the follower process starts this long after launch; it then stands '
-                                          'still start_hold_s (robot.yaml 18 s) measuring the IMU rest pitch '
-                                          'before moving: 20 s in all (rule R3)'),
+                              description='the sensing nodes (single follower, split perception/map) start this '
+                                          'long after launch and measure the IMU rest pitch while standing still'),
         OpaqueFunction(function=_nodes),
     ])

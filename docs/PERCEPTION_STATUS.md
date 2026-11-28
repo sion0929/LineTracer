@@ -11,7 +11,7 @@
   - `elev_deadband_deg: 1.5`, `elev_reset_after_m: 0.3` — 평지에서 고도 안 쌓음, 내리막 뒤 평지 복귀
   - `imu_slip_max_s: 0.5` — 0.5 s 넘는 "미끄러짐"은 IMU 표류로 보고 바퀴를 믿음
   - `camera_pitch_source: lowpass` — 평지 카메라 피치를 거른 IMU 피치로(강한 잡음 0/8 → 8/8)
-  - `start_hold_s: 18.0` + `robot.launch` `start_delay` 2.0 → 합계 20 s(R3), 노드 안에서 정지 측정
+  - R3 20 s는 `robot.launch`의 `start_after`(20)가 지킴: 단일 노드는 `start_hold_s`를 launch가 강제(yaml 무관), 4노드는 판단·제어를 20 s에 띄움. 인지·지도는 `start_delay` 2 s에 떠서 정지 피치 측정. **판단·제어 팀에 알릴 것**(공용 launch 변경)
   - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
 - **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`.
 - Isaac 오버레이: `experiments/isaac/params/` — `v7_map.yaml`, `v8_map.yaml`, `real_pose_guard.yaml`(실물 설정 묶음, 시뮬용 hold 3 s), `real_day1_nosync.yaml`, `calib_*.yaml`.
