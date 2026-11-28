@@ -48,6 +48,11 @@ follower_node:
     # return to the floor after the hill, or the stage leaves the black-hat test and cuts the view
     elev_deadband_deg: 1.5
     elev_reset_after_m: 0.3
+    # real robot: a 'wheel slip' longer than 0.5 s is IMU speed drift (an IMU pitch bias froze the
+    # odometry on the ramp in noisy Isaac runs); and the 20 s start wait is done inside the node
+    # (robot.launch starts it after 2 s) so the rest pitch and accelerometer residual get measured
+    imu_slip_max_s: 0.5
+    start_hold_s: 18.0
     pose_sync_imu: true
     pose_sync_odom: false
     # V7-NearBlackhat640Wide (2026-11-27): lines by local contrast (black-hat: holds under exposure /

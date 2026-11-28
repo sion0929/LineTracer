@@ -81,7 +81,9 @@ def generate_launch_description():
         DeclareLaunchArgument('base', default_value='true'),
         DeclareLaunchArgument('tb3_model', default_value='waffle_pi'),
         DeclareLaunchArgument('usb_port', default_value='/dev/ttyACM0'),
-        DeclareLaunchArgument('start_delay', default_value='20.0',
-                              description='the follower starts this long after launch (rule R3)'),
+        DeclareLaunchArgument('start_delay', default_value='2.0',
+                              description='the follower process starts this long after launch; it then stands '
+                                          'still start_hold_s (robot.yaml 18 s) measuring the IMU rest pitch '
+                                          'before moving: 20 s in all (rule R3)'),
         OpaqueFunction(function=_nodes),
     ])

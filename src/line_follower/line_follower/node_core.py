@@ -73,6 +73,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('pose_sync_odom', True)      # with pose_sync_imu: also the dead-reckoned pose (what control gets); False = image pose only
     node.declare_parameter('elev_deadband_deg', 0.0)    # pitch differences below this do not change the elevation (real robot), 0 = off
     node.declare_parameter('elev_reset_after_m', 0.0)   # after a descent, this much level driving zeroes the elevation (real robot), 0 = off
+    node.declare_parameter('start_hold_s', 0.0)         # stand still this long before moving (start wait inside the node), 0 = off
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
@@ -93,6 +94,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('imu_slip_thresh', 0.04, rng(0.0, 0.5, 'encoder speed above the IMU speed that counts as wheel slip [m/s]'))
     node.declare_parameter('imu_slip_rate', 0.0, rng(0.0, 5.0, 'apply the slip fix only while |pitch rate| exceeds this (tipping over a crest) [rad/s], 0 = always'))
     node.declare_parameter('imu_slip_k', 1.5, rng(0.0, 20.0, 'pull of the IMU speed toward the encoder speed [1/s]'))
+    node.declare_parameter('imu_slip_max_s', 0.0)         # a slip longer than this [s] is IMU drift: trust the wheels again, 0 = off
     node.declare_parameter('imu_floor', False)            # on/near ramps project onto the floor tracked with the IMU
     node.declare_parameter('imu_floor_min_h', 0.008, rng(0.0, 0.1, 'elevation above which the floor model is used [m]'))
     node.declare_parameter('map_skip_pitch_deg', 0.0, rng(0.0, 30.0, 'do not write the map while |pitch| exceeds this (tipping over a ramp edge) [deg], 0 = off'))
@@ -258,6 +260,17 @@ class PoseEstimator(Frames):
                 self.v_enc = ds / dt_od
                 v_imu = getattr(self, 'v_imu', self.v_enc)
                 self.slipping = self.v_enc - v_imu > self.get_parameter('imu_slip_thresh').value
+                max_s = self.get_parameter('imu_slip_max_s').value
+                if self.slipping and max_s > 0.0:
+                    # real wheel spin over a crest lasts a fraction of a second; a longer 'slip' is the
+                    # IMU speed drifting: trust the wheels again and re-seed the IMU speed
+                    self.slip_since = getattr(self, 'slip_since', None) or t_od
+                    if t_od - self.slip_since > max_s:
+                        self.slipping = False
+                        self.v_imu = self.v_enc
+                        self.slip_since = None
+                elif not self.slipping:
+                    self.slip_since = None
                 rate = self.get_parameter('imu_slip_rate').value
                 if rate > 0.0 and getattr(self, 'gyro_peak', 0.0) < rate:
                     self.slipping = False          # steady slope: trust the wheels
@@ -311,7 +324,7 @@ class PoseEstimator(Frames):
             self.t_imu = t_imu
             if last is not None and 0.0 < t_imu - last < 0.05:
                 dt = t_imu - last
-                a = msg.linear_acceleration.x - 9.81 * math.sin(pitch)
+                a = msg.linear_acceleration.x - 9.81 * math.sin(pitch) - getattr(self, 'acc_bias', 0.0)
                 v = getattr(self, 'v_imu', 0.0) + a * dt
                 if not getattr(self, 'slipping', False):
                     v += self.get_parameter('imu_slip_k').value * (getattr(self, 'v_enc', 0.0) - v) * dt
@@ -320,14 +333,28 @@ class PoseEstimator(Frames):
         if not self.rest_done and self.get_parameter('rest_pitch_auto').value:
             # the robot stands still for 20 s before the start (rule R3): the IMU pitch there is the
             # rest pitch of this robot / mount / IMU bias. Fixed when the robot first moves.
-            if self.travel < 0.005:
+            # 'moved': the dead-reckoned travel or the wheel speed (the travel itself can be held at 0
+            # by a slip verdict made with the not-yet-corrected IMU speed)
+            if self.travel < 0.005 and getattr(self, 'v_enc', 0.0) < 0.02:
                 self.rest_samples.append(pitch)
+                # gravity residual of the accelerometer standing still (an IMU pitch bias of 0.5 deg
+                # leaves 0.086 m/s^2: integrated, the 'IMU speed' falls behind the wheels and every
+                # crest looks like wheel spin, which froze the odometry on the ramp in noisy Isaac runs)
+                self.rest_acc = getattr(self, 'rest_acc', [])
+                self.rest_acc.append(msg.linear_acceleration.x - 9.81 * math.sin(pitch))
             else:
                 self.rest_done = True
                 if len(self.rest_samples) >= 50:
                     tail = self.rest_samples[len(self.rest_samples) // 5:]   # skip settling at power-up
                     self.rest_pitch = float(sum(tail) / len(tail))
-                    self.get_logger().info(f'rest pitch {math.degrees(self.rest_pitch):.3f} deg from '
+                    acc = getattr(self, 'rest_acc', [])
+                    acc = acc[len(acc) // 5:]
+                    if acc:
+                        self.acc_bias = float(sum(acc) / len(acc))
+                    self.v_imu = getattr(self, 'v_enc', 0.0)            # drop the speed drift of the wait
+                    self.slipping = False
+                    self.get_logger().info(f'rest pitch {math.degrees(self.rest_pitch):.3f} deg, accelerometer residual '
+                                           f'{getattr(self, "acc_bias", 0.0):+.3f} m/s2 from '
                                            f'{len(tail)} IMU samples (default {math.degrees(REST_PITCH):.2f})')
                 else:
                     self.get_logger().warning(f'rest pitch: only {len(self.rest_samples)} IMU samples before '
@@ -385,6 +412,14 @@ class ControlLoop:
             self.cmd_pub.publish(Twist())
             return
         now = self.get_clock().now().nanoseconds * 1e-9
+        hold = self.get_parameter('start_hold_s').value
+        if hold > 0.0:
+            # stand still for start_hold_s after the first pose (rule R3 start wait done inside the
+            # node, so the IMU rest pitch / accelerometer residual can be measured meanwhile)
+            self.hold_t0 = getattr(self, 'hold_t0', None) or now
+            if now - self.hold_t0 < hold:
+                self.cmd_pub.publish(Twist())
+                return
         dt = 0.02 if self.last_t is None else min(0.05, max(0.0, now - self.last_t))
         self.last_t = now
 
@@ -497,7 +532,7 @@ def spin(node, finalize=()):
 
 SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'hill_blackhat', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
-                'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
+                'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 
 
 def code_version():

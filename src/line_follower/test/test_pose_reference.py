@@ -174,3 +174,47 @@ def test_terrain_profile_blackhat_matches_the_plane_on_flat_ground():
     both = (valid_plane > 0) & (valid_prof > 0)
     agree = ((plane > 0) == (prof > 0))[both].mean()
     assert agree > 0.995 and (prof > 0).sum() > 100
+
+
+def _imu_acc(t, pitch_meas, acc_x):
+    m = _imu(t, pitch_meas)
+    m.linear_acceleration.x = acc_x
+    return m
+
+
+def _slip_drive(auto, max_s, metres=10.0):
+    params = {'rest_pitch_auto': auto, 'imu_slip': True, 'imu_slip_thresh': 0.04, 'imu_slip_rate': 0.0,
+              'imu_slip_k': 1.5, 'imu_slip_max_s': max_s, 'climb_slip': 0.0, 'pose_sync_imu': False,
+              'pose_sync_odom': False, 'elev_deadband_deg': 0.0}
+    node = _FakeNode(params)
+    true_pitch = math.radians(0.33)
+    meas = true_pitch + math.radians(0.5)                 # IMU attitude 0.5 deg high
+    acc = 9.81 * math.sin(true_pitch)                     # the accelerometer feels the true tilt
+    t, x = 0.0, 0.0
+    node.on_odom(_odom(t, 0.0))
+    for _ in range(400):                                  # 20 s standing (start hold)
+        t += 0.05
+        node.on_imu(_imu_acc(t, meas, acc))
+        node.on_odom(_odom(t, 0.0))
+    while x < metres:
+        t += 0.05
+        x += 0.01
+        node.on_imu(_imu_acc(t, meas, acc))
+        node.on_odom(_odom(t, x))
+    return node
+
+
+def test_biased_imu_freezes_the_odometry_without_the_fix():
+    node = _slip_drive(auto=False, max_s=0.0)
+    assert node.travel < 5.0                              # stuck 'slipping': the bug seen in Isaac
+
+
+def test_accelerometer_residual_from_the_start_wait_keeps_the_odometry():
+    node = _slip_drive(auto=True, max_s=0.0)
+    assert node.travel == pytest.approx(10.0, abs=0.1)
+    assert abs(node.acc_bias + 9.81 * math.sin(math.radians(0.5))) < 0.005
+
+
+def test_slip_timeout_alone_keeps_the_odometry():
+    node = _slip_drive(auto=False, max_s=0.5)
+    assert node.travel > 9.0
