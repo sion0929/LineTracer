@@ -4,6 +4,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 import json
 import math
+import random
 import os
 from pathlib import Path
 import struct
@@ -290,9 +291,27 @@ def receive_command(peer, tick):
     return Command(v, w)
 
 
+def sensor_noise():
+    """ISAAC_NOISE="odom_scale=1.02,imu_pitch_bias_deg=0.5,imu_pitch_std_deg=0.2,
+    imu_yaw_drift_deg_s=0.05,gyro_std=0.01,seed=1": real-robot-like sensor errors (all optional)."""
+    spec = {}
+    for item in os.environ.get("ISAAC_NOISE", "").split(","):
+        if "=" in item:
+            key, value = item.split("=", 1)
+            spec[key.strip()] = float(value)
+    return spec
+
+
 def drive(peer, render, start, ramps, score, *, clearance=0.0, sample=None,
           noise=None, position_std=0.0, yaw_std=0.0, replay=None, relative_odom=False):
     """Exchange one frame and one command per tick, starting at the spawn or route origin."""
+    sn = sensor_noise()
+    sn_rng = random.Random(int(sn.get("seed", 1)))
+    odom_scale = sn.get("odom_scale", 1.0)
+    pitch_bias = math.radians(sn.get("imu_pitch_bias_deg", 0.0))
+    pitch_std = math.radians(sn.get("imu_pitch_std_deg", 0.0))
+    yaw_drift = math.radians(sn.get("imu_yaw_drift_deg_s", 0.0))
+    gyro_std = sn.get("gyro_std", 0.0)
     pose = start
     distance = 0.0
     applied = cmd = Command(0.0, 0.0)
@@ -310,7 +329,13 @@ def drive(peer, render, start, ramps, score, *, clearance=0.0, sample=None,
         elif tick:
             pose, applied = advance(pose, cmd, ramps, clearance)
         x, y, z, pitch, yaw = pose.x, pose.y, pose.z, pose.pitch, pose.yaw
+        if odom_scale != 1.0:
+            # wheel radius error: every step is scaled, i.e. positions scale about the start
+            x, y = start.x + odom_scale * (x - start.x), start.y + odom_scale * (y - start.y)
         odom_yaw = yaw
+        t_s = tick / HZ
+        imu_pitch = pitch + pitch_bias + (sn_rng.gauss(0, pitch_std) if pitch_std else 0.0)
+        imu_yaw = yaw + yaw_drift * t_s
         if position_std:
             x, y, z = (value + noise.gauss(0, position_std) for value in (x, y, z))
         if yaw_std:
@@ -321,9 +346,9 @@ def drive(peer, render, start, ramps, score, *, clearance=0.0, sample=None,
             odom_yaw -= start.yaw
         rgb = render(pose, tick)
         frame = Frame(tick, round(tick * 1_000_000_000 / HZ), (x, y, z),
-                      orientation(odom_yaw, 0), applied, orientation(yaw, pitch),
+                      orientation(odom_yaw, 0), applied, orientation(imu_yaw, imu_pitch),
                       (applied.w * math.sin(pitch), (previous.pitch - pitch) / DT,
-                       applied.w * math.cos(pitch)),
+                       applied.w * math.cos(pitch) + yaw_drift + (sn_rng.gauss(0, gyro_std) if gyro_std else 0.0)),
                       ((applied.v - prior_cmd.v) / DT + G * math.sin(pitch),
                        applied.v * applied.w, G * math.cos(pitch)), rgb,
                       (pose.x, pose.y, pose.z, pose.yaw))

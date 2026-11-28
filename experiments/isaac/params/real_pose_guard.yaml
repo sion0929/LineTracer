@@ -1,0 +1,10 @@
+follower_node:
+  ros__parameters:
+    elev_deadband_deg: 1.5
+    elev_reset_after_m: 0.3
+    rest_pitch_auto: true
+/**:
+  ros__parameters:
+    elev_deadband_deg: 1.5
+    elev_reset_after_m: 0.3
+    rest_pitch_auto: true
