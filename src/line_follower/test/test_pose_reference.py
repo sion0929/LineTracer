@@ -81,7 +81,7 @@ def _odom(t, x):
 
 def _drive(auto, bias_deg=0.5, metres=10.0):
     params = {'rest_pitch_auto': auto, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
-              'pose_sync_odom': False}
+              'pose_sync_odom': False, 'elev_deadband_deg': 0.0}
     node = _FakeNode(params)
     pitch = math.radians(0.33 + bias_deg)                # this robot's IMU reads 0.5 deg more on the flat
     t = 0.0
@@ -115,3 +115,46 @@ def test_roll_zero_is_bit_identical():
     assert vision.apply_roll(100.0, 200.0, 0.0) == (100.0, 200.0)
     u, v = vision.apply_roll(vision.CX + 10.0, vision.CY, math.radians(90.0))
     assert u == pytest.approx(vision.CX) and v == pytest.approx(vision.CY + 10.0)
+
+
+def _hill(level_reset):
+    """Climb 7.8 deg, deck, descent, then 3 m flat; the IMU reads 1 deg high; elevation integrated
+    with the node's 1.5 deg deadband. The ramps leave ~1.5 cm of false height behind."""
+    from line_follower.perception.slope import SlopeTracker
+    tracker = SlopeTracker(level_reset=level_reset)
+    elev, bias, slope, band = 0.0, math.radians(1.0), math.radians(7.8), math.radians(1.5)
+    states = []
+    for p in [slope] * 44 + [0.0] * 44 + [-slope] * 44 + [0.0] * 300:     # 1 cm steps
+        dp = p + bias
+        elev = max(0.0, elev + 0.01 * math.sin(dp if abs(dp) >= band else 0.0))
+        states.append(tracker.update(0.01, p + bias, elev))
+        if tracker.elev_reset:
+            elev, tracker.elev_reset = 0.0, False
+    return states, elev
+
+
+def test_level_after_descent_returns_to_the_floor():
+    states, elev = _hill(0.3)
+    assert 'deck' in states and 'descent' in states
+    assert states[-1] == 'flat' and elev == 0.0
+
+
+def test_without_the_reset_a_biased_imu_stays_on_the_hill():
+    states, elev = _hill(0.0)
+    assert states[-1] == 'descent' and elev > 0.01
+
+
+def test_elevation_deadband_ignores_a_flat_bias():
+    params = {'rest_pitch_auto': False, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
+              'pose_sync_odom': False, 'elev_deadband_deg': 1.5}
+    node = _FakeNode(params)
+    pitch = math.radians(0.33 + 0.5)
+    t = 0.0
+    node.on_odom(_odom(t, 0.0))
+    x = 0.0
+    while x < 10.0:
+        t += 0.05
+        x += 0.01
+        node.on_imu(_imu(t, pitch))
+        node.on_odom(_odom(t, x))
+    assert node.elev < 0.001

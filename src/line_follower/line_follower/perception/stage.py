@@ -40,7 +40,8 @@ class PerceptionStage:
         self.node = node
         path = node.get_parameter('perception_log').value if node.has_parameter('perception_log') else ''
         self.log = PerceptionLog(node, path)   # off unless perception_log / LF_PERCEPTION_LOG is set
-        self.slope = SlopeTracker()
+        reset = node.get_parameter('elev_reset_after_m').value if node.has_parameter('elev_reset_after_m') else 0.0
+        self.slope = SlopeTracker(level_reset=reset)
         self.hill_memory = HillMemory()
         xs = vision.X_FAR - (np.arange(vision.BH) + 0.5) * vision.RES
         ys = vision.Y_HALF - (np.arange(vision.BW) + 0.5) * vision.RES
@@ -59,6 +60,10 @@ class PerceptionStage:
         ds = max(0.0, travel - self.prev_travel)
         self.prev_travel = travel
         node.slope_state = self.slope.update(ds, node.pitch_f, getattr(node, 'elev', 0.0))
+        if self.slope.elev_reset:
+            # level again after the descent: the floor is z = 0 whatever the IMU integration says
+            node.elev = 0.0
+            self.slope.elev_reset = False
         self.hill_memory.update(node.slope_state, node.pose, self.slope.up_len)
         if msg.encoding in ('rgb8', 'bgr8'):
             img = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, 3)

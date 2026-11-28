@@ -71,6 +71,8 @@ def declare_follower_parameters(node):
     node.declare_parameter('rule.bh_min', 30.0, rng(0.0, 255.0, 'black-hat: darker than the local ground by more than this [grey levels]'))
     node.declare_parameter('rule.bh_rel', 0.25, rng(0.0, 1.0, 'black-hat: and by more than this fraction of the local ground'))
     node.declare_parameter('pose_sync_odom', True)      # with pose_sync_imu: also the dead-reckoned pose (what control gets); False = image pose only
+    node.declare_parameter('elev_deadband_deg', 0.0)    # pitch differences below this do not change the elevation (real robot), 0 = off
+    node.declare_parameter('elev_reset_after_m', 0.0)   # after a descent, this much level driving zeroes the elevation (real robot), 0 = off
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
@@ -283,7 +285,10 @@ class PoseEstimator(Frames):
             self.travel += abs(ds)
             # height of the wheels above the floor, from the IMU pitch along the way
             pitch_now = self.imu[-1][1] if self.imu else 0.0
-            self.elev = max(0.0, getattr(self, 'elev', 0.0) + ds * math.sin(pitch_now - self.rest_pitch))
+            dp = pitch_now - self.rest_pitch
+            if abs(dp) < math.radians(self.get_parameter('elev_deadband_deg').value):
+                dp = 0.0                 # flat-ground rocking / IMU bias: no height change
+            self.elev = max(0.0, getattr(self, 'elev', 0.0) + ds * math.sin(dp))
         self.odom_xy, self.odom_yaw = (p.position.x, p.position.y), oyaw
         self.hist.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, self.pose))
         if len(self.hist) > 100:
@@ -490,7 +495,7 @@ def spin(node, finalize=()):
 
 
 SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'x_far_slope', 'x_far_unsteady',
-                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
+                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'restore_model', 'use_sim_time')
 
 

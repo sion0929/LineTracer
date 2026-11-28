@@ -44,6 +44,10 @@ follower_node:
     # real robot: rest body pitch = mean IMU pitch during the 20 s start wait (an IMU bias of 0.5 deg
     # would otherwise integrate to 8.7 cm of imaginary hill over 10 m and cut the view to 0.45 m)
     rest_pitch_auto: true
+    # real robot: the integrated elevation must not climb on the flat (IMU bias, rocking) and must
+    # return to the floor after the hill, or the stage leaves the black-hat test and cuts the view
+    elev_deadband_deg: 1.5
+    elev_reset_after_m: 0.3
     pose_sync_imu: true
     pose_sync_odom: false
     # V7-NearBlackhat640Wide (2026-11-27): lines by local contrast (black-hat: holds under exposure /

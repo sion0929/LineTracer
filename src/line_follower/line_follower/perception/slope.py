@@ -13,7 +13,7 @@ from .. import vision
 class SlopeTracker:
     """Hill state from the IMU pitch: 'flat' -> 'climb' -> 'deck' -> 'descent' -> 'flat'."""
 
-    def __init__(self, on_deg=3.0, off_deg=1.5, min_elev=0.01):
+    def __init__(self, on_deg=3.0, off_deg=1.5, min_elev=0.01, level_reset=0.0):
         self.on = math.radians(on_deg)
         self.off = math.radians(off_deg)
         self.min_elev = float(min_elev)
@@ -27,6 +27,11 @@ class SlopeTracker:
         self._elev0 = 0.0             # floor height the climb started from
         self.pre_len = 0.0            # ramp already climbed when the climb was noticed [m]
         self._elev_notice = 0.0
+        # level_reset [m]: after a descent, this much level driving means the floor (the integrated
+        # elevation can drift on a real IMU and would keep the hill state forever); 0 = off
+        self.level_reset = float(level_reset)
+        self.level_travel = 0.0
+        self.elev_reset = False       # set when the stage should zero the node's elevation
 
     def update(self, ds, pitch, elev):
         """Advance by ds [m] with the current pitch [rad] and elevation [m]; returns the state."""
@@ -49,6 +54,13 @@ class SlopeTracker:
         elif self.state == 'deck':
             self.deck_travel += ds
 
+        if self.level_reset > 0.0 and self.state == 'descent':
+            self.level_travel = self.level_travel + ds if abs(pitch) < self.off else 0.0
+            if self.level_travel >= self.level_reset:
+                self.state = 'flat'
+                self.level_travel = 0.0
+                self.elev_reset = elev > 0.0
+                return self.state
         # back on the floor and level: no longer on a hill
         if elev < self.min_elev and abs(pitch) < self.off:
             self.state = 'flat'
