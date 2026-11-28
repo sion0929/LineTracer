@@ -147,7 +147,7 @@ def line_mask(gray, theta=0.0, x_max=X_FAR, thresh_cap=125.0, scale=1.0):
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
 
 
-def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25):
+def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25, kernel2=0):
     """Gray camera image -> (BEV line mask, BEV validity mask) by local contrast (black-hat).
 
     The ground brightness around each BEV cell is estimated with a morphological closing over a
@@ -167,6 +167,11 @@ def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_di
     fill[~seen] = int(np.median(bev[seen]))       # no artificial dark border at the view edge
     disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel), int(kernel)))
     ground = cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc).astype(np.float32)
+    if kernel2 and int(kernel2) > int(kernel):
+        # a second, larger disc for lines wider than the first one can close (kernel 9 = 4.5 cm);
+        # the ground is the brighter of the two estimates, so the narrow test is unchanged
+        disc2 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel2), int(kernel2)))
+        ground = np.maximum(ground, cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc2).astype(np.float32))
     diff = ground - fill.astype(np.float32)
     return (((diff > min_diff) & (diff > rel * ground)) & seen).astype(np.uint8) * 255, valid
 

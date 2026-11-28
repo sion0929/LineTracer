@@ -79,7 +79,8 @@ def surface(link, name, size, pose, color):
             material(part, color)
 
 
-def write_line_mesh(path, lines, height):
+def write_line_mesh(path, lines, height, width=None):
+    width = LINE_WIDTH if width is None else width
     triangles = []
     for points in lines:
         # Shared miter vertices keep the width constant through square corners.
@@ -91,7 +92,7 @@ def write_line_mesh(path, lines, height):
             incoming = unit(x - before[0], y - before[1]) if before else None
             outgoing = unit(after[0] - x, after[1] - y) if after else None
             u, v = incoming or outgoing, outgoing or incoming
-            factor = (LINE_WIDTH / 2) / (1 + u[0] * v[0] + u[1] * v[1])
+            factor = (width / 2) / (1 + u[0] * v[0] + u[1] * v[1])
             nx, ny = -(u[1] + v[1]) * factor, (u[0] + v[0]) * factor
             strip.append(tuple(
                 (px, py, height(px, py) + LINE_LIFT)

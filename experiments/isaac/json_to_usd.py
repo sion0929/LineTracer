@@ -171,9 +171,12 @@ def generated(stage, source, reference_line=None):
         raise ValueError("Line-only scene conversion requires zero obstacles")
     if reference_line is not None:
         line(stage, reference_line)
-    for key, expected in (("line_width_m", LINE_WIDTH), ("line_lift_m", LINE_LIFT)):
-        if not math.isclose(data[key], expected):
-            raise ValueError(f"Unsupported {key}: {data[key]}")
+    if not math.isclose(data["line_lift_m"], LINE_LIFT):
+        raise ValueError(f"Unsupported line_lift_m: {data['line_lift_m']}")
+    # line width from the map (2 cm = the official tape; wider maps test the detector's kernel)
+    width = float(data["line_width_m"])
+    if not 0.005 <= width <= 0.10:
+        raise ValueError(f"Unsupported line_width_m: {width}")
     ramps = data["ramps"] if "ramps" in data else [data["ramp"]]
     ramps = [
         dict(ramp, height=ramp["height_m"], width=ramp.get("width", TILE_RAMP_WIDTH))
@@ -218,7 +221,7 @@ def generated(stage, source, reference_line=None):
         return data["start_pose"]
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
         mesh = Path(directory) / "line.stl"
-        write_line_mesh(mesh, paths, height)
+        write_line_mesh(mesh, paths, height, width)
         line(stage, mesh)
     return data["start_pose"]
 

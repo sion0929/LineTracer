@@ -15,7 +15,8 @@ class RulePerception(Perception):
             # local contrast: robust to exposure / gamma changes, ignores wide shadow blobs
             line, valid = vision.line_mask_blackhat(gray, pitch, x_max, scale=scale,
                                                     kernel=gp('rule.bh_kernel', 9),
-                                                    min_diff=gp('rule.bh_min', 30.0), rel=gp('rule.bh_rel', 0.25))
+                                                    min_diff=gp('rule.bh_min', 30.0), rel=gp('rule.bh_rel', 0.25),
+                                                    kernel2=gp('rule.bh_kernel2', 0))
         else:
             line, valid = vision.line_mask(gray, pitch, x_max, scale=scale)
         # rule.max_width_m: drop broad shadow/dark blobs (0 = off, legacy bit-identical)
