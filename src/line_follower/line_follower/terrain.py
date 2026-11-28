@@ -148,11 +148,16 @@ def bev_profile(gray, theta, prof, x_max=V.X_FAR):
     return bev, (valid * 255).astype(np.uint8)
 
 
-def line_mask_profile(gray, theta, prof, x_max=V.X_FAR, thresh_cap=125.0):
+def line_mask_profile(gray, theta, prof, x_max=V.X_FAR, thresh_cap=125.0, blackhat=None):
+    """Line mask on the terrain-profile BEV. blackhat: None = the global threshold (V0-V7 hill
+    path), or a dict of vision.blackhat_bev arguments to use the same local-contrast test as on the
+    plane (rule.method blackhat + hill_blackhat)."""
     bev, valid = bev_profile(gray, theta, prof, x_max)
     seen = valid > 0
     if not seen.any():
         return np.zeros((V.BH, V.BW), np.uint8), valid
+    if blackhat is not None:
+        return V.blackhat_bev(bev, valid, **blackhat), valid
     t = min(thresh_cap, 0.62 * float(np.median(bev[seen])))
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
 

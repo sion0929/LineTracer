@@ -54,6 +54,13 @@ class PerceptionStage:
         if node.pose is None or node.done:
             return False
         cam_rest = getattr(node, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH   # camera pitch at rest
+        gp0 = node.get_parameter
+        bh = None
+        if (node.has_parameter('hill_blackhat') and gp0('hill_blackhat').value
+                and gp0('rule.method').value == 'blackhat'):
+            # the hill / deck projections use the same black-hat test as the plane
+            bh = dict(kernel=gp0('rule.bh_kernel').value, min_diff=gp0('rule.bh_min').value,
+                      rel=gp0('rule.bh_rel').value, kernel2=gp0('rule.bh_kernel2').value)
         travel = getattr(node, 'travel', 0.0)
         if self.prev_travel is None:
             self.prev_travel = travel
@@ -134,7 +141,7 @@ class PerceptionStage:
             prof_b, _ = terrain.estimate(gray, cam_rest, gp('terrain_calib').value)
             if (prof_b is not None and prof_b.b is not None
                     and abs(prof_b.ds) * max(0.0, vision.X_FAR - prof_b.b) > bend_z):
-                line, valid = terrain.line_mask_profile(gray, cam_rest, prof_b, x_far)
+                line, valid = terrain.line_mask_profile(gray, cam_rest, prof_b, x_far, blackhat=bh)
                 out = PerceptionOutput(line=line, valid=valid, obstacle=None)
                 add_only = None
         if on_hill and gp('terrain_hill').value:
@@ -147,7 +154,7 @@ class PerceptionStage:
                 prof = node.terrain_prof
             if prof is not None:
                 xt = min(vision.X_FAR, gp('x_far_terrain').value)
-                line, valid = terrain.line_mask_profile(gray, cam_rest, prof, xt)
+                line, valid = terrain.line_mask_profile(gray, cam_rest, prof, xt, blackhat=bh)
                 out = PerceptionOutput(line=line, valid=valid, obstacle=None)
                 add_only = None
         elev = getattr(node, 'elev', 0.0)
@@ -156,7 +163,7 @@ class PerceptionStage:
             # deck edge from the climb instead of shortening the view
             edge_offset = gp('deck_edge_offset').value
             ground = lambda xs: self.slope.deck_ground(xs, elev, edge_offset)
-            line, valid = terrain.line_mask_profile(gray, cam_rest, ground, vision.X_FAR)
+            line, valid = terrain.line_mask_profile(gray, cam_rest, ground, vision.X_FAR, blackhat=bh)
             out = PerceptionOutput(line=line, valid=valid, obstacle=None)
         if out is None and gp('imu_floor').value and (on_hill or elev > gp('imu_floor_min_h').value):
             # the floor ahead is level in the world: in the body frame it lies at
@@ -167,7 +174,7 @@ class PerceptionStage:
 
             def ground(xs, h=elev, cb=cb, sb=sb):
                 return np.maximum(0.0, (-h - xs * sb) / cb)
-            line, valid = terrain.line_mask_profile(gray, cam_rest, ground, min(x_far, vision.X_FAR))
+            line, valid = terrain.line_mask_profile(gray, cam_rest, ground, min(x_far, vision.X_FAR), blackhat=bh)
             out = PerceptionOutput(line=line, valid=valid, obstacle=None)
         far = None
         node.far_stats = getattr(node, 'far_stats', [0, 0])

@@ -158,3 +158,19 @@ def test_elevation_deadband_ignores_a_flat_bias():
         node.on_imu(_imu(t, pitch))
         node.on_odom(_odom(t, x))
     assert node.elev < 0.001
+
+
+def test_terrain_profile_blackhat_matches_the_plane_on_flat_ground():
+    import cv2
+    from line_follower import terrain
+    img = np.full((vision.H, vision.W), 200, np.uint8)
+    for x in np.arange(0.35, 1.25, 0.005):                         # a 2 cm line straight ahead
+        for y in (-0.01, 0.0, 0.01):
+            u, v = vision.ground_to_image(x, y, 0.0)
+            cv2.circle(img, (int(round(u)), int(round(v))), 1, 30, -1)
+    plane, valid_plane = vision.line_mask_blackhat(img, 0.0)
+    prof, valid_prof = terrain.line_mask_profile(img, 0.0, lambda xs: np.zeros_like(xs),
+                                                 blackhat=dict(kernel=9, min_diff=30.0, rel=0.25))
+    both = (valid_plane > 0) & (valid_prof > 0)
+    agree = ((plane > 0) == (prof > 0))[both].mean()
+    assert agree > 0.995 and (prof > 0).sum() > 100

@@ -160,9 +160,14 @@ def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_di
     if scale != 1.0:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     bev, valid = bev_warp(gray, theta, x_max, scale)
+    return blackhat_bev(bev, valid, kernel, min_diff, rel, kernel2), valid
+
+
+def blackhat_bev(bev, valid, kernel=9, min_diff=30.0, rel=0.25, kernel2=0):
+    """The black-hat line test on a BEV grey image (any projection: plane or terrain profile)."""
     seen = valid > 0
     if not seen.any():
-        return np.zeros((BH, BW), np.uint8), valid
+        return np.zeros((BH, BW), np.uint8)
     fill = bev.copy()
     fill[~seen] = int(np.median(bev[seen]))       # no artificial dark border at the view edge
     disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel), int(kernel)))
@@ -173,7 +178,7 @@ def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_di
         disc2 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel2), int(kernel2)))
         ground = np.maximum(ground, cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc2).astype(np.float32))
     diff = ground - fill.astype(np.float32)
-    return (((diff > min_diff) & (diff > rel * ground)) & seen).astype(np.uint8) * 255, valid
+    return (((diff > min_diff) & (diff > rel * ground)) & seen).astype(np.uint8) * 255
 
 
 def remove_wide(mask, max_width_m):
