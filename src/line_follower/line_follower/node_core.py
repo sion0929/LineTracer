@@ -75,6 +75,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('elev_reset_after_m', 0.0)   # after a descent, this much level driving zeroes the elevation (real robot), 0 = off
     node.declare_parameter('start_hold_s', 0.0)         # stand still this long before moving (start wait inside the node), 0 = off
     node.declare_parameter('rest_pitch_track_m', 0.0)  # follow the level-ground pitch while driving (baseline), time constant [m], 0 = off
+    node.declare_parameter('camera_pitch_source', 'imu')   # flat-ground camera pitch: imu | lowpass | rest (baseline)
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rise_cut_ds', 0.0, rng(0.0, 0.5, 'flat ground: cut the camera range at a bend where the ground ahead rises by more than this slope change, 0 = off'))
@@ -396,6 +397,14 @@ class PoseEstimator(Frames):
         """
         if not self.imu or abs(self.pitch_f) > math.radians(3.0):
             return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH
+        # camera_pitch_source: 'imu' (the raw sample at ts; follows braking / accelerating tilt but
+        # also every IMU jitter), 'lowpass' (the filtered body pitch), 'rest' (the level-ground
+        # baseline: no jitter, no body rocking)
+        src = self.get_parameter('camera_pitch_source').value
+        if src == 'rest':
+            return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH
+        if src == 'lowpass':
+            return self.pitch_f + vision.MOUNT_PITCH
         return self.body_pitch_at(ts) + vision.MOUNT_PITCH
 
 
@@ -540,7 +549,7 @@ def spin(node, finalize=()):
 
 
 SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'hill_blackhat', 'x_far_slope', 'x_far_unsteady',
-                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
+                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 
 
