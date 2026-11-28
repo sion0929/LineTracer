@@ -307,14 +307,13 @@ def test_hybrid_camera_pitch_follows_fast_changes_and_smooths_jitter():
     from line_follower import vision as V
     node = _FakeNode({'camera_pitch_source': 'hybrid'})
     t = 0.0
-    for k in range(60):                                  # level, IMU jitter +-0.3 deg
+    for k in range(60):                                  # level, IMU angle jitter +-0.3 deg, gyro quiet
         t += 1.0 / 30
         node.on_imu(_imu(t, math.radians(0.3 if k % 2 else -0.3)))
     assert abs(node.pitch_at(t) - V.MOUNT_PITCH) < math.radians(0.15)        # smoothed
-    node.pitch_f = math.radians(-2.5)                     # just off the descent: filter still lags
-    node.on_imu(_imu(t + 1.0 / 30, 0.0))
+    m = _imu(t + 1.0 / 30, 0.0)                           # just off the descent: the body pitches up
+    m.angular_velocity.y = -0.15
+    node.pitch_f = math.radians(-2.5)                     # the filter still lags
+    node.on_imu(m)
     node.pitch_f = math.radians(-2.5)
-    assert abs(node.pitch_at(t + 1.0 / 30) - V.MOUNT_PITCH) < math.radians(0.05)   # raw (level) wins
-    node.on_imu(_imu(t + 2.0 / 30, math.radians(6.0)))   # front wheels on the ramp, filter not yet
-    node.pitch_f = math.radians(1.0)
-    assert node.pitch_at(t + 2.0 / 30) == pytest.approx(node.rest_pitch + V.MOUNT_PITCH)
+    assert abs(node.pitch_at(t + 1.0 / 30) - V.MOUNT_PITCH) < math.radians(0.05)   # raw (level), as 'imu'

@@ -418,14 +418,12 @@ class PoseEstimator(Frames):
             return self.pitch_f + vision.MOUNT_PITCH
         raw = self.body_pitch_at(ts)
         if src == 'hybrid':
-            # lowpass against IMU jitter, but not across a fast pitch change: just off the ramp the
-            # body is level (raw 0) while the filter still reads a few degrees, and those frames drew
-            # the next corner in the wrong place (clean Isaac: lateral 0.62 -> 0.72 cm with 'lowpass')
-            if abs(raw) > math.radians(3.0):
-                return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH   # wheels on the ramp
-            if abs(raw - self.pitch_f) > math.radians(1.0):
-                return raw + vision.MOUNT_PITCH
-            return self.pitch_f + vision.MOUNT_PITCH
+            # lowpass against IMU angle jitter on steady ground, but exactly 'imu' while the body is
+            # really pitching (ramp edges: the gyro sees it, recent peak > 0.05 rad/s ~ 3 deg/s).
+            # 'lowpass' alone lagged at the ramp edges (clean Isaac lateral 0.62 -> 0.72 cm, all of
+            # it at the corner right after the ramp)
+            if getattr(self, 'gyro_peak', 0.0) < 0.05:
+                return self.pitch_f + vision.MOUNT_PITCH
         return raw + vision.MOUNT_PITCH
 
 
