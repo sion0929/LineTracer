@@ -54,7 +54,7 @@
 3. ~~cm 오프셋 지표~~ 완료(`experiments/eval/map_offset_eval.py`): 기준 평균 0.61 cm(바닥 ≈ 선 폭), 피치 +1°에서 0.95 cm·p95 2.5 cm.
 4. ~~odom 드리프트에서 V8 점검~~ 완료(`experiments/eval/odom_drift_eval.py`): 모든 드리프트 조건에서 V8 ≥ V7. 재방문 이중 선 지표도 완료(`revisit_eval.py`): 자이로 배율 +2 %에서 V8 이중 선 29.5 %(V7 0 %), 보호 만료 시도는 기본 지도를 깎아 채택 안 함. 실물 첫날 자이로 배율 측정(제자리 360° 회전) 추가.
 5. ~~IMU 주기 독립~~ 완료(리뷰 P3): 필터·적분 문턱 시간 기반, 30 Hz에서 옛 값과 같음.
-6. 실물 첫날: 카메라 재장착·OpenCR(사람), `mount`(`--body-pitch-deg`), `selfcal`, `image_delay` 회전 bag, 노출 8.33 ms 고정(2026-11-29 정리: 번짐 무해, 짧은 노출은 LED 깜빡임 띠에 약함), 실제 코스 사진·선 폭·매트 색.
+6. 실물 첫날 — 먼저 `experiments/jetson/day1_check.py`(센서 주기·정지 IMU·밝기·띠 한 번에 판정): 카메라 재장착·OpenCR(사람), `mount`(`--body-pitch-deg`), `selfcal`, `image_delay` 회전 bag, 노출 8.33 ms 고정(2026-11-29 정리: 번짐 무해, 짧은 노출은 LED 깜빡임 띠에 약함), 실제 코스 사진·선 폭·매트 색.
 
 ## 5. 작업 규칙과 환경 (세션이 바뀌어도 지킬 것)
 
