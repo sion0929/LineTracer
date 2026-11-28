@@ -49,7 +49,8 @@
 2. ~~코너 틈 폐루프 평가~~ 완료(`experiments/eval/closed_loop_gaps.py`): 9 cm 넘는 틈 프레임 V8 4.03 %, 가장자리 보호 3.88 % — 대부분 구조적(출발·언덕·코너 너머), 기본값 안 넣음. 판단 팀에 틈 연결 한도 9 → 12 cm 요청은 여전히 유효.
 3. ~~cm 오프셋 지표~~ 완료(`experiments/eval/map_offset_eval.py`): 기준 평균 0.61 cm(바닥 ≈ 선 폭), 피치 +1°에서 0.95 cm·p95 2.5 cm.
 4. ~~odom 드리프트에서 V8 점검~~ 완료(`experiments/eval/odom_drift_eval.py`): 모든 드리프트 조건에서 V8 ≥ V7. 남은 것: 재방문 교차의 이중 선만 보는 국소 지표.
-5. 실물 첫날: 카메라 재장착·OpenCR(사람), `mount`(`--body-pitch-deg`), `selfcal`, `image_delay` 회전 bag, 노출(문서의 4 ms와 8.33 ms 배수 지침 충돌 정리 필요), 실제 코스 사진·선 폭·매트 색.
+5. ~~IMU 주기 독립~~ 완료(리뷰 P3): 필터·적분 문턱 시간 기반, 30 Hz에서 옛 값과 같음.
+6. 실물 첫날: 카메라 재장착·OpenCR(사람), `mount`(`--body-pitch-deg`), `selfcal`, `image_delay` 회전 bag, 노출(문서의 4 ms와 8.33 ms 배수 지침 충돌 정리 필요), 실제 코스 사진·선 폭·매트 색.
 
 ## 5. 작업 규칙과 환경 (세션이 바뀌어도 지킬 것)
 
@@ -59,5 +60,5 @@
 - Isaac: 레인 2개까지. 레인 1 = 포트 18993 / 도메인 107, 레인 2 = 18996 / 109. 장기 작업은 `/home/rvlab/bin/lfrun <unit> 8G <repo> "<cmd>"`(systemd). 배치는 `run_isaac_drive.sh`의 frozen 복사본으로. 설정은 시작 로그 `settings:` 줄로 확인(R7 함정).
 - 재생 평가 스크립트를 결과 폴더로 복사할 때는 `root=` 줄을 절대 경로로 바꾼다(아니면 경로 버그로 전부 실패).
 - 오프라인 평가 스크립트(스크래치): 최종 지도 규칙 비교 `rules_cmp.py`, 앞길 재현율 `ahead_cov.py`, 피치/roll 표 `pitch_cmp.py`, 맴돌기 시작 지도 `spin_snap.py` — 스크래치패드는 지워질 수 있으니 필요하면 `experiments/eval/`로 옮길 것(Opus 지적: 앞길 지표 스크립트가 저장소에 없음).
-- 리뷰: 6시간마다 `docs/reviews/REVIEW_*.md`(03/09/15/21시). **읽지 않은 리뷰: 1504, 2100.**
+- 리뷰: 6시간마다 `docs/reviews/REVIEW_*.md`(03/09/15/21시). 리뷰 2100 읽음(남은 지적: R3 대기가 노드 안으로 옮겨짐 P1, 잡음 A/B 교란 P2 — 바이어스가 기본 정지 피치 0.33°와 상쇄).
 - DeepSeek(opencode): 긴 지시는 저장소 안 임시 파일로 주고 "그 파일을 읽고 수행"이라고 해야 동작함(명령줄 인자로 길게 주면 아무것도 안 함). 결과는 반드시 검증.

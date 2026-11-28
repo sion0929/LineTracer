@@ -32,7 +32,7 @@
 
 - [ ] 로봇과 노트북의 `ROS_DOMAIN_ID`가 같다.
 - [ ] `ros2 topic list`에 `/camera/image_raw`, `/odom`, `/imu`, `/cmd_vel`이 보인다.
-- [ ] `ros2 topic hz /camera/image_raw`가 약 30 Hz, `/imu`가 100 Hz 이상, `/odom`이 20 Hz 이상인지 확인한다.
+- [ ] `ros2 topic hz /camera/image_raw`가 약 30 Hz, `/imu`가 100 Hz 이상, `/odom`이 20 Hz 이상인지 확인한다. 실제 `/imu` 주기를 여기 적는다(`turtlebot3_node`는 20 Hz일 수 있음 — 인지 IMU 필터·속도 적분은 2026-11-28부터 시간 기반이라 20–200 Hz 모두 동작, 시험 `test_imu_filters_and_speed_do_not_depend_on_the_imu_rate`).
 - [ ] `ros2 topic echo /camera/image_raw --field width --once`가 640, `height`가 480인지 확인한다.
 - [ ] 실물에서는 `robot.launch.py`를 쓴다. `config/rule.yaml`은 시뮬레이션용(`use_sim_time: true`, 트랙별 `speed_profile`)이므로 그대로 load하지 않는다.
 - [ ] 첫 주행은 `v_max`를 0.10–0.15 m/s로 낮춘다. `ros2 param set /follower_node v_max 0.12`처럼 실행 중에 바꾸거나, 실물용 YAML 사본을 만들어 `speed_profile: [0.0]`로 둔다.

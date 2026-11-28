@@ -217,7 +217,9 @@ def test_accelerometer_residual_from_the_start_wait_keeps_the_odometry():
 
 def test_slip_timeout_alone_keeps_the_odometry():
     node = _slip_drive(auto=False, max_s=0.5)
-    assert node.travel > 9.0
+    assert node.travel > 8.5          # not frozen; ~12 % short at a full-rate 20 Hz IMU (the bias still drifts)
+    both = _slip_drive(auto=True, max_s=0.5)          # the real-robot setting: residual + timeout
+    assert both.travel == pytest.approx(10.0, abs=0.1)
 
 
 def _track_drive(track, profile_deg, bias_deg=0.5, band=0.0):
@@ -253,3 +255,31 @@ def test_baseline_tracking_ignores_the_ramp():
     node, rest_on_ramp = _track_drive(1.0, profile)
     assert max(rest_on_ramp) - min(rest_on_ramp) < math.radians(0.05)   # frozen while on the ramp
     assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.05)
+
+
+def _rate_run(rate_hz, jitter_s, seed=0):
+    """Pitch step 0 -> 4 deg and a forward push of 0.5 m/s^2 for 1 s, sampled at rate_hz with jitter."""
+    import random
+    rnd = random.Random(seed)
+    node = _FakeNode({'imu_slip': True, 'imu_slip_k': 0.0, 'pose_sync_imu': False, 'pose_sync_odom': False})
+    t, out = 10.0, {}
+    while t < 12.0:
+        t += 1.0 / rate_hz + rnd.uniform(-jitter_s, jitter_s)
+        pitch = math.radians(4.0) if t >= 11.0 else 0.0
+        acc = 0.5 + 9.81 * math.sin(pitch) if t < 11.0 else 9.81 * math.sin(pitch)
+        node.on_imu(_imu_acc(t, pitch, acc))
+        if 'f' not in out and t >= 11.3:
+            out['f'] = node.pitch_f                       # 0.3 s after the step
+    out['v'] = node.v_imu
+    return out
+
+
+def test_imu_filters_and_speed_do_not_depend_on_the_imu_rate():
+    """Review 2026-11-28 21:00 (P3): with per-sample constants and a 50 ms dt cap, a 20 Hz IMU dropped
+    two thirds of the speed integration. Filters and the cap now go by time."""
+    ref = _rate_run(30.0, 0.0)
+    for rate, jit in ((20.0, 0.010), (100.0, 0.002), (200.0, 0.001)):
+        r = _rate_run(rate, jit)
+        assert r['v'] == pytest.approx(ref['v'], abs=0.03)              # 0.5 m/s after 1 s of push
+        assert math.degrees(r['f']) == pytest.approx(math.degrees(ref['f']), abs=0.35)
+    assert ref['v'] == pytest.approx(0.5, abs=0.03)

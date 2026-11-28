@@ -28,7 +28,7 @@
 |---|---|---|---|---|
 | **카메라** | `/camera/image_raw` (`sensor_msgs/Image`, rgb8) | 얇은 납작 리본 케이블(**CSI, USB 아님**)로 연결. Waffle Pi 기본 Raspberry Pi Camera v2.1 (Sony IMX219, 8 MP)로 추정. Jetson 쪽은 22핀 CSI라 15핀→22핀 케이블이 필요하고, jetson-io로 IMX219를 켜야 `/dev/video*`가 생긴다 (E의 보드에서 아직 없음). RAW Bayer라 `nvarguscamerasrc`(ISP)로 받아 640×480 rgb8로 줄여 발행해야 한다 | 640×480, 30 Hz, 수평 화각 1.0856 rad (62.2°), 픽셀 잡음 σ 0.007 | 640×480 BGR로 받아 320×240(가까운 곳) 또는 640 원본(먼 띠)을 쓴다. 30 Hz 기준으로 설계 |
 | 카메라 장착 | `camera_rgb_frame` | 실측 확인 필요 | 차축 앞 0.076 m, 지면 위 0.103 m, 수평 (피치 0) | `vision.py`의 `CAM_X`, `CAM_H`, `HFOV`. 실물에서 장착 높이와 피치를 재서 맞춘다 (±2°, ±5 mm 오차를 학습 데이터에 넣음) |
-| **IMU** | `/imu` (`sensor_msgs/Imu`) | OpenCR 1.0 내장 IMU (가속도, 자이로). 칩과 실제 주기 확인 필요. 체크리스트 기준 100 Hz 이상 | 200 Hz, 자이로 σ 2e-4 rad/s, 가속도 σ 1.7e-2 m/s² | 카메라 피치 추정(언덕), 언덕 마루에서 바퀴 미끄러짐 보정 |
+| **IMU** | `/imu` (`sensor_msgs/Imu`) | OpenCR 1.0 내장 IMU (가속도, 자이로). 칩과 실제 주기 확인 필요. 체크리스트 기준 100 Hz 이상 | Gazebo 200 Hz (Isaac은 영상과 같은 30 Hz 도장, 계산 지연 0), 자이로 σ 2e-4 rad/s, 가속도 σ 1.7e-2 m/s² | 카메라 피치 추정(언덕), 언덕 마루에서 바퀴 미끄러짐 보정 |
 | **엔코더 odom** | `/odom` (`nav_msgs/Odometry`, `odom` → `base_footprint`) | turtlebot3_node가 Dynamixel 엔코더로 계산. 체크리스트 기준 20 Hz 이상 | 30 Hz, 차동 구동 플러그인 (잡음 없음) | 로봇 자세, 지도 좌표계의 기준. 실물의 반지름 오차, 미끄러짐은 나중에 잡음 시험 |
 | 출력 | `/cmd_vel` (`geometry_msgs/Twist`) | turtlebot3_node → OpenCR | 차동 구동 플러그인 (가속 한계 1.0 m/s²) | 제어 단계가 50 Hz로 낸다 |
 
@@ -62,7 +62,7 @@
 ```
 /camera/image_raw (30 Hz) ─┐
 /odom (~30 Hz) ────────────┼─> [상태 추정 State] ──> Pose(t)
-/imu (~200 Hz) ────────────┘          │
+/imu (실물 미확인, Isaac 30 Hz) ────────────┘          │
                                        ▼
 카메라 콜백: [인지 Perception] ──> LineMap 갱신 ──> MapView(읽기 전용)
                                        │

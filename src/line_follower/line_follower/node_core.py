@@ -160,6 +160,8 @@ def declare_follower_parameters(node):
     node.declare_parameter('restore_period', 0.2, rng(0.0, 2.0, "map mode: run the restoration net at most this often [s]"))
 
 
+IMU_DT0 = 1.0 / 30.0      # IMU period assumed for the first sample or after a gap (Isaac rate)
+
 class Frames:
     """odom <-> robot frame with self.pose = (x, y, yaw)."""
 
@@ -322,17 +324,25 @@ class PoseEstimator(Frames):
         q = msg.orientation
         self.imu_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         pitch = -math.asin(max(-1.0, min(1.0, 2.0 * (q.w * q.y - q.z * q.x))))
-        self.pitch_f += 0.1 * (pitch - self.pitch_f)                # ~50 ms at 200 Hz
-        self.rock += 0.05 * (abs(msg.angular_velocity.y) - self.rock)
-        self.gyro_y = abs(msg.angular_velocity.y)
-        self.gyro_peak = max(self.gyro_y, 0.97 * getattr(self, 'gyro_peak', 0.0))   # ~0.15 s hold at 200 Hz
         t_imu = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        # filters by time, not per sample: the real IMU rate is not known yet (turtlebot3_node may
+        # publish at 20 Hz, Isaac at 30 Hz). Time constants equal the old per-sample constants at
+        # 30 Hz (0.1 / 0.05 / 0.97), so the simulator results stay as they were.
+        last_f = getattr(self, 't_imu_f', None)
+        self.t_imu_f = t_imu
+        dt_f = t_imu - last_f if last_f is not None else IMU_DT0
+        if not 0.0 < dt_f < 0.2:
+            dt_f = IMU_DT0
+        self.pitch_f += (1.0 - math.exp(-dt_f / 0.316)) * (pitch - self.pitch_f)
+        self.rock += (1.0 - math.exp(-dt_f / 0.650)) * (abs(msg.angular_velocity.y) - self.rock)
+        self.gyro_y = abs(msg.angular_velocity.y)
+        self.gyro_peak = max(self.gyro_y, math.exp(-dt_f / 1.094) * getattr(self, 'gyro_peak', 0.0))
         if self.get_parameter('imu_slip').value:
             # forward speed from the IMU: specific force minus the gravity share along the body
             # x axis (nose up -> +g sin(pitch)), pulled slowly toward the encoder speed
             last = getattr(self, 't_imu', None)
             self.t_imu = t_imu
-            if last is not None and 0.0 < t_imu - last < 0.05:
+            if last is not None and 0.0 < t_imu - last < 0.2:      # 20 Hz IMU: dt 50 ms
                 dt = t_imu - last
                 a = msg.linear_acceleration.x - 9.81 * math.sin(pitch) - getattr(self, 'acc_bias', 0.0)
                 v = getattr(self, 'v_imu', 0.0) + a * dt
