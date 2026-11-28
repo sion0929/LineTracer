@@ -296,6 +296,8 @@ python3 experiments/real/analyze_static.py \
 2. 20초 규칙(R3)은 launch가 지킨다(`start_after:=20.0`). 단일 노드는 `start_delay`(2 s)에 떠서 `start_hold_s = start_after − start_delay`(18 s) 동안 `/cmd_vel` 0을 낸다. 이 값은 launch가 yaml보다 뒤에 넣으므로 `params_file:=`로 바꿔도 사라지지 않는다. 4노드는 인지·지도 노드가 2 s, 판단·제어 노드가 20 s에 뜬다. 컨테이너 확인(2026-11-28): 4노드 판단 20.97 s·제어 21.03 s, 단일 `params_file:=rule.yaml`에서도 `start_hold_s` 18.0.
 3. 출발 직후 로그 `rest pitch X deg, accelerometer residual Y m/s2 from N IMU samples`에서 확인한다: **N ≥ 300**(IMU 20 Hz × 15 s 이상 — 앞 20 %는 버림), **|Y| < 0.2 m/s²**(넘으면 대기 중 로봇이 움직였거나 IMU 이상). N이 50 아래면 경고가 나오고 기본 0.33°를 쓴다.
 
+**자이로 배율 (2026-11-29):** 바닥에 테이프로 방향 표시를 하고 제자리에서 360°를 5번 돌린 뒤(`ros2 topic pub /cmd_vel`로 천천히), `/imu` 쿼터니언 요의 누적 변화와 실제 1800°를 비교한다. 오차가 1 %(18°)를 넘으면 V8 지도가 재방문 자리에 이중 선을 만들 수 있다(`docs/VERSIONS.md` "재방문 이중 선", +2 %에서 29.5 %). 결과를 여기 적는다.
+
 **카메라 높이:** 높이 오차 5 mm만으로 지도 정밀도가 0.98 → 0.75(+5 mm), 1 cm면 0.59다. `selfcal`은 높이를 피치와 구별하지 못한다. `mount`가 잰 `cam_h`를 자로 한 번 더 확인하고(렌즈 중심–바닥), 받침이나 배터리 위치를 바꾸면 `mount`를 다시 한다.
 
 **장착 보정(`mount`) 주의:** `calib.yaml`의 `pitch`는 몸체 기준이다. 보드 사진을 찍는 순간 `/imu` 피치를 읽어(`ros2 topic echo /imu --once`의 쿼터니언 → 피치) `--body-pitch-deg`로 넘긴다. `mount`가 roll이 0.3°를 넘는다고 경고하면 받침을 고치고 다시 잰다.
