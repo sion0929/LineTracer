@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Real-time video of Isaac runs: camera | raw perception map | path map, updated frame by frame.
+"""Real-time video of Isaac runs: camera | raw_map | path_map, updated frame by frame.
 
 - raw map: the perception map (LineMap with the run's map settings) rebuilt from the run's own
   perception log; the camera footprint written this frame (blue tint), the line it saw (green).
-- path map: the planning output. Planning paths are not logged, so the same planner
-  (planning.rule.RulePlanner, read-only, the run's parameters: rule.yaml + overlay) is re-run on
-  that map at every logged frame; every path it produced is kept (thin), the current one is bold.
+- path_map: the WHOLE raw map refined at every frame (path_map.py: specks dropped, thinned to the
+  centre line, line ends <= 12 cm apart and pointing at each other bridged; bridges in magenta),
+  so a line enters the path_map the frame it is perceived, however far ahead. The planner's
+  current path (planning.rule.RulePlanner re-run read-only on the raw map with the run's
+  parameters, since paths are not logged) is drawn thin for reference.
 
     PYTHONPATH=src/line_follower python3 experiments/eval/realtime_map_video.py OUT.mp4 RUN [RUN ...] \
         [--overlay experiments/isaac/params/crest_guard.yaml] [--label "V8 + crest_guard"]
@@ -29,9 +31,10 @@ from line_follower.line_map import C0, RES, LineMap  # noqa: E402
 from line_follower.node_core import Frames  # noqa: E402
 from line_follower.perception.log import load  # noqa: E402
 from line_follower.planning.rule import RulePlanner  # noqa: E402
+import path_map as PM  # noqa: E402
 
 ORANGE, BLUE, INK, TINT, GREEN = (52, 104, 235), (214, 120, 42), (11, 11, 11), (250, 225, 190), (60, 170, 40)
-PATHC, PATHNOW = (120, 150, 110), (30, 140, 20)
+PATHNOW, BRIDGE = (30, 140, 20), (200, 40, 200)
 W, H, P = 1920, 720, 620
 SLOPE = ['flat', 'climb', 'deck', 'descent']
 MAP_KEYS = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh', 'map_near_priority',
@@ -97,12 +100,17 @@ class Run:
         self.map = LineMap(**{k: params[k] for k in MAP_KEYS})
         self.node = PlanNode(self.map, params)
         self.planner = RulePlanner(self.node)
-        self.paths = np.full((P, P), False)
         self.trail, self.cur, self.cam = [], None, None
         rows, cols = np.mgrid[0:vision.BH, 0:vision.BW]
         self.xr, self.yr = vision.bev_to_robot(cols + 0.5, rows + 0.5)
         self.end_t = float(np.load(Path(run) / 'trajectory.npy')[-1, 0])
         self.mapped = 0.0
+        self.dirty, self.pm = False, None
+        self.n_bridge = 0
+        n = len(self.rp)
+        self.seen_rp = np.zeros(n, bool)          # route point inside some frame's written view so far
+        self.raw_ok = np.zeros(n, bool)           # route point with a raw_map cell within 1.5 cm now
+        self.path_ok = np.zeros(n, bool)          # ... with a path_map cell within 1.5 cm now
 
     def px(self, x, y):
         x0, y0, x1, y1 = self.bounds
@@ -121,19 +129,68 @@ class Run:
             n.pose, n.travel = tuple(self.d['pose'][i]), float(self.d['travel'][i])
             n.slope_state = SLOPE[max(0, int(self.d['slope'][i]))]
             self.planner.replan()
-            if len(n.path) >= 2:
-                cv2.polylines(img := np.zeros((P, P), np.uint8), [np.array([self.px(*p) for p in n.path], np.int32)],
-                              False, 1, 1)
-                self.paths |= img > 0
             self.trail.append(self.d['pose'][i])
+            self.mark_seen(i)
             self.cur = i
             self.k += 1
+            self.dirty = True
 
-    def base(self):
+    def mark_seen(self, i):
+        x, y, th = self.d['pose'][i]
+        c, s = math.cos(th), math.sin(th)
+        dx, dy = self.rp[:, 0] - x, self.rp[:, 1] - y
+        xr, yr = c * dx + s * dy, -s * dx + c * dy
+        row = np.round((vision.X_FAR - xr) / vision.RES).astype(int)
+        col = np.round((vision.Y_HALF - yr) / vision.RES).astype(int)
+        ok = (row >= 0) & (row < vision.BH) & (col >= 0) & (col < vision.BW)
+        hit = np.zeros(len(self.rp), bool)
+        hit[ok] = self.d['valid'][i][row[ok], col[ok]]
+        self.seen_rp |= hit
+
+    def base(self, ok):
+        """Real line coloured by state: grey never in view, red in view but not in this map, pale in it."""
         pan = np.full((P, P, 3), 252, np.uint8)
-        cv2.polylines(pan, [np.array([self.px(*p) for p in self.route], np.int32)], False, (200, 215, 245), 3,
-                      cv2.LINE_AA)
+        for state, col, r in ((~self.seen_rp, (200, 200, 200), 2), (self.seen_rp & ok, (200, 215, 245), 2),
+                              (self.seen_rp & ~ok, (40, 40, 225), 4)):
+            for q in self.rp[state][::2]:
+                cv2.circle(pan, self.px(*q), r, col, -1)
         return pan
+
+    def cells_ok(self, layer):
+        x0, y0 = self.bounds[0], self.bounds[1]
+        if not layer.any():
+            return np.zeros(len(self.rp), bool)
+        ii, jj = np.nonzero(layer)
+        cells = np.column_stack(((jj + 0.5) * RES + x0, (ii + 0.5) * RES + y0))
+        return cKDTree(cells).query(self.rp)[0] <= 0.015
+
+    def camera(self):
+        """Camera frame with the area written this frame (blue), its far limit (yellow) and the line
+        cells it found (green), projected back with the frame's pitch on a level plane."""
+        cam = cv2.resize(self.cam, (640, 480)) if self.cam is not None else np.zeros((480, 640, 3), np.uint8)
+        if self.cur is None:
+            return cam, None
+        valid, line = self.d['valid'][self.cur], self.d['line'][self.cur]
+        if not valid.any():
+            return cam, None
+        th = float(self.d['pitch'][self.cur]) if np.isfinite(self.d['pitch'][self.cur]) else math.radians(0.33)
+        u, v = vision.ground_to_image(self.xr, self.yr, th)
+        sel = valid[::3, ::3]
+        pts = np.column_stack((u[::3, ::3][sel], v[::3, ::3][sel])).astype(np.int32)
+        over = cam.copy()
+        if len(pts) >= 3:
+            cv2.fillPoly(over, [cv2.convexHull(pts)], (235, 170, 80))
+            cam = cv2.addWeighted(over, 0.3, cam, 0.7, 0)
+        rows = np.argmax(valid, axis=0)                       # farthest valid row per column
+        cols = np.nonzero(valid.any(axis=0))[0]
+        far = np.column_stack((u[rows[cols], cols], v[rows[cols], cols])).astype(np.int32)
+        cv2.polylines(cam, [far], False, (0, 215, 255), 2, cv2.LINE_AA)
+        xfar = float(self.xr[valid].max())
+        m = line & valid
+        for a, b in zip(u[m][::2], v[m][::2]):
+            if 0 <= a < 640 and 0 <= b < 480:
+                cam[int(b), int(a)] = (60, 200, 40)
+        return cam, xfar
 
     def robot(self, pan):
         if self.trail:
@@ -145,7 +202,9 @@ class Run:
 
     def raw_panel(self, k):
         x0, y0, x1, y1 = self.bounds
-        pan = self.base()
+        if k % 5 == 0:
+            self.raw_ok = self.cells_ok(self.window())
+        pan = self.base(self.raw_ok)
         s = P / (x1 - x0)
         if self.cur is not None:
             valid, line = self.d['valid'][self.cur], self.d['line'][self.cur]
@@ -162,19 +221,30 @@ class Run:
         if self.cur is not None:
             m = line & ok
             pan[v[m], u[m]] = GREEN
-        if k % 15 == 0 and g.any():
-            ii, jj = np.nonzero(g)
-            cells = np.column_stack(((jj + 0.5) * RES + x0, (ii + 0.5) * RES + y0))
-            self.mapped = float((cKDTree(cells).query(self.rp)[0] <= 0.015).mean())
         self.robot(pan)
         return pan
 
+    def window(self):
+        x0, y0, x1, y1 = self.bounds
+        n = int(round((x1 - x0) / RES))
+        return self.map.grid[C0 + int(round(y0 / RES)):C0 + int(round(y0 / RES)) + n,
+                             C0 + int(round(x0 / RES)):C0 + int(round(x0 / RES)) + n] > 0
+
     def path_panel(self):
-        pan = self.base()
-        pan[self.paths] = PATHC
+        if self.dirty or self.pm is None:
+            centre, bridges = PM.build(self.window())
+            k = np.ones((3, 3), np.uint8)
+            self.pm = (cv2.dilate(centre.astype(np.uint8), k), cv2.dilate(bridges.astype(np.uint8), k))
+            self.n_bridge = int(cv2.connectedComponents(bridges.astype(np.uint8))[0] - 1)
+            self.path_ok = self.cells_ok(centre | bridges)
+            self.dirty = False
+        pan = self.base(self.path_ok)
+        for layer, col in ((self.pm[0], INK), (self.pm[1], BRIDGE)):
+            big = cv2.resize(np.flipud(layer), (P, P), interpolation=cv2.INTER_AREA) > 0
+            pan[big] = col
         p = self.node.path
         if len(p) >= 2:
-            cv2.polylines(pan, [np.array([self.px(*q) for q in p], np.int32)], False, PATHNOW, 4, cv2.LINE_AA)
+            cv2.polylines(pan, [np.array([self.px(*q) for q in p], np.int32)], False, PATHNOW, 2, cv2.LINE_AA)
         self.robot(pan)
         return pan
 
@@ -201,19 +271,25 @@ def main():
             t = k / r.fps
             r.step(t)
             img = np.full((H, W, 3), 238, np.uint8)
-            if r.cam is not None:
-                img[60:540, 20:660] = cv2.resize(r.cam, (640, 480))
+            cam, xfar = r.camera()
+            img[60:540, 20:660] = cam
             img[80:80 + P, 670:670 + P] = r.raw_panel(k)
             img[80:80 + P, 1290:1290 + P] = r.path_panel()
             title(img, f'{r.name}   {a.label}   t = {t:4.1f} s   travel {r.node.travel:4.1f} m', 20, 38, 0.85)
-            title(img, 'camera', 20, 565, 0.6, (80, 80, 80), 1)
-            title(img, f'raw map (perception)   route in map {100 * r.mapped:3.0f} %', 670, 72, 0.65)
-            title(img, 'path map (planning: all paths, current bold)', 1290, 72, 0.65)
-            legend = ['black: perception map', 'green: line seen this frame', 'light blue: view written this frame',
-                      'pale orange: real line', 'blue: robot', 'grey-green: planned paths so far',
-                      'dark green: current planned path']
+            title(img, 'camera: blue = area processed now, yellow = its far limit' +
+                  (f' ({xfar:.2f} m ahead)' if xfar else '') + ', green = line found', 20, 565, 0.5, (60, 60, 60), 1)
+            seen = r.seen_rp
+            miss_raw = int((seen & ~r.raw_ok).sum())
+            miss_path = int((seen & ~r.path_ok).sum())
+            title(img, f'raw_map   missed {miss_raw} cm   not yet in view {int((~seen).sum())} cm', 670, 72, 0.6)
+            title(img, f'path_map   missed {miss_path} cm   bridges {r.n_bridge}', 1290, 72, 0.6)
+            legend = ['real line: grey = never in view yet, RED = in view but not in the map (missed),',
+                      '           pale = in the map',
+                      'raw_map: black = perceived cells, green = found this frame, light blue = written now',
+                      'path_map: black = refined centre line, magenta = bridged gap, green = planner path now',
+                      'blue: robot   (camera overlay: level-plane projection, approximate on the ramp)']
             for j, s in enumerate(legend):
-                title(img, s, 20, 600 + 17 * j, 0.5, (60, 60, 60), 1)
+                title(img, s, 20, 595 + 18 * j, 0.45, (60, 60, 60), 1)
             if t > r.end_t:
                 ok = r.res['reason'] == 'finished'
                 msg = 'FINISHED' if ok else f"STOPPED: {r.res['reason'][:40]}"
