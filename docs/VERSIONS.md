@@ -455,7 +455,7 @@ V8은 오르막·내리막 모두 0.36 m만 본다(`x_far_slope`). 내리막 직
 
 - 바닥 모델이 맞으면 내리막에서도 1.1 m까지 거의 틀리지 않는다. 블랙햇이 지금 언덕 경로의 임계값 판정보다 재현율이 높다(0.5–0.7 m 0.99 대 0.95).
 - 실물 수준 오차(높이 ±0.5 cm, 피치 ±0.25°)에서는 **0.7 m까지 안전**, 0.9 m는 경계. 오차가 두 배면 0.7 m도 어긋난다.
-- 다음: 옵션 `x_far_descent`(내리막에서만 0.7 m, 블랙햇)를 넣고 `crest_guard` 위에서 tiles60 폐루프로 비교. 결과: `experiments/results/lead/descent_view/`.
+- **폐루프 결과(2026-11-30, 채택 안 함):** 옵션 `x_far_descent 0.7`(기본 0). tiles60 30맵 × 2회, 4노드, V9 대 V9 + 0.7: 완주 50/59 대 47/59(엇갈림 6 대 3, McNemar p = 0.51), 둘 다 완주한 44짝 평균 횡오차 0.96 대 1.03 cm. Isaac처럼 고도·피치가 정확해도 좋아지지 않았다. 결과: `experiments/results/lead/descent_view/`, `experiments/results/lead/descent_tiles/`.
 
 ## 지도 만들기 영상 (2026-11-29)
 
