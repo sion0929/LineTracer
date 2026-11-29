@@ -232,7 +232,8 @@ class Run:
 
     def path_panel(self):
         if self.dirty or self.pm is None:
-            centre, bridges = PM.build(self.window())
+            pm = PM.build(self.window())
+            centre, bridges = pm.line & ~pm.bridges, pm.bridges
             k = np.ones((3, 3), np.uint8)
             self.pm = (cv2.dilate(centre.astype(np.uint8), k), cv2.dilate(bridges.astype(np.uint8), k))
             self.n_bridge = int(cv2.connectedComponents(bridges.astype(np.uint8))[0] - 1)
