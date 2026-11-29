@@ -239,3 +239,25 @@ IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. �
 - 조명 변화에 강한 규칙 기반 (폭 필터, 구역별 임계값, 혼합 인지) 평가
 - 언덕 정상 평지 시야(위 7장) 판정
 - V0와 V1의 Jetson 30 Hz 실측, 실물 카메라 측정
+
+## 9. raw_map과 path_map (선택 기능, 기본 꺼짐)
+
+인지는 지도를 두 장으로 넘길 수 있다. 기본값은 예전과 똑같이 raw 한 장이다(`map_path_map: false`).
+
+- **raw_map** = `map.grid`. 카메라가 쓴 그대로의 선. 오검출, 끊김, 낱개 점이 섞여 있다.
+- **path_map** = `map.path` (0/255). raw를 정리하고(낱개 점 1칸 제거) 끊긴 곳을 이은 선. raw 선은 낱개 점 말고는 절대 잃지 않는다. 이어 주는 조건: 12 cm 이하 틈, 양쪽 끝의 방향이 서로를 향함(35도 이내). 옆으로 어긋난 선, 20 cm 틈은 잇지 않는다. 지도가 바뀌면 바뀐 곳 주변(타일 128칸 + 40칸 여유)만 바로 다시 만든다. 한 프레임 약 6 ms (실측: 인지 로그 재생 평균 6.3-6.6 ms, 최대 25 ms).
+- **칸 상태** `map.path_state` (또는 `map.path_state_at(x, y)`):
+
+| 값 | 뜻 | 판단이 할 일 |
+|---|---|---|
+| 0 unknown | 본 적 없음 | 막다른 길이 아니다. 마지막 곡률로 천천히 계속 간다 |
+| 1 seen empty | 봤는데 선이 없음 | 진짜 끝이거나 꺾이는 곳. 끝 처리, 회전, 탐색 |
+| 2 line | 카메라가 확인한 선 | 정상 주행 |
+| 3 bridged | 인지가 이은 칸 (본 적 없는 틈) | 속도를 줄이고, 지나가며 다음 프레임에서 확인 |
+
+- **신뢰도**: `map.conf`(그 칸을 쓴 관측의 신뢰도, 가까이서 본 것이 높다)를 그대로 쓴다. `path_confidence(x, y)`는 선 칸이면 conf/255, 이은 칸이면 100/255 고정, 선이 아니면 0.
+- **읽기 함수**: `path_hit`, `path_snap`, `path_trace`, `path_state_at`, `path_confidence`. raw용 `hit/snap/trace/confidence`와 이름과 인자가 같다.
+- **파라미터** (둘 다 `-p follower_node:키:=값`, 분리 모드는 map_node/planning_node 양쪽에):
+  - `map_path_map` (기본 false): path 층을 만든다.
+  - `map_planning_layer` (기본 `raw`): `path`로 하면 기존 `hit/snap/trace/confidence`가 path를 읽는다. 판단 코드는 그대로 둬도 된다(`map_path_map: true` 필요).
+- **분리 모드**: 메시지는 그대로다. planning_node의 거울 지도가 받은 grid/seen/conf 패치로 같은 코드를 돌려 path를 스스로 다시 만든다 (`test_path_map_layer.py`가 단일 노드와 같음을 검사).
