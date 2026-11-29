@@ -46,11 +46,12 @@ class LineMap:
     far_conf = 180
     miss_confirm = 0
     edge_guard = 0
+    far_miss_keep = 0
 
     def __init__(self, *, map_mode='legacy', map_l_hit=0.85, map_l_miss=-0.4,
                  map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
                  map_near_margin=20, map_near_erase=0, map_far_confirm=0, map_far_conf=180,
-                 map_miss_confirm=0, map_edge_guard=0):
+                 map_miss_confirm=0, map_edge_guard=0, map_far_miss_keep=0):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -78,6 +79,10 @@ class LineMap:
             # (a line cut by the edge of the camera's view is detected unreliably; at the first corner
             # the line beyond it was seen only at the far left edge, its last edge misses erased it)
             self.edge_guard = int(map_edge_guard)
+            # far miss keep: a miss seen with confidence below this never erases a line. The far
+            # quarter of the wide view finds only 31 % of the lines running across it (one pixel row
+            # or less; docs/VERSIONS.md "먼 시야 재현율"), so its misses are weak evidence
+            self.far_miss_keep = int(map_far_miss_keep)
             if self.miss_confirm > 1:
                 self.miss = np.zeros((SIZE, SIZE), np.uint8)
         self.last = None
@@ -272,6 +277,8 @@ class LineMap:
             inner = cv2.erode((bev_valid > 0).astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0)
             inner = cv2.warpAffine(inner, m, warp_size, flags=cv2.INTER_NEAREST)[region] > 0
             seen &= ~(~obs & (win > 0) & ~inner)                 # edge misses keep the line
+        if width and self.near is not None and self.far_miss_keep > 0:
+            seen &= ~(~obs & (win > 0) & (cobs < self.far_miss_keep))   # far misses keep the line
         if width and self.near is not None and self.miss_confirm > 1:
             mwin = self.miss[world]
             missed = seen & ~obs & (win > 0)

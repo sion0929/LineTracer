@@ -13,7 +13,7 @@
   - `camera_pitch_source: lowpass` — 평지 카메라 피치를 거른 IMU 피치로(강한 잡음 0/8 → 8/8)
   - R3 20 s는 `robot.launch`의 `start_after`(20)가 지킴: 단일 노드는 `start_hold_s`를 launch가 강제(yaml 무관), 4노드는 판단·제어를 20 s에 띄움. 인지·지도는 `start_delay` 2 s에 떠서 정지 피치 측정. **판단·제어 팀에 알릴 것**(공용 launch 변경)
   - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
-- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3).
+- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3), `map_far_miss_keep`(먼 놓침이 선을 못 지움, V9 후보 169).
 - Isaac 오버레이: `experiments/isaac/params/` — `v7_map.yaml`, `v8_map.yaml`, `real_pose_guard.yaml`(실물 설정 묶음, 시뮬용 hold 3 s), `real_day1_nosync.yaml`, `calib_*.yaml`.
 
 ## 2. 오늘까지 확인한 것 (요약)
@@ -53,6 +53,9 @@
 - **재방문 이중 선 — 정정**: 오전 수치(+2 % 29.5 %, +1 % 18 %)는 `revisit_eval.py`의 시험 지점 선택 결함(사전순 점 목록의 번호 차이를 선 위 거리로 씀) 때문이었다. 고친 도구로 공식 트랙 4노드 폐루프 20회(1660점) V8 이중 선 +1 % 0.2 %, +2 % 0.7 %; 불규칙 맵(1334점) +1 % 7.1 %(V7 1.6 %). 남는 경우는 두 통과 모두 선을 옆에서만 본 자리. 여유 `map_near_margin` 20은 이중 선을 절반으로 줄이나 기본 지도 0.984/0.983 → 0.974/0.977 → V8 유지. 첫날 자이로 배율 기준 2 %. 판단 팀 전달 항목에서 '재방문 이중 선'은 '공식 트랙에서는 무시해도 됨'으로 낮춤.
 - 영상 잡음 σ 15·번짐·감마·JPEG에는 V8이 이미 강함(정밀도 ≥ 0.992) — 더 볼 필요 없음.
 - 리뷰 09:00 지적 처리: P14 `day1_check` 띠 판정이 가로 선을 띠로 오인(6–20행 선 → 1.8–5.7 %) → 이상치 행을 빼는 사인 맞춤으로 고침(0.0 %, 띠 5 %는 그대로 5.0 %). P11 정지 표본 기준을 노드·스크립트 모두 `0.8 × 18 s × IMU Hz ≥ 200`으로 통일. P5 정지 std는 기록만, `hybrid` 재검토는 2.2 직진 bag으로. P4 강한 잡음 비교에 "보정 없음" 단서. P12 준비물에 체커보드.
+
+- **먼 시야 재현율(새 지표 `range_offline.py`)**: 예전 오프라인 시험은 정답이 0.85 m까지뿐이었다. 넓은 시야 정답으로 재니 1.05–1.3 m 재현율 0.615, 가로지르는 선 0.309(영상에 대비가 거의 없음, 문턱 낮추기는 정밀도만 깎음). 판단 팀 전달: 먼 구간 무검출을 '길 없음'으로 쓰지 말 것.
+- **`map_far_miss_keep 169`(옵션, 기본 꺼짐)**: 먼 놓침이 선을 못 지움 → 공식 트랙 결정 순간 틈 4.04 % → 3.47 %, 늘어난 거짓 칸은 경로 0.5 m 밖. V9 후보(첫날 뒤 폐루프 약 60회로 결정).
 
 ## 4. 다음 할 일 (우선순위)
 

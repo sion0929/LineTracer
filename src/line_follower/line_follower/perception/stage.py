@@ -33,7 +33,7 @@ class PerceptionStage:
     def make_map(node):
         parameters = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh',
                       'map_near_priority', 'map_near_margin', 'map_near_erase', 'map_far_confirm', 'map_far_conf',
-                      'map_miss_confirm', 'map_edge_guard')
+                      'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep')
         return LineMap(**{name: node.get_parameter(name).value for name in parameters})
 
     def __init__(self, node):

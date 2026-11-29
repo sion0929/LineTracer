@@ -1,0 +1,5 @@
+# V8 + far misses keep the line: a miss seen with map confidence below 169 (about 1.05 m ahead and
+# farther) never erases a map line (2026-11-29, docs/VERSIONS.md "먼 시야 재현율").
+follower_node:
+  ros__parameters:
+    map_far_miss_keep: 169
