@@ -28,6 +28,13 @@ CAM_REST = REST_PITCH + vision.MOUNT_PITCH   # camera resting pitch (body tilt +
 # node.rest_pitch (rest_pitch_auto) + MOUNT_PITCH when the node has it
 
 
+def tipped(body_pitch, rest_pitch, pitch_f, level_deg):
+    """crest_guard: this frame's own IMU body pitch is past level_deg from rest while the filtered
+    pitch (hill state, view range) still says level - the body is tipping over a ramp edge."""
+    level = math.radians(level_deg)
+    return abs(body_pitch - rest_pitch) >= level and abs(pitch_f) < level
+
+
 class PerceptionStage:
     @staticmethod
     def make_map(node):
@@ -96,9 +103,17 @@ class PerceptionStage:
         steady = (node.rock < gp('steady_rock').value
                   and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value))
         node.rocking = (not steady) and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value)
+        # crest guard: the body at this frame's time is already tipped (over a ramp edge) while the
+        # filtered pitch and the hill state still say level. Isaac tile maps: the 2-3 frames over the
+        # deck -> descent crest drew the line straight on to the end of the full view (wrong ground
+        # model), a false straight line past the arc after the ramp: 5 of 11 maps left the line there
+        tip = bool(gp('crest_guard').value) and tipped(
+            node.body_pitch_at(ts), getattr(node, 'rest_pitch', REST_PITCH), node.pitch_f,
+            gp('steady_pitch_deg').value)
+        steady = steady and not tip
         x_far = vision.X_FAR if steady else min(vision.X_FAR, gp('x_far_unsteady').value)
         slope_xfar = gp('x_far_slope').value
-        if slope_xfar > 0.0 and abs(node.pitch_f) >= math.radians(gp('steady_pitch_deg').value):
+        if slope_xfar > 0.0 and (tip or abs(node.pitch_f) >= math.radians(gp('steady_pitch_deg').value)):
             x_far = min(vision.X_FAR, slope_xfar)    # on the ramp itself: only the ground right ahead
         # raised deck: after a climb and before the matching descent the ground beyond the
         # edge lies below the plane the robot stands on, so far lines project too close
@@ -109,7 +124,7 @@ class PerceptionStage:
             node.on_deck = False
         deck = gp('deck_xfar').value
         deck_model = gp('deck_model').value
-        symmetric = deck_model == 'symmetric' and node.slope_state == 'deck'
+        symmetric = deck_model == 'symmetric' and node.slope_state == 'deck' and not tip
         if (deck > 0.0 and not symmetric
                 and (getattr(node, 'on_deck', False) or getattr(node, 'elev', 0.0) > 0.01)):
             x_far = min(x_far, deck)
@@ -125,7 +140,7 @@ class PerceptionStage:
                 x_far = min(x_far, max(vision.X_NEAR + 0.05, prof_r.b + gp('rise_cut_margin').value))
                 node.rise_cut = x_far
         add_only = None
-        if (not steady and gp('far_add_unsteady').value and x_far < vision.X_FAR
+        if (not steady and not tip and gp('far_add_unsteady').value and x_far < vision.X_FAR
                 and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value)):
             # rocking on flat ground: the far part is projected well but the pose used to
             # write it is less certain -> let it only fill line the map has not seen yet

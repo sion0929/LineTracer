@@ -334,3 +334,14 @@ def test_hybrid_camera_pitch_follows_fast_changes_and_smooths_jitter():
     node.on_imu(m)
     node.pitch_f = math.radians(-2.5)
     assert abs(node.pitch_at(t + 1.0 / 30) - V.MOUNT_PITCH) < math.radians(0.05)   # raw (level), as 'imu'
+
+
+def test_crest_guard_flags_a_tipped_frame_before_the_filter_follows():
+    """Isaac tile maps: over the deck -> descent crest the raw pitch is -5.5 / -7.8 deg while the
+    filtered pitch is still -0.7 deg; those frames drew a false straight line to the view's end."""
+    from line_follower.perception.stage import tipped
+    rest = math.radians(0.33)
+    assert tipped(math.radians(-7.8), rest, math.radians(-0.7), 3.0)          # crest frame
+    assert tipped(math.radians(7.4), rest, math.radians(1.0), 3.0)            # foot of a climb
+    assert not tipped(math.radians(-7.8), rest, math.radians(-5.0), 3.0)      # on the ramp: hill state has it
+    assert not tipped(math.radians(1.5), rest, math.radians(0.3), 3.0)        # flat ground jitter

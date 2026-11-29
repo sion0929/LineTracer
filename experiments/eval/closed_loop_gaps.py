@@ -4,10 +4,12 @@ For every k-th logged frame the map is rebuilt up to that frame (same frames, ch
 the true centre line 0.05-0.6 m ahead of the robot (along the route) is checked: the longest run of
 centre-line samples with no map cell within 1 cm is the gap. Planning bridges up to ~9 cm
 (line_map.trace), so frames with a gap > 9 cm are the ones that can make it lose the line (the
-first right-angle corner spins). Isaac odometry = world coordinates on the official track.
+first right-angle corner spins). Isaac odometry = world coordinates (official track, and generated
+maps from their start pose: the route comes from the map named in result.json).
 
   python3 experiments/eval/closed_loop_gaps.py <run dir> [<run dir> ...]
 """
+import json
 import sys
 from pathlib import Path
 
@@ -23,15 +25,26 @@ RULES = {'V8': dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3
          'V8+edge8': dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3, map_edge_guard=8)}
 
 
-def main(runs):
-    route = np.asarray(pme.official_centerline(pme.OFFICIAL_WORLDS[0]))[:, :2]
+def route_of(run):
+    """Route centre line every 1 cm: the generated map's (result.json 'map', Isaac odom = world from
+    its start pose) or the official track's."""
+    res = Path(run) / 'result.json'
+    m = json.loads(res.read_text()).get('map', 'official') if res.exists() else 'official'
+    if m.endswith('.json'):
+        route = np.asarray(json.loads(Path(m).read_text())['centerline'], float)[:, :2]
+    else:
+        route = np.asarray(pme.official_centerline(pme.OFFICIAL_WORLDS[0]))[:, :2]
     seg = np.hypot(*np.diff(route, axis=0).T)
     s_route = np.concatenate([[0], np.cumsum(seg)])
     fine = np.arange(0, s_route[-1], 0.01)
     pts = np.column_stack([np.interp(fine, s_route, route[:, 0]), np.interp(fine, s_route, route[:, 1])])
-    tree = cKDTree(pts)
+    return pts, cKDTree(pts)
+
+
+def main(runs):
     total = {k: [0, 0] for k in RULES}
     for run in runs:
+        pts, tree = route_of(run)
         _, d = load(Path(run) / 'perception_log')
         idx = np.nonzero(d['used'])[0]
         maps = {k: LineMap(**kw) for k, kw in RULES.items()}

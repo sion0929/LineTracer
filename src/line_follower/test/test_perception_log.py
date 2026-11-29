@@ -65,3 +65,18 @@ def test_log_hill_fields_and_format1(tmp_path):
     np.savez_compressed(tmp_path / 'chunk_0000.npz', **c)
     _, d = load(tmp_path)
     assert np.isnan(d['imu_pitch']).all() and (d['slope'] == -1).all() and len(d['t']) == 5
+
+
+def test_log_skips_a_chunk_cut_short_at_shutdown(tmp_path):
+    """A shutdown signal inside savez left a last chunk with only its first arrays (Isaac
+    fmk_tiles/A_tile_022): load() must still read the complete chunks, and the writer no longer
+    leaves such a chunk under its final name."""
+    log = PerceptionLog(Node({}), str(tmp_path))
+    z = np.zeros((vision.BH, vision.BW), np.uint8)
+    for i in range(CHUNK):
+        log.record(i / 30, (0.0, 0.0, 0.0), 0.0, i * 0.01, True, z, z)
+    assert (tmp_path / 'chunk_0000.npz').exists() and not list(tmp_path.glob('*.part'))
+    np.savez_compressed(tmp_path / 'chunk_0001.npz', t=np.zeros(3), pose=np.zeros((3, 3)), pitch=np.zeros(3),
+                        travel=np.zeros(3), used=np.ones(3, bool), line=np.zeros((3, 10), np.uint8))
+    _, d = load(tmp_path)
+    assert len(d['t']) == CHUNK
