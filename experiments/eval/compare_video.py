@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Side-by-side driving video of two Isaac runs on the same map: the robot camera (camera.mp4,
---video-every 1) above, below (following the robot, 1.6 m) the perception map rebuilt up to that instant from the run's own
+--video-every 1) above, below (following the robot, 3 m) the camera footprint written this frame (blue tint, its
+line cells green, view range printed), the perception map rebuilt up to that instant from the run's own
 perception log (black), the painted route (orange), the path so far (blue) and the robot.
 
     PYTHONPATH=src/line_follower python3 experiments/eval/compare_video.py OUT.mp4 RUN_A "label A" RUN_B "label B" [--seconds 30]
@@ -13,13 +14,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from line_follower import vision
 from line_follower.line_map import C0, RES, LineMap
 from line_follower.perception.log import load
 
 V8 = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3)
 ORANGE, BLUE, INK = (52, 104, 235), (214, 120, 42), (11, 11, 11)     # BGR
-PANEL = 480
-VIEW = 1.6          # metres shown around the robot
+PANEL = 600
+VIEW = 3.0          # metres shown around the robot
+TINT, GREEN = (250, 225, 190), (60, 170, 40)     # BGR: area this frame writes, line it saw
 
 
 class Run:
@@ -39,6 +42,9 @@ class Run:
         self.path = []
         self.last = None
         self.view = (0.0, 0.0)
+        self.cur = None
+        rows, cols = np.mgrid[0:vision.BH, 0:vision.BW]
+        self.xr, self.yr = vision.bev_to_robot(cols + 0.5, rows + 0.5)
         self.end_t = float(np.load(Path(run) / 'trajectory.npy')[-1, 0])
 
     def to_px(self, x, y):
@@ -55,6 +61,7 @@ class Run:
             self.map.update((self.d['line'][i] * 255).astype(np.uint8), (self.d['valid'][i] * 255).astype(np.uint8),
                             self.d['pose'][i])
             self.path.append(self.d['pose'][i])
+            self.cur = i
             self.k += 1
         # follow view: VIEW m around the robot (north up)
         cx, cy = (self.path[-1][0], self.path[-1][1]) if self.path else (self.route[0][0], self.route[0][1])
@@ -62,9 +69,32 @@ class Run:
         n = int(VIEW / RES)
         i0, j0 = C0 + int(round(self.view[1] / RES)), C0 + int(round(self.view[0] / RES))
         g = self.map.grid[i0:i0 + n, j0:j0 + n] > 0
-        panel = np.full((n, n, 3), 252, np.uint8)
-        panel[g] = INK
-        panel = cv2.resize(np.flipud(panel), (PANEL, PANEL), interpolation=cv2.INTER_NEAREST)
+        panel = np.full((PANEL, PANEL, 3), 252, np.uint8)
+        info = None
+        if self.cur is not None:
+            # the camera footprint of the latest frame (what it writes into the map) and its line cells
+            valid, line = self.d['valid'][self.cur], self.d['line'][self.cur]
+            px, py, th = self.d['pose'][self.cur]
+            c, sn = math.cos(th), math.sin(th)
+            X = px + c * self.xr - sn * self.yr
+            Y = py + sn * self.xr + c * self.yr
+            sc = PANEL / VIEW
+            u = ((X - self.view[0]) * sc).astype(int)
+            v = (PANEL - (Y - self.view[1]) * sc).astype(int)
+            ok = (u >= 0) & (u < PANEL) & (v >= 0) & (v < PANEL)
+            panel[v[valid & ok], u[valid & ok]] = TINT
+            if valid.any():
+                near, far = float(self.xr[valid].min()), float(self.xr[valid].max())
+                side_w = float(np.abs(self.yr[valid]).max())
+            else:
+                near = far = side_w = 0.0
+            info = (near, far, side_w, line & ok)
+            u_, v_ = u, v
+        big = cv2.resize(np.flipud(g.astype(np.uint8)), (PANEL, PANEL), interpolation=cv2.INTER_NEAREST) > 0
+        panel[big] = INK
+        if info is not None:
+            m = info[3]
+            panel[v_[m], u_[m]] = GREEN
         pts = np.array([self.to_px(*p) for p in self.route], np.int32)
         cv2.polylines(panel, [pts], False, ORANGE, 2, cv2.LINE_AA)
         if self.path:
@@ -74,12 +104,21 @@ class Run:
             a, b = self.to_px(x, y), self.to_px(x + 0.15 * math.cos(th), y + 0.15 * math.sin(th))
             cv2.circle(panel, a, 8, BLUE, -1, cv2.LINE_AA)
             cv2.arrowedLine(panel, a, b, BLUE, 3, cv2.LINE_AA, tipLength=0.3)
-        cv2.putText(panel, 'black: perception map  orange: real line  blue: robot', (8, PANEL - 10),
+        cv2.rectangle(panel, (0, PANEL - 50), (PANEL, PANEL), (252, 252, 252), -1)
+        cv2.putText(panel, 'black: map  green: line seen now  blue area: view written now', (8, PANEL - 30),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, INK, 1, cv2.LINE_AA)
+        cv2.putText(panel, 'orange: real line  blue: robot', (8, PANEL - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, INK, 1,
+                    cv2.LINE_AA)
+        if info is not None:
+            col = INK if info[1] > 1.0 else (40, 40, 220)
+            txt = (f'view: ahead {info[0]:.2f}-{info[1]:.2f} m, sides +-{info[2]:.2f} m' if info[1] > 0
+                   else 'view: nothing written this frame')
+            cv2.putText(panel, txt, (8, 24),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.65, col, 2, cv2.LINE_AA)
         done = t > self.end_t
         side = np.full((480 + PANEL, 640, 3), 252, np.uint8)
         side[:480] = cam
-        side[480:, 80:80 + PANEL] = panel
+        side[480:, 20:20 + PANEL] = panel
         cv2.rectangle(side, (0, 0), (640, 34), (252, 252, 252), -1)
         cv2.putText(side, self.label, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.75, INK, 2, cv2.LINE_AA)
         if done:
@@ -107,7 +146,8 @@ def main():
         f = [r.frame(t) for r in runs]
         img = np.full((480 + PANEL, 1290, 3), 200, np.uint8)
         img[:, :640], img[:, 650:] = f
-        cv2.putText(img, f't = {t:4.1f} s', (560, 480 + PANEL - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.7, INK, 2, cv2.LINE_AA)
+        cv2.rectangle(img, (500, 0), (640, 34), (252, 252, 252), -1)
+        cv2.putText(img, f't = {t:4.1f} s', (510, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, INK, 2, cv2.LINE_AA)
         w.write(img)
     w.release()
 
