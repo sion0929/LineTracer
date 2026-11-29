@@ -303,6 +303,23 @@ def test_blackhat_edge_fill_ignores_the_floor_beyond_the_mat_edge():
     assert np.array_equal(old[20:], new[20:])             # nothing else changes
 
 
+def test_thin_open_drops_tile_seams_and_keeps_the_line():
+    """Tile joints (1-2 cells wide in the BEV) are not the 2 cm (4-cell) line."""
+    import numpy as np
+    from line_follower import vision as V
+    m = np.zeros((V.BH, V.BW), np.uint8)
+    m[:, 100] = 255                                        # a 1-cell seam along the view
+    m[50, :] = 255                                         # a 1-cell seam across it
+    m[:, 200:202] = 255                                    # a 2-cell seam
+    m[:, 158:162] = 255                                    # the 2 cm line
+    assert V.remove_thin(m, 0) is m and V.remove_thin(m, 1) is m
+    out = V.remove_thin(m, 3)
+    assert out[:48, 100].max() == 0 and out[53:, 100].max() == 0 and out[50, :97].max() == 0
+    assert out[:48, 200:202].max() == 0 and out[53:, 200:202].max() == 0
+    assert (out[:, 90:110] > 0).sum() <= 5                 # a seam crossing leaves at most a 5-cell '+'
+    assert out[5:-5, 158:162].min() == 255
+
+
 def test_hybrid_camera_pitch_follows_fast_changes_and_smooths_jitter():
     from line_follower import vision as V
     node = _FakeNode({'camera_pitch_source': 'hybrid'})

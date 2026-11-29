@@ -34,4 +34,8 @@ class RulePerception(Perception):
         shade = gp('rule.shade_ratio', 0.0)
         if shade > 0.0:
             line = vision.reject_shaded(line, valid, bgr, pitch, x_max, scale, ratio=shade)
+        # rule.thin_open: drop marks thinner than this many cells (tile seams), 0 = off
+        thin = int(gp('rule.thin_open', 0))
+        if thin > 1:
+            line = vision.remove_thin(line, thin)
         return PerceptionOutput(line=line, valid=valid, obstacle=None)

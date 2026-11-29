@@ -220,6 +220,15 @@ def remove_wide(mask, max_width_m):
     return out
 
 
+def remove_thin(mask, cells):
+    """Morphological opening of a BEV line mask with a disc of `cells` cells: marks thinner than the
+    disc go (tile seams: a 22 cm grid of 1-4 mm dark joints that the black-hat test reads as lines),
+    the 2 cm (4-cell) line stays. cells <= 1 returns the mask unchanged (bit-identical)."""
+    if int(cells) <= 1:
+        return mask
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(cells), int(cells))))
+
+
 def reject_shaded(line, valid, bgr, theta=0.0, x_max=X_FAR, scale=1.0, ratio=2.5, min_ground=0.06):
     """Drop line cells that look like shaded mat rather than black paint.
 

@@ -1,4 +1,4 @@
-# 인지 파트 현재 상태와 다음 할 일 (2026-11-28 저녁 기준)
+# 인지 파트 현재 상태와 다음 할 일 (2026-11-29 오후 기준)
 
 리드 세션(Claude)이 오토 컴팩트 전에 남기는 인수인계 문서다. 숫자의 근거와 표는 `docs/VERSIONS.md`에 있고, 여기는 요약과 할 일이다.
 
@@ -13,7 +13,7 @@
   - `camera_pitch_source: lowpass` — 평지 카메라 피치를 거른 IMU 피치로(강한 잡음 0/8 → 8/8)
   - R3 20 s는 `robot.launch`의 `start_after`(20)가 지킴: 단일 노드는 `start_hold_s`를 launch가 강제(yaml 무관), 4노드는 판단·제어를 20 s에 띄움. 인지·지도는 `start_delay` 2 s에 떠서 정지 피치 측정. **판단·제어 팀에 알릴 것**(공용 launch 변경)
   - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
-- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`.
+- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3).
 - Isaac 오버레이: `experiments/isaac/params/` — `v7_map.yaml`, `v8_map.yaml`, `real_pose_guard.yaml`(실물 설정 묶음, 시뮬용 hold 3 s), `real_day1_nosync.yaml`, `calib_*.yaml`.
 
 ## 2. 오늘까지 확인한 것 (요약)
@@ -47,6 +47,13 @@
 
 보정을 맞춘 IMU 바이어스 −0.3°/+0.8°, `corner4_hill`: A(시뮬 기본) 2/10, B(실물 설정) 9/10, p = 0.0055 — 실물 옵션 유지 근거. `easy_9009`는 잡음 없이도 머리핀 출구 사각지대로 0/3(판단 팀 전달 사항). 경사로 옆면 거짓 선은 거짓 칸의 6.8 %뿐(안 고침). 남은 거짓 칸 대부분은 매트 가장자리 선 — `rule.bh_edge_fill` 시도는 효과 적어 채택 안 함. 실물 매트 가장자리 사진 필요.
 
+## 3-2. 비판적 점검 (2026-11-29 오후)
+
+- **타일 이음매**(시뮬에 없던 위험): 2 mm·어두움 0.6 이음매에서 V8 프레임 정밀도 0.994 → 0.726, 4 mm 0.472(강한 그림자급). 옵션 `rule.thin_open 3`이 0.994/0.970으로 되돌림, 대가 최종 지도 재현율 −0.007. 기본 꺼짐, 첫날 사진으로 결정(`VERSIONS.md` "타일 이음매").
+- **재방문 이중 선 배율 훑기**: V8 이중 선 +0.5 % 6 %, +1 % 18 %, +1.5 % 32 %. 첫날 자이로 배율 기준을 1 % → 0.5 %로 낮춤. 지도 규칙 쪽 해결책은 아직 없음(만료 시도는 기본 지도를 깎음).
+- 영상 잡음 σ 15·번짐·감마·JPEG에는 V8이 이미 강함(정밀도 ≥ 0.992) — 더 볼 필요 없음.
+- 리뷰 09:00 지적 처리: P14 `day1_check` 띠 판정이 가로 선을 띠로 오인(6–20행 선 → 1.8–5.7 %) → 이상치 행을 빼는 사인 맞춤으로 고침(0.0 %, 띠 5 %는 그대로 5.0 %). P11 정지 표본 기준을 노드·스크립트 모두 `0.8 × 18 s × IMU Hz ≥ 200`으로 통일. P5 정지 std는 기록만, `hybrid` 재검토는 2.2 직진 bag으로. P4 강한 잡음 비교에 "보정 없음" 단서. P12 준비물에 체커보드.
+
 ## 4. 다음 할 일 (우선순위)
 
 1. ~~평지 카메라 피치를 거른 값으로~~ 완료(`camera_pitch_source: lowpass`, 실물 설정). 원인은 경사로 바로 뒤 코너(2–4 m). `hybrid` 두 변형 시도: 자이로 조건판은 깨끗할 때 0.64 cm로 되돌리나 강한 잡음 4/8 → 채택 안 함, `lowpass` 유지. 첫날 정지 피치 표준편차 < 0.1°면 다시 볼 것.
@@ -58,7 +65,7 @@
 
 ## 5. 작업 규칙과 환경 (세션이 바뀌어도 지킬 것)
 
-- 한국어로만 답한다. push는 사용자가 명시적으로 승인할 때만(`ALLOW_PUSH=1 git push origin dev/two-track:wlsgur0317/two-track`). **사용자가 "PR 말고"라고 함 → 지금은 올리지 않음.** 원격보다 로컬 커밋 73개 앞섬. push 전 CI 5단계(`/tmp/ci_run.sh`를 컨테이너 `line_follower_lab`의 `/tmp/ci_ws`에서; 마지막 green은 HEAD `dfb6cb7`(2026-11-29) 5단계 모두 통과).
+- 한국어로만 답한다. push는 사용자가 명시적으로 승인할 때만(`ALLOW_PUSH=1 git push origin dev/two-track:wlsgur0317/two-track`). **사용자가 "PR 말고"라고 함 → 지금은 올리지 않음.** 원격보다 로컬 커밋 100개 앞섬(11-29 오후). push 전 CI 5단계(`/tmp/ci_run.sh`를 컨테이너 `line_follower_lab`의 `/tmp/ci_ws`에서; 마지막 green은 HEAD `dfb6cb7`(2026-11-29) 5단계 모두 통과).
 - 커밋: `git -c user.name=wlsgur0317 -c user.email=wlsgur0317@chungbuk.ac.kr commit`, 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. `--no-verify` 금지.
 - 판단용 로그 100개는 **사용자가 시킬 때만**. 다른 파트 코드(planning/control) 수정 금지, 알릴 내용만 정리.
 - Isaac: 레인 2개까지. 레인 1 = 포트 18993 / 도메인 107, 레인 2 = 18996 / 109. 장기 작업은 `/home/rvlab/bin/lfrun <unit> 8G <repo> "<cmd>"`(systemd). 배치는 `run_isaac_drive.sh`의 frozen 복사본으로. 설정은 시작 로그 `settings:` 줄로 확인(R7 함정).

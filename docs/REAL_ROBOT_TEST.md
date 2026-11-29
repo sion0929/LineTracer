@@ -19,6 +19,7 @@
 ## 0. 준비물
 
 - 줄자(3 m 이상), 마스킹 테이프, 직각자 또는 삼각자
+- **체커보드**: 내부 코너 9×6, 칸 25 mm, 단단한 판(폼보드)에 평평하게 붙여 인쇄하고 칸 크기를 자로 확인한다(렌즈 내부 보정이 없으면 정밀도 0.994 → 0.946, `distortion_offline.py`). 명령: `python3 experiments/jetson/calibrate_camera.py intrinsics --images <사진 폴더> --board 9x6 --square 0.025 --out calib.yaml`(사진 15–25장, 화면 구석까지 기울여 가며), 이어서 `mount`(`REAL_ROBOT_SETUP.md` 6번)
 - 로봇 배터리(충전 완료), 예비 배터리, 전압계
 - 노트북(ROS 2 Jazzy, 같은 `ROS_DOMAIN_ID`), 카메라/조명 사진용 휴대폰
 - 정지 수단(비상정지 버튼 또는 텔레옵 조종기, 그리고 아래의 `/cmd_vel` 0 명령)
@@ -94,6 +95,7 @@ theta = atan2(tau*xc - CAM_H, tau*CAM_H + xc)   # rad, +면 위로 들림
 
 - [ ] 로봇 높이에서 진행 방향, 좌우, 위쪽(천장)을 찍는다. 시작점·중간·먼 쪽에서 각각 찍는다.
 - [ ] 창문, 직사광, 그림자 띠, 바닥 반사, 조명 종류(형광등/LED/백열)를 메모한다.
+- [ ] **타일 이음매**: 22 cm 타일 사이 틈이 보이는지 로봇 카메라 높이(10 cm)에서 0.3·0.6·1 m 앞을 찍고, 틈 폭(mm)과 매트보다 얼마나 어두운지 적는다. 2 mm 넘게 어둡게 보이면 `rule.thin_open: 3`(`experiments/isaac/params/thin_open3.yaml`과 같은 키)을 켠다 — 오프라인 시험에서 2 mm·어두움 0.6 이음매가 V8 정밀도를 0.994 → 0.726으로 떨어뜨리고, 켜면 0.994로 돌아온다(`docs/VERSIONS.md` "타일 이음매"). 이음매가 안 보이면 켜지 않는다(최종 지도 재현율 −0.007).
 - [ ] 파일은 `lighting/<날짜>_<장소>_<방향>.jpg`로 저장한다.
 - [ ] run 도중 조명이 바뀌면 사진을 다시 찍고 `run_log.md`에 시각을 적는다.
 
@@ -291,14 +293,14 @@ python3 experiments/real/analyze_static.py \
 
 각 실행의 시작 로그 `settings:` 줄에서 `rule.method=blackhat`, `map_near_priority`(V8 True, V7 False), `pose_sync_imu=False`, `rest_pitch_auto=True`, `calib=<쓴 calib.yaml>`, `x_far`를 확인한다. `ros2 param get /follower_node v_max`는 0.12다(컨테이너에서 단일·4노드 모두 확인, 2026-11-28). 출발 전 20초 대기가 끝나면 `rest pitch … deg from N IMU samples` 줄이 나온다: 이 값이 Isaac의 0.33°와 0.3° 넘게 다르면 IMU 바이어스가 있다는 뜻이고, `rest_pitch_auto`가 그것을 흡수한다.
 
-**한 줄 점검 (2026-11-29):** 카메라와 베이스만 띄우고(follower 없이, `ros2 launch line_follower robot.launch.py` 대신 카메라·베이스 노드만) 로봇을 건드리지 않은 채 `python3 experiments/jetson/day1_check.py`를 돌리면 20초 동안 카메라·IMU·odom 주기, 정지 피치 평균·표준편차(→ `lowpass`/`hybrid` 선택), 가속도 잔차, 정지 요 표류, 평균 밝기, 깜빡임 띠 세기를 판정 줄로 출력한다. 출력을 이 문서 1.1에 붙인다.
+**한 줄 점검 (2026-11-29):** 카메라와 베이스만 띄우고(follower 없이, `ros2 launch line_follower robot.launch.py` 대신 카메라·베이스 노드만) 로봇을 건드리지 않은 채 `python3 experiments/jetson/day1_check.py`를 돌리면 20초 동안 카메라·IMU·odom 주기, 정지 피치 평균·표준편차(기록만, `lowpass` 유지)·노드가 쓸 정지 표본 수(≥ 200), 가속도 잔차, 정지 요 표류, 평균 밝기, 깜빡임 띠 세기(화면을 가로지르는 선은 빼고 맞춤)를 판정 줄로 출력한다. 출력을 이 문서 1.1에 붙인다.
 
 **기동 순서와 정지 측정 (2026-11-28 밤 고침, 리뷰 P1·P8):**
 1. launch **전에** 로봇을 출발점에 놓고, launch 뒤 20초 동안 아무도 로봇에 손대지 않는다. 대기 중 IMU 피치를 모두 정지 피치 표본으로 쓰므로, 만지면 정지 피치가 오염된다.
 2. 20초 규칙(R3)은 launch가 지킨다(`start_after:=20.0`). 단일 노드는 `start_delay`(2 s)에 떠서 `start_hold_s = start_after − start_delay`(18 s) 동안 `/cmd_vel` 0을 낸다. 이 값은 launch가 yaml보다 뒤에 넣으므로 `params_file:=`로 바꿔도 사라지지 않는다. 4노드는 인지·지도 노드가 2 s, 판단·제어 노드가 20 s에 뜬다. 컨테이너 확인(2026-11-28): 4노드 판단 20.97 s·제어 21.03 s, 단일 `params_file:=rule.yaml`에서도 `start_hold_s` 18.0.
-3. 출발 직후 로그 `rest pitch X deg, accelerometer residual Y m/s2 from N IMU samples`에서 확인한다: **N ≥ 300**(IMU 20 Hz × 15 s 이상 — 앞 20 %는 버림), **|Y| < 0.2 m/s²**(넘으면 대기 중 로봇이 움직였거나 IMU 이상). 같은 줄의 `std`(정지 중 IMU 피치 흔들림)가 0.1° 아래면 `camera_pitch_source: hybrid`가 더 정확할 수 있다(`docs/VERSIONS.md` hybrid 시도), 0.3° 근처면 `lowpass` 유지. N이 50 아래면 경고가 나오고 기본 0.33°를 쓴다.
+3. 출발 직후 로그 `rest pitch X deg, accelerometer residual Y m/s2 from N IMU samples`에서 확인한다: **N ≥ 200**(측정 18 s의 앞 20 %를 버리므로 0.8 × 18 s × IMU Hz — IMU 14 Hz 이상이면 통과, `day1_check.py`가 같은 식으로 미리 판정), **|Y| < 0.2 m/s²**(넘으면 대기 중 로봇이 움직였거나 IMU 이상). 같은 줄의 `std`(정지 중 IMU 피치 흔들림)는 기록만 한다: 정지 std는 주행 진동과 가감속 가짜 피치를 재지 못하므로 `camera_pitch_source`는 `lowpass`를 유지하고, `hybrid`는 2.2 직진 bag을 재생해 정속 구간 피치 std·자이로 y와 가감속 구간 최대 피치를 본 뒤에만 다시 본다(리뷰 11-29 09:00 P5). N이 50 아래면 경고가 나오고 기본 0.33°를 쓴다.
 
-**자이로 배율 (2026-11-29):** 바닥에 테이프로 방향 표시를 하고 제자리에서 360°를 5번 돌린 뒤(`ros2 topic pub /cmd_vel`로 천천히), `/imu` 쿼터니언 요의 누적 변화와 실제 1800°를 비교한다. 오차가 1 %(18°)를 넘으면 V8 지도가 재방문 자리에 이중 선을 만들 수 있다(`docs/VERSIONS.md` "재방문 이중 선", +2 %에서 29.5 %). 결과를 여기 적는다.
+**자이로 배율 (2026-11-29):** 바닥에 테이프로 방향 표시를 하고 제자리에서 360°를 5번 돌린 뒤(`ros2 topic pub /cmd_vel`로 천천히), `/imu` 쿼터니언 요의 누적 변화와 실제 1800°를 비교한다. 오차가 **0.5 %(9°)**를 넘으면 V8 지도가 재방문 자리에 이중 선을 만들기 시작한다(`docs/VERSIONS.md` "재방문 이중 선" 배율 훑기: +0.5 % 6 %, +1 % 18 %, +2 % 29.5 %). 넘으면 인지 담당에게 배율을 알리고 odom 자이로 배율 보정을 검토한다. 결과를 여기 적는다.
 
 **렌즈 내부 보정은 필수 (2026-11-29):** 남은 왜곡 |k1| ≤ 0.02는 무해하지만, 보정 없이 k1 −0.1이면 선 정밀도 0.994 → 0.946이다(`docs/VERSIONS.md` "렌즈 왜곡 잔차"). 체커보드 보정의 k1·k2를 `calib.yaml`에 넣고 시작 로그 `settings:` 줄의 `dist=`가 `none`이 아닌지(그리고 `cam_h`, `fx`, `mount_roll`이 보정값인지) 확인한다.
 
