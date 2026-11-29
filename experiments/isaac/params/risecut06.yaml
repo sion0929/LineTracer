@@ -1,0 +1,18 @@
+# V9 + rise cut: on flat ground cut the camera range at the bend where the ground ahead rises
+# (foot of a ramp seen from flat ground: 61 % of the false cells near the robot, ramp_false_eval.py)
+follower_node:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    rise_cut_ds: 0.06
+    rise_cut_s0: 0.10
+/**:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    rise_cut_ds: 0.06
+    rise_cut_s0: 0.10
