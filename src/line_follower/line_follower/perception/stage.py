@@ -115,6 +115,11 @@ class PerceptionStage:
         slope_xfar = gp('x_far_slope').value
         if slope_xfar > 0.0 and (tip or abs(node.pitch_f) >= math.radians(gp('steady_pitch_deg').value)):
             x_far = min(vision.X_FAR, slope_xfar)    # on the ramp itself: only the ground right ahead
+        descent = gp('x_far_descent').value
+        if descent > 0.0 and not tip and node.pitch_f <= -math.radians(gp('steady_pitch_deg').value):
+            # going down the ramp the IMU floor model holds further (descent_view_offline.py: precision
+            # >= 0.97 to 0.7 m with height +-0.5 cm / pitch +-0.25 deg errors): see the turn after it
+            x_far = min(vision.X_FAR, descent)
         # raised deck: after a climb and before the matching descent the ground beyond the
         # edge lies below the plane the robot stands on, so far lines project too close
         # (3 cm lower at 0.8 m -> ~18 cm short). Trust only the near ground up there.

@@ -102,6 +102,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('imu_floor_min_h', 0.008, rng(0.0, 0.1, 'elevation above which the floor model is used [m]'))
     node.declare_parameter('map_skip_pitch_deg', 0.0, rng(0.0, 30.0, 'do not write the map while |pitch| exceeds this (tipping over a ramp edge) [deg], 0 = off'))
     node.declare_parameter('crest_guard', False)         # a frame whose own IMU pitch is past steady_pitch_deg while the filtered pitch is level: ramp view (x_far_slope), no deck model
+    node.declare_parameter('x_far_descent', 0.0, rng(0.0, 1.5, 'camera range going down a ramp [m], 0 = x_far_slope'))
     node.declare_parameter('deck_xfar', 0.0, rng(0.0, 1.0, 'camera range while standing on a raised deck (climbed, not yet descended) [m], 0 = off'))
     node.declare_parameter('deck_model', '')              # '' = off, 'symmetric' = model the deck edge from the climb
     node.declare_parameter('deck_edge_offset', 0.0, rng(-0.5, 0.5, 'deck edge distance correction for the symmetric model [m]'))
@@ -572,7 +573,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'x_far_slope', 'x_far_unsteady',
+SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'x_far_descent', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 

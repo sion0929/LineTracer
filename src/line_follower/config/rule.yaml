@@ -32,6 +32,7 @@ follower_node:
     # official track closed loop of this exact setting: 8/10 (both failures at the 12.6 m loop crossing);
     # 10/10 was the earlier Slope40DeckSym2 variant (x_far_unsteady 0.40); one smoke run left the line at 5.64 m.
     x_far_slope: 0.36       # camera range on a slope only (rocking on flat ground keeps x_far_unsteady 0.50) [m]
+    crest_guard: true       # V9 (2026-11-29): a frame tipped over a ramp edge before the filter follows gets the ramp view (tiles60 14/30 -> 25/30)
     deck_model: symmetric   # deck: full range, ground ahead from the measured climb (perception/slope.py)
     # V4-NearRule640HillMem (2026-11-27): remember climbed hills; frames from flat ground write no
     # line cells on them (ramp edges / shadow). Held-out test maps: up 0.640 -> 0.801, down 0.660 -> 0.990.
