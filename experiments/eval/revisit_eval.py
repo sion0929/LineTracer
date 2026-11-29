@@ -3,12 +3,19 @@ re-integrated under odometry errors (as odom_drift_eval.py), probed only where t
 painted line twice (crossings, shared stretches). Odometry frame, so a map that is shifted as a whole
 does not count - only a second, parallel copy of a line does.
 
-Test points: centre-line points seen from two passes (robot within 0.5 m, passes > 5 s apart), at
-no other stretch of line within 11 cm (so the probe can only meet this line). At each point a probe of +-8 cm across
-the line, centred between where the two passes put that point, counts the runs of line cells
-(gap >= 2 cm splits runs). 'double' = 2 or more runs.
+Test points: route centre-line points (1 cm apart along the route) seen from two passes (robot within
+0.5 m, passes > 5 s apart), with no other stretch of the route within 11 cm (route points that close but
+more than 25 cm away along the route: crossings, close parallels), so the probe can only meet this line.
+At each point a probe of +-8 cm across the line, centred between where the two passes put that point,
+counts the runs of line cells (gap >= 2 cm splits runs). 'double' = 2 or more runs.
 
-  python3 experiments/eval/revisit_eval.py <replay runs dir> [scale] [gyro] [drift_deg_min]
+Run directories with a job.json are replays of generated maps (route = the map's centre line); without
+one they are closed-loop runs on the official track (route = experiments/gt.npy, Isaac odom = world).
+
+  python3 experiments/eval/revisit_eval.py <runs dir> [scale] [gyro] [drift_deg_min]
+
+(2026-11-29: the first version picked 'another stretch' by index distance in ground_truth()'s point
+list, which is sorted by x then y, not along the line - it dropped most points on lines running along x.)
 """
 import json
 import math
@@ -29,6 +36,7 @@ from line_follower.perception.log import load  # noqa: E402
 
 NEAR, GAP_S, HALF, SPLIT = 0.5, 5.0, 0.08, 0.02
 AGES = [a for a in os.environ.get('REVISIT_AGES', '').split(',') if a]   # trial rules, e.g. 3 or 3cap204
+MARGINS = [int(m) for m in os.environ.get('REVISIT_MARGINS', '').split(',') if m]   # trial V8 map_near_margin
 
 
 class AgedLineMap(LineMap):
@@ -73,17 +81,26 @@ def se2(p):
     return np.array([[c, -s, p[0]], [s, c, p[1]], [0.0, 0.0, 1.0]])
 
 
-def test_points(cent, t, pose_w):
-    """(index into cent, time of pass 1, time of pass 2) for centre points seen on two passes."""
+def route_points(poly, step=0.01):
+    """Ordered route polyline -> (points every `step` m along it, arc length of each)."""
+    poly = np.asarray(poly, float)[:, :2]
+    seg = np.hypot(*np.diff(poly, axis=0).T)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    f = np.arange(0.0, s[-1], step)
+    return np.column_stack([np.interp(f, s, poly[:, 0]), np.interp(f, s, poly[:, 1])]), f
+
+
+def test_points(cent, arc, t, pose_w):
+    """(index into cent, frame of pass 1, frame of pass 2, tangent) for route points seen on two passes."""
     tree = cKDTree(pose_w[:, :2])
     tan = np.gradient(cent, axis=0)
     tan /= np.linalg.norm(tan, axis=1, keepdims=True) + 1e-9
-    # another stretch of line within reach of the probe (crossings, close parallels): a second run
-    # there is the track, not a double line
+    # another stretch of the route within reach of the probe (crossings, close parallels): a second
+    # run there is the track, not a double line
     ctree = cKDTree(cent)
     out = []
     for k in range(0, len(cent), 3):
-        if any(abs(j - k) > 40 for j in ctree.query_ball_point(cent[k], HALF + 0.03)):
+        if any(abs(arc[j] - arc[k]) > 0.25 for j in ctree.query_ball_point(cent[k], HALF + 0.03)):
             continue
         idx = sorted(tree.query_ball_point(cent[k], NEAR))
         if not idx:
@@ -122,21 +139,27 @@ def main(runs, scale, gyro, drift):
     rules = dict(RULES)
     for a in AGES:
         rules[f'V8age{a}'] = RULES['V8']
+    for m in MARGINS:
+        rules[f'V8m{m}'] = dict(RULES['V8'], map_near_margin=m)
     tot = {k: [0, 0, 0] for k in rules}          # test points, double, missing
     for r in sorted(Path(runs).iterdir()):
         if not (r / 'perception_log').exists():
             continue
-        job = json.loads((r / 'job.json').read_text())
-        meta, _, _ = H.load_map(job)
-        _, cent, _ = pme.ground_truth(meta)
+        if (r / 'job.json').exists():
+            job = json.loads((r / 'job.json').read_text())
+            meta, _, _ = H.load_map(job)
+            cent, arc = route_points(meta['centerline'])
+            O = se2(job['odom_origin'])
+        else:                                   # closed loop on the official track: odom = world
+            cent, arc = route_points(pme.official_centerline(pme.OFFICIAL_WORLDS[0]))
+            O = np.eye(3)
         _, d = load(r / 'perception_log')
         t = np.asarray(d['t'], float)
         pose = np.asarray(d['pose'], float)
         dpose = drifted(t, pose, scale, gyro, drift)
-        O = se2(job['odom_origin'])
         Oi = np.linalg.inv(O)
         pw = (O @ np.column_stack((pose[:, :2], np.ones(len(pose)))).T).T[:, :2]
-        tps = test_points(cent, t, pw)
+        tps = test_points(cent, arc, t, pw)
         idx = np.nonzero(d['used'])[0]
         row = [f'{r.name} pts {len(tps)}']
         for name, kw in rules.items():
