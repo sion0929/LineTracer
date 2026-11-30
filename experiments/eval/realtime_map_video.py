@@ -188,9 +188,9 @@ class Run:
         cv2.polylines(cam, [far], False, (0, 215, 255), 2, cv2.LINE_AA)
         xfar = float(self.xr[valid].max())
         m = line & valid
-        for a, b in zip(u[m][::2], v[m][::2]):
+        for a, b in zip(u[m][::3], v[m][::3]):
             if 0 <= a < 640 and 0 <= b < 480:
-                cam[int(b), int(a)] = (60, 200, 40)
+                cv2.circle(cam, (int(a), int(b)), 3, (60, 220, 40), -1)
         return cam, xfar
 
     def robot(self, pan):
