@@ -19,7 +19,6 @@ from typing import NamedTuple
 
 import cv2
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import vision
 
@@ -126,11 +125,14 @@ def _extend_ends(sk, cl, ends, dirs, reach=6):
 
 
 def _end_dirs(sk, ends):
-    pts = np.argwhere(sk)
-    tree = cKDTree(pts)
+    # numpy only (no scipy: the CI image and the Jetson need not have it)
+    h, w = sk.shape
+    r = int(DIR_R)
     dirs = []
     for e in ends:
-        near = pts[tree.query_ball_point(e, DIR_R)]
+        y0, y1, x0, x1 = max(0, e[0] - r), min(h, e[0] + r + 1), max(0, e[1] - r), min(w, e[1] + r + 1)
+        near = np.argwhere(sk[y0:y1, x0:x1]) + (y0, x0)
+        near = near[np.hypot(*(near - e).T) <= DIR_R]
         v = e - near.mean(axis=0)
         nv = np.hypot(*v)
         dirs.append(v / nv if nv > 0.5 else np.zeros(2))
@@ -166,9 +168,10 @@ def build(raw, seen=None, near=None, open_edges=False):
         sk = _extend_ends(sk, cl, ends, dirs)
         cosa = math.cos(math.radians(ANGLE))
         used = set()
-        et = cKDTree(ends)
         # an end of the cleaned raw can lie a few cells beyond the thinned end: allow for it
-        pairs = sorted((np.hypot(*(ends[i] - ends[j])), i, j) for i, j in et.query_pairs(GAP / RES + 5))
+        dd = np.hypot(*(ends[:, None, :] - ends[None, :, :]).transpose(2, 0, 1))
+        ii, jj = np.nonzero(np.triu(dd <= GAP / RES + 5, 1))
+        pairs = sorted(zip(dd[ii, jj], ii.tolist(), jj.tolist()))
         for d, i, j in pairs:
             if i in used or j in used or d < 2:
                 continue

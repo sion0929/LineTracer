@@ -97,7 +97,7 @@ class LineMap:
         # path layer (path_map.py): the raw grid cleaned and gap-bridged, kept up to date after every
         # update / patch.  path 0/255, path_state 0 unknown / 1 seen empty / 2 line / 3 bridged
         if map_path_map:
-            from . import path_map          # scipy only when the layer is on
+            from . import path_map          # imported only when the layer is on
             self._pm = path_map
             self.path = np.zeros((SIZE, SIZE), np.uint8)
             self.path_state = np.zeros((SIZE, SIZE), np.uint8)
