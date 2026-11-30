@@ -1,0 +1,17 @@
+# V9 + path_map: planning reads the refined, gap-bridged path layer (2026-11-30)
+follower_node:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    map_path_map: true
+    map_planning_layer: path
+/**:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    map_path_map: true
+    map_planning_layer: path
