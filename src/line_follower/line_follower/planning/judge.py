@@ -94,6 +94,19 @@ class JudgePlanner(RulePlanner):
         j = int(round(X / RES)) + C0
         return (i, j) if 0 <= i < SIZE and 0 <= j < SIZE else None
 
+    def _hits(self, xs, ys):
+        """map.hit() for many points in one array lookup (same layer and restored layer)."""
+        m = self.node.map
+        i = np.rint(np.asarray(ys, float) / RES).astype(np.int64) + C0
+        j = np.rint(np.asarray(xs, float) / RES).astype(np.int64) + C0
+        ok = (i >= 0) & (i < SIZE) & (j >= 0) & (j < SIZE)
+        ic, jc = np.where(ok, i, 0), np.where(ok, j, 0)
+        layer = m._plan if getattr(m, '_plan', None) is not None else m.grid
+        out = layer[ic, jc] > 0
+        if m.restored is not None:
+            out |= m.restored[ic, jc] > 0
+        return out & ok
+
     def _seen(self, X, Y):
         c = self._cell(X, Y)
         return c is not None and self.node.map.seen[c] > 0
@@ -283,7 +296,9 @@ class JudgePlanner(RulePlanner):
             # runs on solid: >= 80 % of the next 14 cm (a collinear line further away is another
             # part of the track, not the far side of this crossing)
             ds = np.arange(0.04, self.CROSS_GAP + 0.14 + 1e-9, 0.02)
-            on = [any(hit(X + d * c - o * s_, Y + d * s_ + o * c) for o in self.CROSS_LAT) for d in ds]
+            lat = np.asarray(self.CROSS_LAT, float)
+            on = self._hits(X + ds[:, None] * c - lat[None, :] * s_,
+                            Y + ds[:, None] * s_ + lat[None, :] * c).any(axis=1).tolist()
             k = next((k for k, v in enumerate(on) if v and 0.06 <= ds[k] <= self.CROSS_GAP), None)
             if k is None:
                 continue
@@ -324,15 +339,15 @@ class JudgePlanner(RulePlanner):
         heading at the turn: >= 6 of 7 samples 4-16 cm to that side within ±1 cm of one line
         (offset up to ±3 cm along the heading). A crossing or square side branch. A loop-corner
         entry leaves on a small arc (r 8-12 cm), which bends away from any such line."""
-        hit = self.node.map.hit
         nx, ny = -s_ * side, c * side
-        ds = np.arange(0.04, 0.16 + 1e-9, 0.02)
-        for o in (-0.03, -0.02, -0.01, 0.0, 0.01, 0.02, 0.03):
-            n = sum(any(hit(X + d * nx + (o + e) * c, Y + d * ny + (o + e) * s_) for e in (-0.01, 0.0, 0.01))
-                    for d in ds)
-            if n >= len(ds) - 1:
-                return True
-        return False
+        ds = np.arange(0.04, 0.16 + 1e-9, 0.02)                 # along the side normal
+        os_ = np.array([-0.03, -0.02, -0.01, 0.0, 0.01, 0.02, 0.03])  # line offset along heading
+        es = np.array([-0.01, 0.0, 0.01])                        # tolerance across that line
+        o = (os_[:, None, None] + es[None, None, :])             # (O, 1, E)
+        d = ds[None, :, None]                                    # (1, D, 1)
+        h = self._hits(X + d * nx + o * c, Y + d * ny + o * s_)  # (O, D, E)
+        n = h.any(axis=2).sum(axis=1)                            # samples on the line, per offset
+        return bool((n >= len(ds) - 1).any())
 
     # ---- dead end -> straight on through the blind hole ------------------------------------
     def dead_end(self, pts):
