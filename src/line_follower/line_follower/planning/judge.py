@@ -27,6 +27,10 @@ from .rule import RulePlanner
 class JudgePlanner(RulePlanner):
     MEMORY_CHECK = True
     MEMORY_EMPTY = 0.06     # remembered path over this much seen-empty ground is dropped
+    MEMORY_AHEAD = 0.25     # only path points this far along are checked (the fresh near map;
+                            # far remembered points 7-12 cm off after official loop-corner slip)
+    MEMORY_TOL = 0.10       # ... 'empty' = no line within this (a few cm of odometry slip is not
+                            # a contradiction: official loop exit, 1.5 cm dropped a good path)
     CORNER_LINK = True
     LINK_TURN = math.radians(50)  # line found ahead runs this much across the heading
     LINK_MAX = 0.45         # corner vertex at most this far ahead
@@ -38,6 +42,7 @@ class JudgePlanner(RulePlanner):
     CROSS_LAT = (-0.04, -0.02, 0.0, 0.02, 0.04)     # ... this far aside (map drawn a few cm off)
     CROSS_STRAIGHT_LEN = 0.08     # straight approach before a crossing turn ...
     CROSS_STRAIGHT = math.radians(15)   # ... within this heading change
+    CROSS_HEADING = math.radians(60)    # approach within this of the robot's heading
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = False  # also a turn in the first points, incoming heading = robot yaw: off, it
                             # misfired while the robot was turning across the path at a corner (official 6.1 m)
@@ -84,7 +89,7 @@ class JudgePlanner(RulePlanner):
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -184,7 +189,7 @@ class JudgePlanner(RulePlanner):
         acc = np.concatenate(([0.0], np.cumsum(seg)))
         i = np.rint(p[:, 1] / RES).astype(np.int64) + C0
         j = np.rint(p[:, 0] / RES).astype(np.int64) + C0
-        r = 3                                           # 1.5 cm
+        r = int(round(self.MEMORY_TOL / RES))          # line within MEMORY_TOL: still that line
         ok = (i >= r) & (j >= r) & (i < SIZE - r) & (j < SIZE - r)
         layer = m._plan if getattr(m, '_plan', None) is not None else m.grid
         off = np.arange(-r, r + 1)
@@ -193,7 +198,8 @@ class JudgePlanner(RulePlanner):
         near = (layer[ii, jj] > 0).any(axis=(1, 2))
         if m.restored is not None:
             near |= (m.restored[ii, jj] > 0).any(axis=(1, 2))
-        bad = ok & (m.seen[np.clip(i, 0, SIZE - 1), np.clip(j, 0, SIZE - 1)] > 0) & ~near & (acc >= 0.10)
+        bad = ok & (m.seen[np.clip(i, 0, SIZE - 1), np.clip(j, 0, SIZE - 1)] > 0) & ~near & (acc >= 0.10) \
+            & (acc <= self.MEMORY_AHEAD)
         need = max(1, int(round(self.MEMORY_EMPTY / 0.02)))
         run = 0
         for k in np.nonzero(bad)[0] if bad.any() else ():
@@ -280,17 +286,35 @@ class JudgePlanner(RulePlanner):
             # right at the robot the robot's own heading
             j = max(0, i - 6)
             if i - 2 > j:
-                h_in = math.atan2(p[i - 2][1] - p[j][1], p[i - 2][0] - p[j][0])
+                a_pt, b_pt = p[j], p[i - 2]
             elif i >= 3:
-                h_in = math.atan2(p[i][1] - p[j][1], p[i][0] - p[j][0])
+                a_pt, b_pt = p[j], p[i]
             else:
+                a_pt = b_pt = None
+            if a_pt is None:
                 h_in = node.pose[2]
+            else:
+                # repeated points (the kept lock can hold copies) give no heading: reach further
+                # back for a point >= 4 cm away; none -> no approach to judge
+                jj = j
+                while jj > 0 and math.hypot(b_pt[0] - p[jj][0], b_pt[1] - p[jj][1]) < 0.04:
+                    jj -= 1
+                a_pt = p[jj]
+                if math.hypot(b_pt[0] - a_pt[0], b_pt[1] - a_pt[1]) < 0.04:
+                    continue
+                h_in = math.atan2(b_pt[1] - a_pt[1], b_pt[0] - a_pt[0])
+            if math.hypot(p[i + 3][0] - p[i][0], p[i + 3][1] - p[i][1]) < 0.01:
+                continue                            # repeated points: no outgoing heading
             h_out = math.atan2(p[i + 3][1] - p[i][1], p[i + 3][0] - p[i][0])
             if abs(_wrap(h_out - h_in)) < self.CROSS_TURN:
                 continue
             # a crossing turn is a sharp bend off a straight approach; on a small circle (loop
             # corner, r 8-12 cm) the path bends all the time and the 'straight on' is elsewhere
             if not self._straight_before(p, i, h_in):
+                continue
+            # ... and the approach is where the robot is going (leftover points of a loop exit
+            # pointing back made a 'reversal' that sent the path into the loop again)
+            if abs(_wrap(h_in - node.pose[2])) > self.CROSS_HEADING:
                 continue
             # the turn: does the line also go on straight, beyond the crossing bar?
             X, Y = p[i]
