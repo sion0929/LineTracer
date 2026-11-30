@@ -1,0 +1,472 @@
+"""Judge planner (planning team): RulePlanner path logic + a geometric finish-T check.
+
+Starts from RulePlanner (planning/rule.py, the dummy) and replaces what the planning team
+improves. Change log:
+  1. finish T (2026-11-30): RulePlanner accepts trace()'s 't' only after travel >
+     finish_min_dist (14 m in config/*.yaml, tuned to the 15.6 m official lap). Without that
+     gate trace's T fires falsely on 38/100 decoy maps (crossing bar at the edge of the seen
+     area, corner + decoy stub); with it every track shorter than 14 m misses the finish
+     (73/100). The judge accepts a T only when its shape is a finish bar (below), seen near,
+     on JUDGE_T_FRAMES consecutive replans; the travel gate drops to JUDGE_T_MIN_TRAVEL.
+
+Finish bar (official PDF, gen_tiles/gen_world markings): 20 cm across the line, ±10 cm. Crossings
+and decoy arms are >= 22 cm, so arm length separates them.
+
+Tuning knobs are class attributes; a node parameter 'judge.<name>' overrides one when declared
+(the offline grader sets them with --set judge.t_arm_max=0.18).
+"""
+import math
+
+import numpy as np
+
+from ..line_map import C0, RES, SIZE
+from .base import path_len
+from .rule import RulePlanner
+
+
+class JudgePlanner(RulePlanner):
+    MEMORY_CHECK = True
+    MEMORY_EMPTY = 0.06     # remembered path over this much seen-empty ground is dropped
+    CORNER_LINK = True
+    LINK_TURN = math.radians(50)  # line found ahead runs this much across the heading
+    LINK_MAX = 0.45         # corner vertex at most this far ahead
+    LINK_R = 0.05           # rounding of the corner link
+    CROSS_ON = True
+    CROSS_AHEAD = 0.5       # look for a committed turn this far along the path
+    CROSS_TURN = math.radians(45)
+    CROSS_GAP = 0.12        # the straight arm resumes within this (gap bridging limit, PERCEPTION_HANDOFF)
+    CROSS_LAT = (-0.04, -0.02, 0.0, 0.02, 0.04)     # ... this far aside (map drawn a few cm off)
+    CROSS_AT_ROBOT = True   # also a turn in the first points (incoming heading = robot yaw)
+    BLIND_ON = True
+    DEAD_MAX_LEN = 1.0      # only short dead-end paths are doubted
+    DEAD_BEND = math.radians(45)    # ... that turn off the robot's heading (side branch)
+    BLIND_ALIGN = math.radians(25)  # the line taken instead runs along the heading
+    BLIND_MIN = 0.15        # the line straight ahead resumes 0.15-0.60 m ahead (blind zone 0.31 m)
+    BLIND_GAP = 0.08        # seen-but-empty stretch allowed on the way (paint gap / missed line)
+    BLIND_REACH = 0.60
+    BLIND_MIN_TRACE = 0.25  # and continues at least this far
+    T_NEAR = 0.6            # T this close to the axle only: far crossbars look broken / short
+                            # (31 % recall past 1 m; false T's at 0.81 m in logs 0014, 0062)
+    T_MIN_TRAVEL = 1.0      # never at the start bar
+    T_FRAMES = 3            # consecutive replans with the same T (within T_SAME)
+    T_SAME = 0.04
+    T_ARM_MIN = 0.05        # each side of the bar [m]
+    T_ARM_MAX = 0.16        # finish bar half = 0.10; crossings / decoys >= 0.22
+    T_ARM_GAP = 0.04        # paint gaps jumped while measuring an arm
+    T_CLOSE_SEEN = 1        # of the 4 points past an arm end, this many must be seen (3: 96+96, 1: 96+98 finishes, 0 false T either way)
+    T_THICK_MAX = 0.035     # bar thickness along the heading (line 2 cm; shadows are blobs)
+    T_NEUTRAL = ('far', 'arm end unseen', 'beyond unseen')
+    T_BESIDE_LAT = 0.05     # past an arm end, a line this close across means the arm is part of it
+    T_BEYOND = (0.06, 0.16)  # past the bar along the heading: no line
+    T_BEYOND_SEEN = False   # also require it seen: a T right after a corner is never seen past
+                            # the bar (it enters the 0.31 m blind zone during the turn); the
+                            # short closed arms already reject crossings at the edge of view
+
+    def __init__(self, node, off=''):
+        super().__init__(node)
+        off = {o.strip() for o in off.split(',') if o.strip()}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross'}
+        if unknown:
+            raise ValueError(f'judge: unknown options {sorted(unknown)}')
+        self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
+        self.MEMORY_CHECK = 'nomem' not in off and self.MEMORY_CHECK
+        self.CROSS_ON = 'nocross' not in off and self.CROSS_ON
+        self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
+        for name in ('CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+            key = 'judge.' + name.lower()
+            if node.has_parameter(key):
+                setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
+        self.n_blind = 0
+        self.n_corner = 0
+        self.n_cross = 0
+        self.n_retrace = 0
+        self.t_streak = 0
+        self.t_last = None
+        self.t_reason = ''          # last rejection (debug)
+
+    # ---- map reads (read only) ----------------------------------------------------------
+    def _cell(self, X, Y):
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        return (i, j) if 0 <= i < SIZE and 0 <= j < SIZE else None
+
+    def _seen(self, X, Y):
+        c = self._cell(X, Y)
+        return c is not None and self.node.map.seen[c] > 0
+
+    def _empty_seen(self, X, Y):
+        """Observed ground with no line (the camera looked here and saw nothing)."""
+        return self._seen(X, Y) and not self.node.map.hit(X, Y)
+
+    def _arm(self, X, Y, a):
+        """Length of the line from (X, Y) in direction a, jumping paint gaps up to T_ARM_GAP,
+        and whether its end was observed (3-9 cm past the end: no line, mostly seen)."""
+        hit = self.node.map.hit
+        last, miss, d = 0.0, 0, 0.0
+        c, s = math.cos(a), math.sin(a)
+        while d < 0.40:
+            d += 0.01
+            if hit(X + d * c, Y + d * s):
+                last, miss = d, 0
+            else:
+                miss += 1
+                if miss * 0.01 > self.T_ARM_GAP:
+                    break
+        seen = 0
+        for e in (0.03, 0.05, 0.07, 0.09):
+            Xe, Ye = X + (last + e) * c, Y + (last + e) * s
+            if hit(Xe, Ye):
+                return last, False
+            seen += self._seen(Xe, Ye)
+        return last, seen >= self.T_CLOSE_SEEN
+
+    def _continues_beside(self, X, Y, a, length):
+        """Line found (within ±T_BESIDE_LAT across) on most steps 3-25 cm past an arm end."""
+        hit = self.node.map.hit
+        c, s = math.cos(a), math.sin(a)
+        steps = np.arange(length + 0.03, length + 0.25 + 1e-9, 0.02)
+        lat = np.arange(-self.T_BESIDE_LAT, self.T_BESIDE_LAT + 1e-9, 0.01)
+        found = 0
+        for d in steps:
+            px, py = X + d * c, Y + d * s
+            if any(hit(px - o * s, py + o * c) for o in lat):
+                found += 1
+        return found >= 0.5 * len(steps)
+
+    def _thickness(self, X, Y, h):
+        """Longest run of line cells through (X, Y) along h, within ±6 cm [m]."""
+        hit = self.node.map.hit
+        c, s = math.cos(h), math.sin(h)
+        run = best = 0
+        for k in range(-12, 13):
+            d = 0.005 * k
+            if hit(X + d * c, Y + d * s):
+                run += 1
+                best = max(best, run)
+            else:
+                run = 0
+        return best * 0.005
+
+    # ---- remembered path the map now contradicts -------------------------------------------
+    def contradicted(self, pts):
+        """Index where the path runs >= MEMORY_EMPTY over ground the camera has seen with no
+        line within 1.5 cm (e.g. a shadow blob drawn once, erased since), skipping the first
+        10 cm; or None. Vectorised: one lookup for the whole path."""
+        m = self.node.map
+        p = np.asarray(pts, float)
+        seg = np.hypot(*np.diff(p, axis=0).T)
+        acc = np.concatenate(([0.0], np.cumsum(seg)))
+        i = np.rint(p[:, 1] / RES).astype(np.int64) + C0
+        j = np.rint(p[:, 0] / RES).astype(np.int64) + C0
+        r = 3                                           # 1.5 cm
+        ok = (i >= r) & (j >= r) & (i < SIZE - r) & (j < SIZE - r)
+        layer = m._plan if getattr(m, '_plan', None) is not None else m.grid
+        off = np.arange(-r, r + 1)
+        ii = np.clip(i, r, SIZE - r - 1)[:, None, None] + off[None, :, None]
+        jj = np.clip(j, r, SIZE - r - 1)[:, None, None] + off[None, None, :]
+        near = (layer[ii, jj] > 0).any(axis=(1, 2))
+        if m.restored is not None:
+            near |= (m.restored[ii, jj] > 0).any(axis=(1, 2))
+        bad = ok & (m.seen[np.clip(i, 0, SIZE - 1), np.clip(j, 0, SIZE - 1)] > 0) & ~near & (acc >= 0.10)
+        need = max(1, int(round(self.MEMORY_EMPTY / 0.02)))
+        run = 0
+        for k in np.nonzero(bad)[0] if bad.any() else ():
+            run = run + 1 if run and bad[k - 1] else 1
+            if run >= need:
+                return int(k - run + 1)
+        return None
+
+    def retrace(self, k):
+        """Drop the path from index k and trace the map again from the last good point."""
+        node = self.node
+        good = node.path[:k]
+        if len(good) >= 3:
+            a = node.map.snap(*good[-1], 0.03)
+            if a is not None:
+                h = math.atan2(good[-1][1] - good[-3][1], good[-1][0] - good[-3][0])
+                pts, end = node.map.trace(a[0], a[1], h)
+                node.path, node.path_end = good[:-1] + pts, end
+                return
+        node.path, node.path_end = good, 'open'
+
+    # ---- re-acquire the line: corner-shaped link -------------------------------------------
+    def acquire(self, x0=0.0):
+        """RulePlanner.acquire links the robot to the line found ahead with a straight chord. When
+        that line runs across the robot's heading (a corner whose vertex is still in the blind
+        zone), the chord cuts the corner; link along the heading to the corner, then along the
+        line, rounded with radius LINK_R."""
+        link, anchor = super().acquire(x0)
+        if anchor is None or not self.CORNER_LINK:
+            return link, anchor
+        node = self.node
+        ax, ay = node.to_robot(*anchor)
+        if ax < 0.03:
+            return link, anchor
+        # direction of the line at the anchor, away from the robot
+        pts, _ = node.map.trace(anchor[0], anchor[1], node.pose[2] + math.atan2(ay, ax), 0.12)
+        if len(pts) < 4:
+            return link, anchor
+        q = [node.to_robot(*p) for p in pts]
+        h1 = math.atan2(q[-1][1] - q[0][1], q[-1][0] - q[0][0])       # robot frame
+        if abs(_wrap(h1)) < self.LINK_TURN or abs(_wrap(h1)) > math.radians(135):
+            return link, anchor
+        # corner = where the heading ray (y = 0) meets the line through the anchor along h1
+        if abs(math.sin(h1)) < 1e-3:
+            return link, anchor
+        t = -ay / math.sin(h1)                       # anchor + t * dir(h1) has y = 0
+        cx = ax + t * math.cos(h1)
+        if not (0.02 <= cx <= self.LINK_MAX) or t > 0.02:
+            return link, anchor                       # the corner must lie behind the anchor
+        r = min(self.LINK_R, 0.5 * cx, 0.5 * -t)
+        # straight to the start of the rounding, arc, then along the line to the anchor
+        turn = _wrap(h1)
+        seg = []
+        n1 = max(1, int((cx - r) / 0.02))
+        seg += [((cx - r) * i / n1, 0.0) for i in range(1, n1 + 1)]
+        k = max(2, int(abs(turn) * r / 0.02))
+        sgn = 1.0 if turn > 0 else -1.0
+        for i in range(1, k + 1):
+            a = turn * i / k
+            seg.append((cx - r + r * math.sin(abs(a)), sgn * r * (1 - math.cos(a))))
+        ex, ey = seg[-1]
+        dist = math.hypot(ax - ex, ay - ey)
+        n2 = max(1, int(dist / 0.02))
+        seg += [(ex + (ax - ex) * i / n2, ey + (ay - ey) * i / n2) for i in range(1, n2)]
+        self.n_corner += 1
+        return [node.to_odom(x, y) for x, y in seg], anchor
+
+    # ---- crossings: straight through ------------------------------------------------------
+    def straight_through(self, pts):
+        """The path turns sharply at a crossing whose straight arm the map now shows: trace
+        again from the turn going straight (track rule: crossings are passed straight). A path
+        committed to the side arm before the straight arm was seen stays there otherwise.
+        The straight arm may have a paint / map gap right after the crossing bar."""
+        node = self.node
+        hit = node.map.hit
+        p = np.asarray(pts, float)
+        seg = np.hypot(*np.diff(p, axis=0).T)
+        acc = np.concatenate(([0.0], np.cumsum(seg)))
+        n = len(p) - 1
+        for i in range(1 if self.CROSS_AT_ROBOT else 3, n - 3):
+            if acc[i] > self.CROSS_AHEAD:
+                break
+            # incoming heading from well before the turn (the last points already bend);
+            # right at the robot the robot's own heading
+            j = max(0, i - 6)
+            if i - 2 > j:
+                h_in = math.atan2(p[i - 2][1] - p[j][1], p[i - 2][0] - p[j][0])
+            elif i >= 3:
+                h_in = math.atan2(p[i][1] - p[j][1], p[i][0] - p[j][0])
+            else:
+                h_in = node.pose[2]
+            h_out = math.atan2(p[i + 3][1] - p[i][1], p[i + 3][0] - p[i][0])
+            if abs(_wrap(h_out - h_in)) < self.CROSS_TURN:
+                continue
+            # the turn: does the line also go on straight, beyond the crossing bar?
+            X, Y = p[i]
+            c, s_ = math.cos(h_in), math.sin(h_in)
+            # the straight arm starts again within CROSS_GAP (paint / map gap at the bar) and then
+            # runs on solid: >= 80 % of the next 14 cm (a collinear line further away is another
+            # part of the track, not the far side of this crossing)
+            ds = np.arange(0.04, self.CROSS_GAP + 0.14 + 1e-9, 0.02)
+            on = [any(hit(X + d * c - o * s_, Y + d * s_ + o * c) for o in self.CROSS_LAT) for d in ds]
+            k = next((k for k, v in enumerate(on) if v and 0.06 <= ds[k] <= self.CROSS_GAP), None)
+            if k is None:
+                return False
+            rest = on[k:k + 8]
+            if len(rest) < 8 or sum(rest) < 0.8 * len(rest):
+                return False
+            a = node.map.snap(X + ds[k] * c, Y + ds[k] * s_, 0.045)
+            if a is None:
+                return False
+            ext, end = node.map.trace(a[0], a[1], h_in)
+            if path_len(ext) < 0.15 and end != 't':
+                return False
+            gap = math.hypot(a[0] - X, a[1] - Y)
+            m = max(1, int(gap / 0.02))
+            link = [(X + (a[0] - X) * t / m, Y + (a[1] - Y) * t / m) for t in range(1, m)]
+            node.path = [tuple(q) for q in pts[:i + 1]] + link + ext
+            node.path_end = end
+            return True
+        return False
+
+    # ---- dead end -> straight on through the blind hole ------------------------------------
+    def dead_end(self, pts):
+        """The path stops where the camera looked and saw no line (path_state 1, a real end),
+        not where it has not looked yet (state 0, keep going)."""
+        ex, ey = pts[-1]
+        k = max(0, len(pts) - 4)
+        h = math.atan2(ey - pts[k][1], ex - pts[k][0])
+        if path_len(pts) > self.DEAD_MAX_LEN:
+            return False
+        # only a side branch: the path bends away from the robot's heading soon after the robot
+        # (going straight or around a corner the robot is already turning with, it is not)
+        node = self.node
+        acc, k = 0.0, 0
+        while k + 1 < len(pts) and acc < 0.15:
+            acc += math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1])
+            k += 1
+        hb = math.atan2(pts[k][1] - pts[0][1], pts[k][0] - pts[0][0])
+        if abs(_wrap(hb - node.pose[2])) < self.DEAD_BEND:
+            return False
+        for d in (0.04, 0.08, 0.12):
+            for da in (-0.5, 0.0, 0.5):
+                if not self._empty_seen(ex + d * math.cos(h + da), ey + d * math.sin(h + da)):
+                    return False
+        return True
+
+    def through_blind(self):
+        """Line straight ahead of the robot beyond ground not yet seen (the blind zone after a
+        corner): (path, end) following it, or None."""
+        node = self.node
+        hit, to_odom = node.map.hit, node.to_odom
+        old = node.path
+        for dy in (0.0, 0.03, -0.03, 0.06, -0.06):
+            x, empty = 0.06, 0
+            while x <= self.BLIND_REACH:
+                X, Y = to_odom(x, dy)
+                if hit(X, Y):
+                    break
+                empty = empty + 1 if self._seen(X, Y) else 0
+                if empty * 0.01 > self.BLIND_GAP:
+                    x = None                    # long seen-and-empty stretch: no line goes on here
+                    break
+                x += 0.01
+            if x is None or x > self.BLIND_REACH or x < self.BLIND_MIN:
+                continue
+            a = node.map.snap(*to_odom(x, dy), 0.03)
+            if a is None or min(math.hypot(a[0] - p[0], a[1] - p[1]) for p in old) < 0.05:
+                continue                        # that is the path we already have
+            pts, end = node.map.trace(a[0], a[1], node.pose[2])
+            if end != 't' and path_len(pts) < self.BLIND_MIN_TRACE:
+                continue
+            k = min(len(pts) - 1, 5)                # first ~10 cm runs along the robot's heading
+            hs = math.atan2(pts[k][1] - pts[0][1], pts[k][0] - pts[0][0])
+            if k < 2 or abs(_wrap(hs - node.pose[2])) > self.BLIND_ALIGN:
+                continue
+            ax, ay = node.to_robot(*a)
+            n = max(1, int(math.hypot(ax, ay) / 0.02))
+            link = [to_odom(ax * i / n, ay * i / n) for i in range(1, n)]
+            return link + pts, end
+        return None
+
+    # ---- finish check -------------------------------------------------------------------
+    def finish_shape(self, pts):
+        """Is trace()'s T end (pts[-1]) a finish bar? -> (ok, reason)."""
+        node = self.node
+        tx, ty = pts[-1]
+        rx, ry = node.to_robot(tx, ty)
+        if math.hypot(rx, ry) > self.T_NEAR:
+            return False, 'far'
+        if node.travel < self.T_MIN_TRAVEL:
+            return False, 'start'
+        # approach heading from ~12 cm back (the last points bend into the bar)
+        k, acc = len(pts) - 1, 0.0
+        while k > 0 and acc < 0.12:
+            acc += math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+            k -= 1
+        h = math.atan2(ty - pts[k][1], tx - pts[k][0])
+        c, s = math.cos(h), math.sin(h)
+        # 1. nothing continues past the bar (where the camera looked)
+        for d in np.arange(self.T_BEYOND[0], self.T_BEYOND[1] + 1e-9, 0.02):
+            for off in (-0.03, 0.0, 0.03):
+                X, Y = tx + d * c - off * s, ty + d * s + off * c
+                if self.T_BEYOND_SEEN and not self._seen(X, Y):
+                    return False, 'beyond unseen'
+                if node.map.hit(X, Y):
+                    return False, 'line beyond'
+        # 2. bar centre: the bar may sit up to ~4 cm past the trace end
+        bx, by = tx, ty
+        for d in (0.0, 0.01, 0.02, 0.03, 0.04):
+            X, Y = tx + d * c, ty + d * s
+            if node.map.hit(X + 0.04 * -s, Y + 0.04 * c) and node.map.hit(X - 0.04 * -s, Y - 0.04 * c):
+                bx, by = X, Y
+                break
+        # 3. a painted 2 cm bar, not a shadow blob
+        # measured 5 cm to each side of the stem (the stem itself runs along h)
+        if max(self._thickness(bx + side * 0.05 * -s, by + side * 0.05 * c, h) for side in (1, -1)) \
+                > self.T_THICK_MAX:
+            return False, 'thick'
+        # 4. both arms short (finish bar ±10 cm), ends observed; bar may be skewed ±15 deg
+        for side in (1, -1):
+            best, best_a = (0.0, False), h + side * math.pi / 2
+            for da in (-0.26, -0.13, 0.0, 0.13, 0.26):
+                a = h + side * (math.pi / 2 + da)
+                arm = self._arm(bx, by, a)
+                if arm[0] > best[0]:
+                    best, best_a = arm, a
+            length, closed = best
+            if length < self.T_ARM_MIN:
+                return False, 'arm short'
+            if length > self.T_ARM_MAX:
+                return False, f'arm long {length:.2f}'
+            if not closed:
+                return False, 'arm end unseen'
+            # 5. the line does not go on a few cm aside past the arm end: a corner or crossing
+            #    drawn twice a few cm apart (odometry slip) leaves a short T-like stub there
+            if self._continues_beside(bx, by, best_a, length):
+                return False, 'line beside'
+        return True, 'ok'
+
+    def replan_map(self):
+        node = self.node
+        had_t = node.t_point is not None
+        if not self.FINISH_SHAPE:
+            super().replan_map()
+        else:
+            # run RulePlanner's path logic with its own finish acceptance disabled
+            node_controller = node.controller
+            node.controller = _NeverFinish()
+            try:
+                super().replan_map()
+            finally:
+                node.controller = node_controller
+        if had_t or node.t_point is not None:
+            return
+        if self.MEMORY_CHECK and len(node.path) >= 5:
+            k = self.contradicted(node.path)
+            if k is not None:
+                self.retrace(k)
+                self.n_retrace += 1
+        if self.CROSS_ON and len(node.path) >= 5:
+            if self.straight_through(node.path):
+                self.n_cross += 1
+        if self.BLIND_ON and node.path_end == 'open' and len(node.path) >= 3 and self.dead_end(node.path):
+            alt = self.through_blind()
+            if alt is not None:
+                node.path, node.path_end = alt
+                self.n_blind += 1
+        if not self.FINISH_SHAPE:
+            return
+        if node.path_end != 't' or len(node.path) < 3:
+            self.t_streak, self.t_last = 0, None
+            return
+        ok, why = self.finish_shape(node.path)
+        self.t_reason = why
+        tp = node.path[-1]
+        if not ok:
+            # 'far' / 'unseen' frames carry no evidence either way: keep the streak, a real
+            # rejection (line beyond, long arm, thick blob) resets it
+            if why not in self.T_NEUTRAL:
+                self.t_streak, self.t_last = 0, None
+            return
+        if self.t_last is not None and math.hypot(tp[0] - self.t_last[0], tp[1] - self.t_last[1]) <= self.T_SAME:
+            self.t_streak += 1
+        else:
+            self.t_streak = 1
+        self.t_last = tp
+        if self.t_streak >= self.T_FRAMES:
+            node.get_logger().info(f'finish T accepted (driven {node.travel:.2f} m, '
+                                   f'{path_len(node.path):.2f} m ahead)')
+            node.t_point = tp
+
+
+class _NeverFinish:
+    """Stands in for the controller while RulePlanner runs: its finish rule never fires."""
+
+    def confirm_finish(self, path, observation):
+        return False
+
+
+def _wrap(a):
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
