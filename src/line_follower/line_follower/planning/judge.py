@@ -39,7 +39,8 @@ class JudgePlanner(RulePlanner):
     CROSS_STRAIGHT_LEN = 0.08     # straight approach before a crossing turn ...
     CROSS_STRAIGHT = math.radians(15)   # ... within this heading change
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
-    CROSS_AT_ROBOT = True   # also a turn in the first points (incoming heading = robot yaw)
+    CROSS_AT_ROBOT = False  # also a turn in the first points, incoming heading = robot yaw: off, it
+                            # misfired while the robot was turning across the path at a corner (official 6.1 m)
     COAST_ON = False        # experimental: 'judge:coast' (open-loop grader counts it as wrong at corners)
     COAST_MIN = 0.15        # path shorter than this, ending in unseen ground ...
     COAST_LEN = 0.15        # ... is extended straight this far
