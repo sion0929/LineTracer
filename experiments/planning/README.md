@@ -57,7 +57,7 @@ Gazebo 주행 로그는 오도메트리가 미끄러져 정답(초록)이 지도
 
 **주의:** bench는 주행마다 소스를 새로 읽는다. 배치가 도는 동안 판단 코드를 고치면 앞뒤 주행의 판단이 섞인다.
 
-기능을 하나씩 끈 짝 비교: `planner:=judge:noblind`, `judge:nomem`, `judge:nocross`, `judge:nofinish`(더미의 거리 기준 결승).
+기능을 하나씩 끈 짝 비교: `planner:=judge:noblind`, `judge:nomem`, `judge:nocross`, `judge:nocorner`, `judge:nofinish`(더미의 거리 기준 결승). 실험 기능 켜기: `judge:coast`(기각, 기본 꺼짐).
 
 ## 4. 결과 기록
 
@@ -84,6 +84,7 @@ Gazebo 주행 로그는 오도메트리가 미끄러져 정답(초록)이 지도
 | 같은 버전 | `official_like50` 처음 20개 × 1 (`plan_ol20`, 코너 원·연결 교차로 포함) | 3/20 | 5/20 | 1 / 3 | 0.63 |
 | 같은 판단 (속도 개선 전후) | 공식 트랙 × 20, **동시 2개**(`plan_official_j2`, `plan_official_j2b`) | 18/20 | 16/20 | 4 / 2 | 0.69 |
 | 합계 | 공식 트랙 × 40 (위 네 배치) | 33/40 | 30/40 | 7 / 4 | 0.55 |
+| 기각: `judge:coast` (경로가 15 cm 미만이고 안 본 곳으로 끝나면 15 cm 직진 연장) | 공식 트랙 × 10, 동시 2개 (`plan_official_coast`), judge 대 coast | judge 8/10 | coast 6/10 | 2 / 0 | 0.50 |
 
 공식 트랙의 남은 실패: 2.9–3.5 m 코너(더미도 1회)와 11–12.7 m 코너 원·교차. 실패 직전 프레임은 더미와 judge가 같은 경로를 낸다(제어·자세 몫, `NOTES_FOR_TEAMS.md`). judge 판단 시간 p95는 코너에서 2.8 ms(더미 2.4 ms, 이 PC).
 

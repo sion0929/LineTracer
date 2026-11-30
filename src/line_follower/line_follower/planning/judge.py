@@ -40,6 +40,9 @@ class JudgePlanner(RulePlanner):
     CROSS_STRAIGHT = math.radians(15)   # ... within this heading change
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = True   # also a turn in the first points (incoming heading = robot yaw)
+    COAST_ON = False        # experimental: 'judge:coast' (open-loop grader counts it as wrong at corners)
+    COAST_MIN = 0.15        # path shorter than this, ending in unseen ground ...
+    COAST_LEN = 0.15        # ... is extended straight this far
     BLIND_ON = True
     DEAD_MAX_LEN = 1.0      # only short dead-end paths are doubted
     DEAD_BEND = math.radians(45)    # ... that turn off the robot's heading (side branch)
@@ -68,19 +71,21 @@ class JudgePlanner(RulePlanner):
     def __init__(self, node, off=''):
         super().__init__(node)
         off = {o.strip() for o in off.split(',') if o.strip()}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
         self.MEMORY_CHECK = 'nomem' not in off and self.MEMORY_CHECK
         self.CROSS_ON = 'nocross' not in off and self.CROSS_ON
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
+        self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
         self.n_blind = 0
+        self.n_coast = 0
         self.n_corner = 0
         self.n_cross = 0
         self.n_retrace = 0
@@ -349,6 +354,26 @@ class JudgePlanner(RulePlanner):
         n = h.any(axis=2).sum(axis=1)                            # samples on the line, per offset
         return bool((n >= len(ds) - 1).any())
 
+    # ---- path runs out into ground not seen yet: keep going -------------------------------
+    def coast(self):
+        """The path ends after < COAST_MIN where the camera has not looked yet (map state 0,
+        e.g. the blind zone right after a corner): extend it COAST_LEN along its last heading,
+        so the robot drives on into view instead of stopping at the path end."""
+        node = self.node
+        pts = node.path
+        if path_len(pts) >= self.COAST_MIN:
+            return
+        ex, ey = pts[-1]
+        k = max(0, len(pts) - 4)
+        h = math.atan2(ey - pts[k][1], ex - pts[k][0])
+        c, s = math.cos(h), math.sin(h)
+        ahead = [(ex + d * c, ey + d * s) for d in np.arange(0.02, self.COAST_LEN + 1e-9, 0.02)]
+        if sum(self._seen(x, y) for x, y in ahead[:4]) >= 2:
+            return                                  # looked there and saw no line: a real end
+        node.path = list(pts) + ahead
+        node.n_restored = len(ahead)     # a fresh guess every frame: RulePlanner.replan drops it next time
+        self.n_coast += 1
+
     # ---- dead end -> straight on through the blind hole ------------------------------------
     def dead_end(self, pts):
         """The path stops where the camera looked and saw no line (path_state 1, a real end),
@@ -497,6 +522,8 @@ class JudgePlanner(RulePlanner):
                 self.n_blind += 1
         if not self.FINISH_SHAPE:
             return
+        if self.COAST_ON and node.path_end == 'open' and len(node.path) >= 3:
+            self.coast()
         if node.path_end != 't' or len(node.path) < 3:
             self.t_streak, self.t_last = 0, None
             return
