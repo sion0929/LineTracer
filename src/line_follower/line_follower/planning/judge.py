@@ -51,6 +51,10 @@ class JudgePlanner(RulePlanner):
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = False  # also a turn in the first points, incoming heading = robot yaw: off, it
                             # misfired while the robot was turning across the path at a corner (official 6.1 m)
+    BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
+                            # (joins other parts of the track); 'judge:bridge' to try
+    BRIDGE_SHORT = 0.25
+    BRIDGE_MIN_TRACE = 0.20
     COAST_ON = False        # experimental: 'judge:coast' (open-loop grader counts it as wrong at corners)
     COAST_MIN = 0.15        # path shorter than this, ending in unseen ground ...
     COAST_LEN = 0.15        # ... is extended straight this far
@@ -96,7 +100,7 @@ class JudgePlanner(RulePlanner):
                 raise ValueError(f'judge: unknown setting {key}')
             setattr(self, key, type(getattr(type(self), key))(float(val)))
         off = {o for o in opts if '=' not in o}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -105,13 +109,15 @@ class JudgePlanner(RulePlanner):
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
+        self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
         self.n_blind = 0
         self.n_coast = 0
+        self.n_bridge = 0
         self.n_corner = 0
         self.n_cross = 0
         self.n_retrace = 0
@@ -409,6 +415,56 @@ class JudgePlanner(RulePlanner):
         n = h.any(axis=2).sum(axis=1)                            # samples on the line, per offset
         return bool((n >= len(ds) - 1).any())
 
+    # ---- short open path: bridge to a mapped line just past a blind corner -----------------
+    def bridge_open(self):
+        """The path stops (< BRIDGE_SHORT) at a corner whose vertex is in the blind zone while
+        the line after the corner was mapped earlier from afar: find that line in a +-100 deg
+        fan 6-25 cm past the path end and join it with a curve tangent to both."""
+        node = self.node
+        pts = node.path
+        if path_len(pts) >= self.BRIDGE_SHORT:
+            return
+        ex, ey = pts[-1]
+        k = max(0, len(pts) - 4)
+        h = math.atan2(ey - pts[k][1], ex - pts[k][0])
+        own = np.asarray(pts, float)
+        best = None
+        for da in sorted(np.radians(np.arange(-100, 101, 10)), key=abs):
+            for d in np.arange(0.06, 0.25 + 1e-9, 0.02):
+                X, Y = ex + d * math.cos(h + da), ey + d * math.sin(h + da)
+                if not node.map.hit(X, Y):
+                    continue
+                if np.min(np.hypot(own[:, 0] - X, own[:, 1] - Y)) < 0.04:
+                    break                           # our own line, not a new one
+                a = node.map.snap(X, Y, 0.02)
+                if a is None:
+                    break
+                ext, end = node.map.trace(a[0], a[1], h + da)
+                if path_len(ext) >= self.BRIDGE_MIN_TRACE or end == 't':
+                    best = (a, ext, end)
+                break
+            if best is not None:
+                break
+        if best is None:
+            return
+        a, ext, end = best
+        # quadratic curve: from the path end along its heading, into the found line
+        k2 = min(len(ext) - 1, 4)
+        h2 = math.atan2(ext[k2][1] - ext[0][1], ext[k2][0] - ext[0][0])
+        dist = math.hypot(a[0] - ex, a[1] - ey)
+        c1 = (ex + 0.5 * dist * math.cos(h), ey + 0.5 * dist * math.sin(h))
+        c2 = (a[0] - 0.5 * dist * math.cos(h2), a[1] - 0.5 * dist * math.sin(h2))
+        ctrl = ((c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2)
+        m = max(2, int(dist / 0.02))
+        link = []
+        for i in range(1, m):
+            u = i / m
+            link.append(((1 - u) ** 2 * ex + 2 * u * (1 - u) * ctrl[0] + u * u * a[0],
+                         (1 - u) ** 2 * ey + 2 * u * (1 - u) * ctrl[1] + u * u * a[1]))
+        node.path = list(pts) + link + list(ext)
+        node.path_end = end
+        self.n_bridge += 1
+
     # ---- path runs out into ground not seen yet: keep going -------------------------------
     def coast(self):
         """The path ends after < COAST_MIN where the camera has not looked yet (map state 0,
@@ -652,6 +708,8 @@ class JudgePlanner(RulePlanner):
                 self.n_blind += 1
         if not self.FINISH_SHAPE:
             return
+        if self.BRIDGE_ON and node.path_end == 'open' and len(node.path) >= 3:
+            self.bridge_open()
         if self.COAST_ON and node.path_end == 'open' and len(node.path) >= 3:
             self.coast()
         if node.path_end != 't' or len(node.path) < 3:
