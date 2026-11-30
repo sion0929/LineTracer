@@ -95,6 +95,7 @@ Gazebo 주행 로그는 오도메트리가 미끄러져 정답(초록)이 지도
 
 (j2g: judge 실패 3건(2.99·3.88·8.85 m) 모두 실패 지점까지 더미와 같은 경로(`path_diff.py`) → 판단 무관. judge가 결승 T를 받아들인 17회는 모두 14.80–15.11 m(트랙 끝), 가짜 결승 0. 2 cm 이하 구간 더미 13.00, judge 13.18.)
 
+| 기각: `trace_wide:=true` (예각 100–150° 코너 따라가기) | 공식 트랙 × 10, 동시 2개 (`plan_official_wide`), judge 대 judge+wide | judge 9/10 | wide **0/10** | 9 / 0 | 0.004 |
 | 최신 judge | `irregular` 10개 + `corner_repeat` 2개 × 2 (`plan_irr`, 튜닝 맵) | 3/24 | 4/24 | 0 / 1 | 1.0 |
 
 (irregular는 둘 다 0/20: 대부분 같은 맵의 같은 거리(1.02, 1.3, 2.5, 4.5 m)에서 함께 이탈 — 급회전 연속 구간의 추종(제어) 한계. corner4_flat/hill은 더미 3/4, judge 4/4.)
