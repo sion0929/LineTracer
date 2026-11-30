@@ -36,6 +36,9 @@ class JudgePlanner(RulePlanner):
     CROSS_TURN = math.radians(45)
     CROSS_GAP = 0.12        # the straight arm resumes within this (gap bridging limit, PERCEPTION_HANDOFF)
     CROSS_LAT = (-0.04, -0.02, 0.0, 0.02, 0.04)     # ... this far aside (map drawn a few cm off)
+    CROSS_STRAIGHT_LEN = 0.08     # straight approach before a crossing turn ...
+    CROSS_STRAIGHT = math.radians(15)   # ... within this heading change
+    CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = True   # also a turn in the first points (incoming heading = robot yaw)
     BLIND_ON = True
     DEAD_MAX_LEN = 1.0      # only short dead-end paths are doubted
@@ -65,14 +68,15 @@ class JudgePlanner(RulePlanner):
     def __init__(self, node, off=''):
         super().__init__(node)
         off = {o.strip() for o in off.split(',') if o.strip()}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
         self.MEMORY_CHECK = 'nomem' not in off and self.MEMORY_CHECK
         self.CROSS_ON = 'nocross' not in off and self.CROSS_ON
+        self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -262,9 +266,19 @@ class JudgePlanner(RulePlanner):
             h_out = math.atan2(p[i + 3][1] - p[i][1], p[i + 3][0] - p[i][0])
             if abs(_wrap(h_out - h_in)) < self.CROSS_TURN:
                 continue
+            # a crossing turn is a sharp bend off a straight approach; on a small circle (loop
+            # corner, r 8-12 cm) the path bends all the time and the 'straight on' is elsewhere
+            if not self._straight_before(p, i, h_in):
+                continue
             # the turn: does the line also go on straight, beyond the crossing bar?
             X, Y = p[i]
             c, s_ = math.cos(h_in), math.sin(h_in)
+            # a crossing (+) has the cross line on BOTH sides of the turn; a fork / loop-corner
+            # entry (the line leaves to one side, tangentially) does not
+            # (a path folding back on itself, > 135 deg, is never right: no cross line needed)
+            turn = _wrap(h_out - h_in)
+            if abs(turn) < math.radians(135) and not self._cross_both_sides(X, Y, c, s_, 1 if turn > 0 else -1):
+                continue
             # the straight arm starts again within CROSS_GAP (paint / map gap at the bar) and then
             # runs on solid: >= 80 % of the next 14 cm (a collinear line further away is another
             # part of the track, not the far side of this crossing)
@@ -272,22 +286,52 @@ class JudgePlanner(RulePlanner):
             on = [any(hit(X + d * c - o * s_, Y + d * s_ + o * c) for o in self.CROSS_LAT) for d in ds]
             k = next((k for k, v in enumerate(on) if v and 0.06 <= ds[k] <= self.CROSS_GAP), None)
             if k is None:
-                return False
+                continue
             rest = on[k:k + 8]
             if len(rest) < 8 or sum(rest) < 0.8 * len(rest):
-                return False
+                continue
             a = node.map.snap(X + ds[k] * c, Y + ds[k] * s_, 0.045)
+            if a is not None and self._thickness(a[0], a[1], h_in + math.pi / 2) > self.CROSS_THICK_MAX:
+                continue                            # a blob (shadow), not a painted line
             if a is None:
-                return False
+                continue
             ext, end = node.map.trace(a[0], a[1], h_in)
             if path_len(ext) < 0.15 and end != 't':
-                return False
+                continue
             gap = math.hypot(a[0] - X, a[1] - Y)
             m = max(1, int(gap / 0.02))
             link = [(X + (a[0] - X) * t / m, Y + (a[1] - Y) * t / m) for t in range(1, m)]
             node.path = [tuple(q) for q in pts[:i + 1]] + link + ext
             node.path_end = end
             return True
+        return False
+
+    def _straight_before(self, p, i, h_in):
+        """The CROSS_STRAIGHT_LEN of path before index i runs straight (within CROSS_STRAIGHT);
+        right at the robot the robot's heading stands in for it."""
+        need = int(round(self.CROSS_STRAIGHT_LEN / 0.02))
+        if i - 1 < need:
+            return abs(_wrap(self.node.pose[2] - h_in)) < self.CROSS_STRAIGHT if i < 3 else \
+                abs(_wrap(math.atan2(p[i - 1][1] - p[0][1], p[i - 1][0] - p[0][0]) - self.node.pose[2])) \
+                < self.CROSS_STRAIGHT
+        j = i - 1 - need
+        h_a = math.atan2(p[j + 2][1] - p[j][1], p[j + 2][0] - p[j][0])
+        h_b = math.atan2(p[i - 1][1] - p[i - 3][1], p[i - 1][0] - p[i - 3][0])
+        return abs(_wrap(h_b - h_a)) < self.CROSS_STRAIGHT
+
+    def _cross_both_sides(self, X, Y, c, s_, side):
+        """The path turned (side +1 left / -1 right) onto a STRAIGHT line square across the
+        heading at the turn: >= 6 of 7 samples 4-16 cm to that side within ±1 cm of one line
+        (offset up to ±3 cm along the heading). A crossing or square side branch. A loop-corner
+        entry leaves on a small arc (r 8-12 cm), which bends away from any such line."""
+        hit = self.node.map.hit
+        nx, ny = -s_ * side, c * side
+        ds = np.arange(0.04, 0.16 + 1e-9, 0.02)
+        for o in (-0.03, -0.02, -0.01, 0.0, 0.01, 0.02, 0.03):
+            n = sum(any(hit(X + d * nx + (o + e) * c, Y + d * ny + (o + e) * s_) for e in (-0.01, 0.0, 0.01))
+                    for d in ds)
+            if n >= len(ds) - 1:
+                return True
         return False
 
     # ---- dead end -> straight on through the blind hole ------------------------------------

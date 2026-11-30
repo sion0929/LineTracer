@@ -198,7 +198,15 @@ def run_meta(run_dir):
     if m.startswith('/ws/'):
         m = m[len('/ws/'):]                       # bench ran in the lab container
     m = (ROOT / m).with_suffix('.json')
-    gmap = json.loads(m.read_text())
+    if m.is_file():
+        gmap = json.loads(m.read_text())
+    else:                                         # e.g. the official track: bench's gt.npy + SDF spawn
+        gt = np.load(Path(run_dir) / 'gt.npy')
+        import re
+        sdf = m.with_suffix('.sdf').read_text()
+        k = sdf.index('turtlebot3_waffle_pi')
+        pose = [float(v) for v in re.search(r'<pose>([^<]+)</pose>', sdf[k:]).group(1).split()]
+        gmap = {'centerline': gt[:, :2].tolist(), 'start_pose': pose}
     if 'odom_origin' in job:
         origin = job['odom_origin']
     else:

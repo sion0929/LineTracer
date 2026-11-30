@@ -150,3 +150,19 @@ def test_corner_link_follows_the_corner_not_the_chord():
     # the link reaches x ~ 0.2 before it bends: no point of the chord's interior at x < 0.15, y < -0.05
     assert not np.any((pts[:, 0] < 0.15) & (pts[:, 1] < -0.05))
     assert j.n_corner == 1
+
+
+def test_loop_corner_entry_is_not_a_crossing():
+    """Loop-corner entry: the line leaves tangentially into a small circle (r 8 cm); the
+    straight piece beyond belongs to a later part of the track: keep following the circle."""
+    node = Node()
+    m = node.map
+    see(m, -0.2, 1.2, -0.6, 0.6)
+    draw(m, 0.0, 0.0, 1.0, 0.0)
+    r, cx, cy = 0.08, 0.3, -0.08                         # circle tangent to the line at x = 0.3
+    arc = [(cx + r * math.sin(a), cy + r * math.cos(a)) for a in np.linspace(0, math.pi, 25)]
+    for (ax, ay), (bx, by) in zip(arc, arc[1:]):
+        draw(m, ax, ay, bx, by)
+    node.path = [(x, 0.0) for x in np.arange(0.0, 0.30, 0.02)] + arc[1:]
+    j = JudgePlanner(node)
+    assert not j.straight_through(node.path)
