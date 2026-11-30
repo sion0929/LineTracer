@@ -80,6 +80,7 @@ class FollowerNode(PoseEstimator, ControlLoop, Node):
             return
         if self.get_parameter('restore_mode').value == 'map':
             self.perception_stage.complete_map()
+        self.perception_stage.update_local_endpoint()
         self.replan()
         if self.get_parameter('debug_image').value:
             self.publish_debug()

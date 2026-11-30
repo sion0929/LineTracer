@@ -68,6 +68,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('map_edge_guard', 0)          # near priority: misses within this many cells of the view edge keep the line, 0 = off
     node.declare_parameter('map_far_miss_keep', 0)       # near priority: misses seen with confidence below this keep the line, 0 = off
     node.declare_parameter('map_path_map', False)        # also keep path_map: the raw map cleaned and gap-bridged (path_map.py), per-cell state + confidence
+    node.declare_parameter('local_endpoint_every', 0)    # perception hands planning the whole map path ahead + where/why it ends (LineMap.local_endpoint) every N frames; 0 = off
     node.declare_parameter('map_planning_layer', 'raw')  # 'raw' | 'path': which layer LineMap.hit / snap / trace / confidence read (path needs map_path_map)
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)
@@ -575,7 +576,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'x_far_descent', 'x_far_slope', 'x_far_unsteady',
+SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer', 'local_endpoint_every', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'x_far_descent', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 
