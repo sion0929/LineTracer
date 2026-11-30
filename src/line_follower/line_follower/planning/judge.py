@@ -35,6 +35,10 @@ class JudgePlanner(RulePlanner):
     LINK_TURN = math.radians(50)  # line found ahead runs this much across the heading
     LINK_MAX = 0.45         # corner vertex at most this far ahead
     LINK_R = 0.05           # rounding of the corner link
+    ROUND_ON = False        # experimental: 'judge:round'
+    ROUND_MIN = math.radians(45)
+    ROUND_T = 0.06          # tangent length of the rounding before / after the vertex [m]
+    ROUND_AHEAD = 0.6
     CROSS_ON = True
     CROSS_AHEAD = 0.5       # look for a committed turn this far along the path
     CROSS_TURN = math.radians(45)
@@ -83,7 +87,7 @@ class JudgePlanner(RulePlanner):
     def __init__(self, node, off=''):
         super().__init__(node)
         off = {o.strip() for o in off.split(',') if o.strip()}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -91,8 +95,9 @@ class JudgePlanner(RulePlanner):
         self.CROSS_ON = 'nocross' not in off and self.CROSS_ON
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
+        self.ROUND_ON = 'round' in off or self.ROUND_ON
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -568,6 +573,47 @@ class JudgePlanner(RulePlanner):
         return True, 'ok'
 
     def replan_map(self):
+        self._replan_map_core()
+        if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
+            self.node.path = self.round_corners(self.node.path)
+
+    # ---- sharp corners rounded (experimental, 'judge:round') ------------------------------
+    def round_corners(self, pts):
+        """Replace each sharp bend (>= ROUND_MIN over +-6 cm) in the first ROUND_AHEAD of the path
+        by a quadratic curve tangent ROUND_T before and after the vertex, so the controller starts
+        turning earlier (a corner drawn a few cm late by odometry slip is overshot otherwise)."""
+        p = [tuple(q) for q in pts]
+        seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(p, p[1:])]
+        acc = [0.0]
+        for d in seg:
+            acc.append(acc[-1] + d)
+        out, i, n = [], 0, len(p)
+        while i < n:
+            if 3 <= i < n - 3 and acc[i] <= self.ROUND_AHEAD:
+                h1 = math.atan2(p[i][1] - p[i - 3][1], p[i][0] - p[i - 3][0])
+                h2 = math.atan2(p[i + 3][1] - p[i][1], p[i + 3][0] - p[i][0])
+                th = abs(_wrap(h2 - h1))
+                if self.ROUND_MIN <= th <= math.radians(135):
+                    t = min(self.ROUND_T, acc[i] - 0.04)
+                    if t >= 0.02:
+                        a_i = max(k for k in range(i + 1) if acc[i] - acc[k] >= t)
+                        b_i = min([k for k in range(i, n) if acc[k] - acc[i] >= t] or [n - 1])
+                        A, V, B = p[a_i], p[i], p[b_i]
+                        while out and out[-1] is not None and len(out) > a_i:
+                            out.pop()
+                        out = out[:a_i]
+                        m = max(2, int((acc[b_i] - acc[a_i]) / 0.02))
+                        for k in range(m + 1):
+                            u = k / m
+                            out.append(((1 - u) ** 2 * A[0] + 2 * u * (1 - u) * V[0] + u * u * B[0],
+                                        (1 - u) ** 2 * A[1] + 2 * u * (1 - u) * V[1] + u * u * B[1]))
+                        i = b_i + 1
+                        continue
+            out.append(p[i])
+            i += 1
+        return out
+
+    def _replan_map_core(self):
         node = self.node
         had_t = node.t_point is not None
         if not self.FINISH_SHAPE:
