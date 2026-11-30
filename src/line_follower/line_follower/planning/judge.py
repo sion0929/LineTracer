@@ -87,7 +87,15 @@ class JudgePlanner(RulePlanner):
 
     def __init__(self, node, off=''):
         super().__init__(node)
-        off = {o.strip() for o in off.split(',') if o.strip()}
+        opts = [o.strip() for o in off.split(',') if o.strip()]
+        # 'name=value' sets a tuning attribute (e.g. 'judge:round_t=0.08' for paired experiments)
+        for o in [o for o in opts if '=' in o]:
+            key, val = o.split('=', 1)
+            key = key.strip().upper()
+            if not hasattr(type(self), key):
+                raise ValueError(f'judge: unknown setting {key}')
+            setattr(self, key, type(getattr(type(self), key))(float(val)))
+        off = {o for o in opts if '=' not in o}
         unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
