@@ -58,7 +58,7 @@ if CALIB_FILE:
         raise ValueError(f'camera calibration {CALIB_FILE!r}: {_exc}') from _exc
 
 RES = 0.005                  # metres per BEV / map cell
-X_NEAR = 0.31                # forward range seen by the camera (from the axle)
+X_NEAR = float(os.environ.get('LF_X_NEAR', '0.31'))   # nearest ground written (from the axle); the image bottom row is ~0.304 m
 # LF_X_FAR (dev experiments): how far ahead the BEV reaches; the camera sees further
 X_FAR = float(os.environ.get('LF_X_FAR', '1.3'))     # V7 (2026-11-27): wide view, was 0.85
 Y_HALF = float(os.environ.get('LF_Y_HALF', '0.8'))   # V7: wide view, was 0.55   # LF_Y_HALF: half width of the BEV / map write [m]
@@ -106,7 +106,10 @@ def ground_to_image(x, y, theta=0.0):
 _GP = [(X_FAR, Y_HALF), (X_FAR, -Y_HALF), (X_NEAR, -Y_HALF), (X_NEAR, Y_HALF)]
 _DST = np.float32([[0, 0], [BW - 1, 0], [BW - 1, BH - 1], [0, BH - 1]])
 _ONES = np.full((H, W), 255, np.uint8)
-_ERODE = np.ones((7, 7), np.uint8)
+# the view edge is eroded by this many cells: edge pixels mix with outside the image and the black-hat
+# reads them as dark bands (val frames: 7 -> 3 cells +6 % area, gained strip precision 0.945; 2 cells 0.731)
+VIEW_ERODE = int(os.environ.get('LF_VIEW_ERODE', '7'))
+_ERODE = np.ones((VIEW_ERODE, VIEW_ERODE), np.uint8)
 
 
 def bev_to_robot(col, row):
