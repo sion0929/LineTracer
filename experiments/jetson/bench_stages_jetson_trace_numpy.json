@@ -1,0 +1,48 @@
+{
+ "machine": {
+  "platform": "Linux-6.8.12-1029-tegra-aarch64-with-glibc2.39",
+  "machine": "aarch64",
+  "processor": "aarch64",
+  "cpu_count": 6,
+  "python": "3.12.3",
+  "numpy": "1.26.4",
+  "opencv": "4.6.0",
+  "opencv_threads": 6
+ },
+ "inputs": {
+  "frames": "frames",
+  "log": "log",
+  "max_frames": 300,
+  "frames_loaded": 40
+ },
+ "stages": {
+  "perception": {
+   "n": 40,
+   "mean_ms": 0.8473576002870686,
+   "p50_ms": 0.836608000099659,
+   "p95_ms": 0.9245552035281435,
+   "max_ms": 0.9424320014659315
+  },
+  "perception_total": {
+   "n": 40,
+   "mean_ms": 3.593644800457696,
+   "p50_ms": 3.5879200004274026,
+   "p95_ms": 3.647753596305847,
+   "max_ms": 3.699903994856868
+  },
+  "map_update": {
+   "n": 300,
+   "mean_ms": 2.1553248000176004,
+   "p50_ms": 2.341023999179015,
+   "p95_ms": 2.501835198927438,
+   "max_ms": 3.0386240032385103
+  },
+  "planning": {
+   "n": 300,
+   "mean_ms": 5.3932524800378205,
+   "p50_ms": 5.9494560009625275,
+   "p95_ms": 6.094022404795396,
+   "max_ms": 6.404480001947377
+  }
+ }
+}

@@ -1,0 +1,8 @@
+follower_node:
+  ros__parameters:
+    map_near_priority: false
+    map_far_confirm: 0
+/**:
+  ros__parameters:
+    map_near_priority: false
+    map_far_confirm: 0

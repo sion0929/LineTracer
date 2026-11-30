@@ -1,0 +1,6 @@
+follower_node:
+  ros__parameters:
+    hill_blackhat: true
+/**:
+  ros__parameters:
+    hill_blackhat: true

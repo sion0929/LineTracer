@@ -163,6 +163,8 @@ def paste_patch(line_map, patch):
         if getattr(line_map, k) is None:
             setattr(line_map, k, np.zeros((SIZE, SIZE), np.uint8))
         getattr(line_map, k)[win] = np.frombuffer(data, np.uint8).reshape(rows, cols)
+    if line_map.path is not None:         # map_path_map: the mirror rebuilds the path layer itself
+        line_map.update_path((patch['i0'], patch['j0'], rows, cols))
 
 
 def occupancy(line_map, x, y, half=2.0, cell=0.01):

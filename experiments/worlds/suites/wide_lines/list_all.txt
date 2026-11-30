@@ -1,0 +1,15 @@
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0900_w3.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0901_w3.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0902_w3.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0903_w3.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0904_w3.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0900_w4.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0901_w4.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0902_w4.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0903_w4.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0904_w4.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0900_w5.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0901_w5.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0902_w5.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0903_w5.json
+/home/rvlab/26_robotprogramming_project/experiments/worlds/suites/wide_lines/maps/decoy_0904_w5.json

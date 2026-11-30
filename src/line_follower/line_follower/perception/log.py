@@ -25,6 +25,7 @@ from .. import vision
 CHUNK = 60
 SLOPE_CODES = {'flat': 0, 'climb': 1, 'deck': 2, 'descent': 3}
 OPTIONAL = {'imu_pitch': np.nan, 'elev': np.nan, 'slope': -1}   # absent in format-1 logs
+REQUIRED = ('t', 'pose', 'pitch', 'travel', 'used', 'line', 'valid', 'far')
 
 
 class PerceptionLog:
@@ -83,13 +84,20 @@ class PerceptionLog:
             return
         try:
             r = self.rows
-            np.savez_compressed(
-                self.dir / f'chunk_{self.n_chunk:04d}.npz',
-                t=np.array([a[0] for a in r]), pose=np.array([a[1:4] for a in r]), pitch=np.array([a[4] for a in r]),
-                travel=np.array([a[5] for a in r]), used=np.array([a[6] for a in r]),
-                line=np.stack([a[7] for a in r]), valid=np.stack([a[8] for a in r]), far=np.stack([a[9] for a in r]),
-                imu_pitch=np.array([a[10] for a in r]), elev=np.array([a[11] for a in r]),
-                slope=np.array([a[12] for a in r], np.int8))
+            # write a part file and rename it: a shutdown signal inside savez used to leave a chunk
+            # holding only its first arrays (the zip closes cleanly), and load() then failed
+            final = self.dir / f'chunk_{self.n_chunk:04d}.npz'
+            part = final.with_name(final.name + '.part')
+            with open(part, 'wb') as f:
+                np.savez_compressed(
+                    f,
+                    t=np.array([a[0] for a in r]), pose=np.array([a[1:4] for a in r]), pitch=np.array([a[4] for a in r]),
+                    travel=np.array([a[5] for a in r]), used=np.array([a[6] for a in r]),
+                    line=np.stack([a[7] for a in r]), valid=np.stack([a[8] for a in r]),
+                    far=np.stack([a[9] for a in r]),
+                    imu_pitch=np.array([a[10] for a in r]), elev=np.array([a[11] for a in r]),
+                    slope=np.array([a[12] for a in r], np.int8))
+            os.replace(part, final)
             self.n_chunk += 1
             self.rows = []
         except Exception:
@@ -102,6 +110,8 @@ def load(path):
     meta = json.loads((path / 'meta.json').read_text())
     h, w = meta['grid']['shape']
     parts = [np.load(f) for f in sorted(path.glob('chunk_*.npz'))]
+    # logs written before the part-file rename can end with a chunk cut short at shutdown
+    parts = [p for p in parts if all(k in p.files for k in REQUIRED)]
     if not parts:
         return meta, {}
     out = {k: np.concatenate([p[k] for p in parts]) for k in ('t', 'pose', 'pitch', 'travel', 'used')}

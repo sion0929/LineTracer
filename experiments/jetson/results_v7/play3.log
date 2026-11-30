@@ -1,0 +1,7 @@
+stdin is not a terminal device. Keyboard handling disabled.[INFO] [1795715671.040875944] [rosbag2_player]: Set rate to 1
+[INFO] [1795715671.056170312] [rosbag2_player]: Adding keyboard callbacks.
+[INFO] [1795715671.056285928] [rosbag2_player]: Press SPACE for Pause/Resume
+[INFO] [1795715671.056311400] [rosbag2_player]: Press CURSOR_RIGHT for Play Next Message
+[INFO] [1795715671.056330376] [rosbag2_player]: Press CURSOR_UP for Increase Rate 10%
+[INFO] [1795715671.056347016] [rosbag2_player]: Press CURSOR_DOWN for Decrease Rate 10%
+[INFO] [1795715671.057764104] [rosbag2_player]: Playback until timestamp: -1

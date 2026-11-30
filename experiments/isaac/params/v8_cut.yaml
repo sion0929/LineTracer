@@ -1,0 +1,6 @@
+follower_node:
+  ros__parameters:
+    rule.thick_cut_m: 0.035
+/**:
+  ros__parameters:
+    rule.thick_cut_m: 0.035

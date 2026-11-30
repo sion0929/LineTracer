@@ -34,7 +34,7 @@ from .scanmatch import ScanMatcher
 from .perception.base import PerceptionOutput
 from .perception.stage import PerceptionStage, REST_PITCH  # noqa: F401
 from .planning import make_planner
-from .node_core import (ControlLoop, PoseEstimator, declare_follower_parameters,  # noqa: F401
+from .node_core import (ControlLoop, PoseEstimator, declare_follower_parameters, log_settings,  # noqa: F401
                         path_len, rng, spin, wrap)
 
 
@@ -70,6 +70,7 @@ class FollowerNode(PoseEstimator, ControlLoop, Node):
         self.get_logger().info(
             f"line follower started (perception={self.get_parameter('perception').value}, "
             f"controller={self.get_parameter('controller').value})")
+        log_settings(self)
 
     # ---- frames, state estimation: node_core.PoseEstimator ---------------
     # ---- perception + path ----------------------------------------------

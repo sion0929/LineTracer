@@ -38,7 +38,7 @@ ros2 launch line_follower split.launch.py control:=none
 ```
 
 - 파라미터: launch가 `config/rule.yaml`의 `follower_node:` 절을 네 노드 모두에 준다. 내 노드 파라미터는 내 yaml로 따로 준다.
-- 출발 20초 지연 규칙은 launch가 지킨다(`start_delay`).
+- 출발 20초 지연 규칙은 launch가 지킨다. 시뮬 `split.launch.py`는 `start_delay`. 실물 `robot.launch.py`는 `start_after`(기본 20 s): 판단·제어 노드는 20 s에 뜨고, 인지·지도 노드는 2 s(`start_delay`)에 떠서 정지 중 IMU 피치를 잰다. 자기 제어 노드를 쓸 때도 `/cmd_vel`을 내는 노드는 20 s 뒤에 띄운다(2026-11-28 변경).
 - 지도 사본 만들기(판단, Python): `line_follower.split.codec.paste_patch(line_map, patch)`로 패치를 붙이면 지도 노드와 칸 하나까지 같은 `LineMap`이 생긴다. `LineMap`의 `hit / snap / trace / confidence`를 그대로 쓸 수 있다. 예시는 `line_follower/split/planning_node.py`.
 - C++ 노드도 된다. 메시지를 구독해 `grid`(행 우선, `rows × cols` 바이트)를 자기 배열에 붙이면 된다.
 
@@ -53,6 +53,8 @@ ros2 launch line_follower split.launch.py control:=none
 ## 5. 처리 시간
 
 노드마다 10초에 한 번 콜백 처리 시간 p50 / p95를 로그로 남긴다(`[timing] ...`). 30 Hz 예산은 프레임당 33 ms이고 Jetson에서 인지 + 지도가 대부분을 쓴다. 무거운 단계는 측정 뒤 C++로 옮길 수 있다(`NODE_SPLIT.md` 4장).
+
+Jetson 실측(2026-11-28, `experiments/jetson/results_split/`): 4노드에서 인지 p95 10–12 ms, 지도 11–14 ms, 판단 4 ms. **카메라 영상(921 KB)은 Fast DDS 기본 공유 메모리(0.5 MB)보다 커서, 기본 설정으로는 4노드에서 인지 노드가 영상의 3분의 1을 놓쳤다.** `robot.launch.py`는 `config/fastdds_shm.xml`(16 MB 공유 메모리)을 자동으로 켠다. 자기 노드를 launch 밖에서 `ros2 run`으로 띄울 때는 같은 셸에서 `export FASTRTPS_DEFAULT_PROFILES_FILE=$(ros2 pkg prefix line_follower)/share/line_follower/config/fastdds_shm.xml`을 먼저 한다.
 
 ## 6. 지켜야 할 것
 

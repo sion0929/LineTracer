@@ -39,9 +39,24 @@ def _bev_conf_tables(x_far, height, width, scale):
 
 class LineMap:
     logodds = None  # Only logodds maps allocate an evidence layer.
+    near = None     # Only near-priority maps allocate the nearest-observation layer.
+    near_margin = 20
+    near_erase = 0
+    far_confirm = 0
+    far_conf = 180
+    miss_confirm = 0
+    edge_guard = 0
+    far_miss_keep = 0
+    # path layer (map_path_map): class defaults so a map without it has no extra attributes
+    path = path_state = _path_in = None
+    _pm = None
+    _plan = None    # the layer hit / snap / trace / confidence read (None = grid)
 
     def __init__(self, *, map_mode='legacy', map_l_hit=0.85, map_l_miss=-0.4,
-                 map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6):
+                 map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
+                 map_near_margin=20, map_near_erase=0, map_far_confirm=0, map_far_conf=180,
+                 map_miss_confirm=0, map_edge_guard=0, map_far_miss_keep=0,
+                 map_path_map=False, map_planning_layer='raw'):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -51,6 +66,44 @@ class LineMap:
         # Legacy confidence of every line cell (0-255, see confidence()):
         # near observations high, falling with distance; far-band cells lower; restored cells low
         self.conf = np.zeros((SIZE, SIZE), np.uint8)
+        # near priority: the best (nearest) observation confidence that wrote each cell. A frame
+        # may only rewrite a cell it sees from about as near or nearer, so a near view corrects a
+        # far one, but a far miss cannot erase a line seen up close (wide view, docs/VERSIONS V7)
+        if map_near_priority:
+            self.near = np.zeros((SIZE, SIZE), np.uint8)
+            self.near_margin = int(map_near_margin)
+            self.near_erase = int(map_near_erase)
+            self.far_confirm = int(map_far_confirm)
+            self.far_conf = int(map_far_conf)
+            if self.far_confirm > 1:
+                self.pend = np.zeros((SIZE, SIZE), np.uint8)
+            # miss confirmation: a line cell is erased only after map_miss_confirm misses in a row
+            # (a line seen in 6-12 of 11-17 frames was erased by its last misses at the first corner)
+            self.miss_confirm = int(map_miss_confirm)
+            # edge guard: a miss within map_edge_guard cells of the view edge never erases a line
+            # (a line cut by the edge of the camera's view is detected unreliably; at the first corner
+            # the line beyond it was seen only at the far left edge, its last edge misses erased it)
+            self.edge_guard = int(map_edge_guard)
+            # far miss keep: a miss seen with confidence below this never erases a line. The far
+            # quarter of the wide view finds only 31 % of the lines running across it (one pixel row
+            # or less; docs/VERSIONS.md "먼 시야 재현율"), so its misses are weak evidence
+            self.far_miss_keep = int(map_far_miss_keep)
+            if self.miss_confirm > 1:
+                self.miss = np.zeros((SIZE, SIZE), np.uint8)
+        if map_planning_layer not in ('raw', 'path'):
+            raise ValueError(f'Unknown map_planning_layer {map_planning_layer!r}')
+        if map_planning_layer == 'path' and not map_path_map:
+            raise ValueError("map_planning_layer 'path' needs map_path_map")
+        # path layer (path_map.py): the raw grid cleaned and gap-bridged, kept up to date after every
+        # update / patch.  path 0/255, path_state 0 unknown / 1 seen empty / 2 line / 3 bridged
+        if map_path_map:
+            from . import path_map          # scipy only when the layer is on
+            self._pm = path_map
+            self.path = np.zeros((SIZE, SIZE), np.uint8)
+            self.path_state = np.zeros((SIZE, SIZE), np.uint8)
+            self._path_in = np.zeros((SIZE, SIZE), np.uint8)     # grid as of the last path rebuild
+            if map_planning_layer == 'path':
+                self._plan = self.path
         self.last = None
         if map_mode == 'logodds':
             if not map_l_min <= 0.0 <= map_l_thresh <= map_l_max:
@@ -136,6 +189,8 @@ class LineMap:
         j = int(round(X / RES)) + C0
         if not (0 <= i < SIZE and 0 <= j < SIZE):
             return 0.0
+        if self._plan is not None:
+            return self.path_confidence(X, Y)
         if self.logodds is not None and self.seen[i, j]:
             evidence = float(self.logodds[i, j])
             tail = math.exp(-abs(evidence))
@@ -200,6 +255,9 @@ class LineMap:
         win = self.grid[world]
         cwin = self.conf[world]
         cobs = cobs[region]
+        if self.near is not None:
+            nwin = self.near[world]
+            seen &= cobs.astype(np.int16) + self.near_margin >= nwin
         if add_only is not None:
             add = val if add_only is bev_valid else cv2.warpAffine(
                 add_only, m, warp_size, flags=cv2.INTER_NEAREST)
@@ -227,6 +285,31 @@ class LineMap:
                     # Eligible add-only hits accumulate until they cross the line threshold.
                     seen[box] |= new
 
+        if width and self.near is not None and self.far_confirm > 1:
+            # a line seen only from far away enters the map after far_confirm consecutive sightings
+            # (shadows / glints flicker from frame to frame, a painted line does not)
+            pwin = self.pend[world]
+            far_new = obs & seen & (win == 0) & (cobs < self.far_conf)
+            np.add(pwin, far_new.astype(np.uint8), out=pwin, where=far_new)
+            pwin[seen & ~obs] = 0
+            obs = obs & ~(far_new & (pwin < self.far_confirm))
+        if width and self.near is not None and self.edge_guard > 0:
+            k = 2 * self.edge_guard + 1
+            inner = cv2.erode((bev_valid > 0).astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0)
+            inner = cv2.warpAffine(inner, m, warp_size, flags=cv2.INTER_NEAREST)[region] > 0
+            seen &= ~(~obs & (win > 0) & ~inner)                 # edge misses keep the line
+        if width and self.near is not None and self.far_miss_keep > 0:
+            seen &= ~(~obs & (win > 0) & (cobs < self.far_miss_keep))   # far misses keep the line
+        if width and self.near is not None and self.miss_confirm > 1:
+            mwin = self.miss[world]
+            missed = seen & ~obs & (win > 0)
+            np.add(mwin, missed.astype(np.uint8), out=mwin, where=missed)
+            mwin[seen & obs] = 0
+            seen &= ~(missed & (mwin < self.miss_confirm))      # keep the line until enough misses
+        if width and self.near is not None and self.near_erase:
+            # a miss erases a line only when seen clearly nearer than whatever drew it: at the same
+            # distance 'line' wins (a far line seen in 13 of 15 frames was erased by the last miss)
+            seen &= ~((~obs) & (win > 0) & (cobs.astype(np.int16) < nwin.astype(np.int16) + self.near_erase))
         if width:
             seen_u8 = seen.view(np.uint8)
             if self.logodds is None:
@@ -242,26 +325,141 @@ class LineMap:
                 cv2.copyTo(delta, seen_u8, evidence)
                 active = (delta > self._l_thresh).astype(np.uint8) * 255
                 cv2.copyTo(active, seen_u8, win)
+        if self.near is not None:
+            np.maximum(nwin, np.where(seen, cobs, 0).astype(np.uint8), out=nwin)
         self.last = debug
         # every layer this call wrote lies in this window (map rows / cols): the split map node
         # sends it to planning (map.last's seen is narrowed in place above, so it can be smaller)
-        return (oy + y, ox + x, height, width)
+        rect = (oy + y, ox + x, height, width)
+        if self.path is not None:
+            self.update_path(rect)
+        return rect
+
+    # ---- path layer -------------------------------------------------------------------
+    PATH_TILE = 128             # cells: rebuild unit (0.64 m)
+    PATH_HALO = 40              # cells: context around a tile, >= bridge reach (0.12 m = 24 cells + 5) + end direction
+    BRIDGE_CONF = 100           # confidence reported for a bridged (never observed) cell
+
+    def update_path(self, rect):
+        """Refresh path / path_state after the map window rect = (i0, j0, rows, cols) changed (grid /
+        seen).  The path layer is a function of the grid only: each PATH_TILE tile is rebuilt, from
+        the tile plus PATH_HALO cells of context, when a grid cell within reach changed since its last
+        build, so the result does not depend on which rects were passed (single node and planning
+        mirror give the same layer).  path_state is refreshed over rect and the rebuilt tiles."""
+        if self.path is None or rect is None or rect[2] <= 0 or rect[3] <= 0:
+            return
+        i0, j0, rows, cols = rect
+        win = np.s_[i0:i0 + rows, j0:j0 + cols]
+        old = self._path_in[win]
+        changed = self.grid[win] != old
+        regions = [rect]
+        if changed.any():
+            old[...] = self.grid[win]
+            ys, xs = np.nonzero(changed)
+            t, h = self.PATH_TILE, self.PATH_HALO
+            n = -(-SIZE // t)
+            flag = np.zeros((n, n), bool)
+            # a tile is affected by a changed cell within h of it (h < t: at most two tiles per axis)
+            ylo, yhi = np.maximum(ys + i0 - h, 0) // t, np.minimum(ys + i0 + h, SIZE - 1) // t
+            xlo, xhi = np.maximum(xs + j0 - h, 0) // t, np.minimum(xs + j0 + h, SIZE - 1) // t
+            for yy in (ylo, yhi):
+                for xx in (xlo, xhi):
+                    flag[yy, xx] = True
+            for ty, tx in np.argwhere(flag):
+                a0, b0 = ty * t, tx * t
+                a1, b1 = min(SIZE, a0 + t), min(SIZE, b0 + t)
+                regions.append(self._build_tile(a0, b0, a1, b1, h))
+        for r in regions:
+            self._refresh_state(r)
+
+    def _build_tile(self, a0, b0, a1, b1, h):
+        c0, d0, c1, d1 = max(0, a0 - h), max(0, b0 - h), min(SIZE, a1 + h), min(SIZE, b1 + h)
+        raw = self.grid[c0:c1, d0:d1] > 0
+        inner = np.s_[a0 - c0:a1 - c0, b0 - d0:b1 - d0]
+        out = self.path[a0:a1, b0:b1]
+        sta = self.path_state[a0:a1, b0:b1]
+        if not raw.any():
+            out[...] = 0
+            sta[sta == 3] = 0
+            return (a0, b0, a1 - a0, b1 - b0)
+        r = self._pm.build(raw, open_edges=True)
+        # window borders that are the map's own edge are real; the others are cuts
+        out[...] = r.line[inner].astype(np.uint8) * 255
+        sta[...] = np.where(r.bridges[inner], 3, 0)          # _refresh_state keeps the bridges
+        return (a0, b0, a1 - a0, b1 - b0)
+
+    def _refresh_state(self, rect):
+        i0, j0, rows, cols = rect
+        win = np.s_[i0:i0 + rows, j0:j0 + cols]
+        grid = self.grid[win] > 0
+        path = self.path[win] > 0
+        st = self.path_state[win]
+        bridge = (st == 3) & path & ~grid
+        out = (self.seen[win] > 0).astype(np.uint8)
+        out[grid] = 2
+        out[bridge] = 3
+        st[...] = out
+
+    def _layer(self):
+        return self._plan if self._plan is not None else self.grid
+
+    # read functions on the path layer (fall back to the raw grid when the layer is off)
+    def path_hit(self, X, Y):
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        if 0 <= i < SIZE and 0 <= j < SIZE:
+            return (self.path if self.path is not None else self.grid)[i, j] > 0
+        return False
+
+    def path_state_at(self, X, Y):
+        """0 unknown, 1 seen empty, 2 line, 3 bridged (always 0 / 1 / 2 without the path layer)."""
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        if not (0 <= i < SIZE and 0 <= j < SIZE):
+            return 0
+        if self.path_state is not None:
+            return int(self.path_state[i, j])
+        return 2 if self.grid[i, j] > 0 else (1 if self.seen[i, j] else 0)
+
+    def path_confidence(self, X, Y):
+        """Confidence 0..1 of a path line cell: the observation confidence of the cell that wrote it,
+        BRIDGE_CONF for a bridged cell, 0 off the line."""
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        if not (0 <= i < SIZE and 0 <= j < SIZE):
+            return 0.0
+        if self.path is None:
+            return self.conf[i, j] / 255.0 if self.grid[i, j] > 0 else 0.0
+        if self.grid[i, j] > 0:
+            return self.conf[i, j] / 255.0
+        return self.BRIDGE_CONF / 255.0 if self.path[i, j] > 0 else 0.0
+
+    def path_snap(self, X, Y, radius=0.06):
+        return self.snap(X, Y, radius, layer=self.path if self.path is not None else self.grid)
+
+    def path_trace(self, X, Y, h, length=0.8, step=0.02):
+        saved = self._plan
+        self._plan = self.path if self.path is not None else self.grid
+        try:
+            return self.trace(X, Y, h, length, step)
+        finally:
+            self._plan = saved
 
     def hit(self, X, Y):
         i = int(round(Y / RES)) + C0
         j = int(round(X / RES)) + C0
         if 0 <= i < SIZE and 0 <= j < SIZE:
-            return self.grid[i, j] > 0 or (self.restored is not None and self.restored[i, j] > 0)
+            return self._layer()[i, j] > 0 or (self.restored is not None and self.restored[i, j] > 0)
         return False
 
-    def snap(self, X, Y, radius=0.06):
+    def snap(self, X, Y, radius=0.06, layer=None):
         """Centre of the line nearest to (X, Y), or None."""
         r = int(radius / RES)
         i0 = int(round(Y / RES)) + C0
         j0 = int(round(X / RES)) + C0
         if i0 - r < 0 or j0 - r < 0 or i0 + r >= SIZE or j0 + r >= SIZE:
             return None
-        win = self.grid[i0 - r:i0 + r + 1, j0 - r:j0 + r + 1]
+        win = (self._layer() if layer is None else layer)[i0 - r:i0 + r + 1, j0 - r:j0 + r + 1]
         if self.restored is not None:
             win = np.maximum(win, self.restored[i0 - r:i0 + r + 1, j0 - r:j0 + r + 1])
         ii, jj = np.nonzero(win)
@@ -276,7 +474,7 @@ class LineMap:
 
     def _clusters(self, X, Y, h, radius, span=_ANGLES):
         """Directions (relative to h) in which the line continues at `radius`."""
-        flags = [self.hit(X + radius * math.cos(h + a), Y + radius * math.sin(h + a)) for a in span]
+        flags = self._ring(X, Y, h, radius, span)
         out, s = [], None
         for i, f in enumerate(flags):
             if f and s is None:
@@ -287,6 +485,20 @@ class LineMap:
         if s is not None:
             out.append(0.5 * (span[s] + span[-1]))
         return out
+
+    def _ring(self, X, Y, h, radius, span):
+        """hit() at every angle of `span` in one vectorised lookup (same cells as hit())."""
+        ang = h + np.asarray(span)
+        i = np.rint((Y + radius * np.sin(ang)) / RES).astype(np.int64) + C0
+        j = np.rint((X + radius * np.cos(ang)) / RES).astype(np.int64) + C0
+        ok = (i >= 0) & (i < SIZE) & (j >= 0) & (j < SIZE)
+        flags = np.zeros(len(ang), bool)
+        ii, jj = i[ok], j[ok]
+        hit = self._layer()[ii, jj] > 0
+        if self.restored is not None:
+            hit |= self.restored[ii, jj] > 0
+        flags[ok] = hit
+        return flags.tolist()
 
     def _bridge(self, X, Y, h):
         """The line stops: look a little further ahead for its continuation (map gaps)."""

@@ -2,12 +2,16 @@
 
 Robot frame: x forward from the wheel axle, y to the left.
 Camera: 76 mm ahead of the axle, 103 mm above the ground, looking straight ahead.
+
+LF_CAMERA_CALIB names a YAML file with real-camera intrinsics / mounting; if set it
+overrides the defaults below at import time (fx, cx, cy, cam_h, cam_x, pitch, dist).
 """
 import math
 import os
 
 import numpy as np
 import cv2
+import yaml
 
 CAM_X = 0.076
 CAM_H = 0.103
@@ -15,21 +19,88 @@ HFOV = 1.085595
 W, H = 640, 480
 FX = (W / 2.0) / math.tan(HFOV / 2.0)
 CX, CY = (W - 1) / 2.0, (H - 1) / 2.0
+MOUNT_PITCH = 0.0            # camera pitch relative to the BODY [rad], positive = nose up (calib 'pitch';
+                             # calibrate_camera.py mount stores ground pitch minus the body pitch at capture)
+MOUNT_ROLL = 0.0             # camera roll about its optical axis [rad] (calib 'roll', same sign as mount reports)
+CALIB_FILE = ''              # LF_CAMERA_CALIB value used for this import ('' = defaults)
+_DIST = ()                   # OpenCV distortion coefficients (k1, k2, p1, p2[, k3])
+
+CALIB_FILE = os.environ.get('LF_CAMERA_CALIB', '')
+if CALIB_FILE:
+    try:
+        with open(CALIB_FILE, encoding='utf-8') as _f:
+            _calib = yaml.safe_load(_f)
+    except Exception as _exc:
+        raise ValueError(f'camera calibration {CALIB_FILE!r}: {_exc}') from _exc
+    if _calib is None:
+        _calib = {}
+    if not isinstance(_calib, dict):
+        raise ValueError(f'camera calibration {CALIB_FILE!r}: expected a mapping at top level')
+    try:
+        if _calib.get('fx') is not None:
+            FX = float(_calib['fx'])
+            HFOV = 2.0 * math.atan((W / 2.0) / FX)
+        if _calib.get('cx') is not None:
+            CX = float(_calib['cx'])
+        if _calib.get('cy') is not None:
+            CY = float(_calib['cy'])
+        if _calib.get('cam_h') is not None:
+            CAM_H = float(_calib['cam_h'])
+        if _calib.get('cam_x') is not None:
+            CAM_X = float(_calib['cam_x'])
+        if _calib.get('pitch') is not None:
+            MOUNT_PITCH = float(_calib['pitch'])
+        if _calib.get('roll') is not None:
+            MOUNT_ROLL = float(_calib['roll'])
+        if _calib.get('dist') is not None:
+            _DIST = tuple(float(v) for v in _calib['dist'])
+    except (TypeError, ValueError, ZeroDivisionError) as _exc:
+        raise ValueError(f'camera calibration {CALIB_FILE!r}: {_exc}') from _exc
 
 RES = 0.005                  # metres per BEV / map cell
 X_NEAR = 0.31                # forward range seen by the camera (from the axle)
 # LF_X_FAR (dev experiments): how far ahead the BEV reaches; the camera sees further
-X_FAR = float(os.environ.get('LF_X_FAR', '0.85'))
-Y_HALF = 0.55
+X_FAR = float(os.environ.get('LF_X_FAR', '1.3'))     # V7 (2026-11-27): wide view, was 0.85
+Y_HALF = float(os.environ.get('LF_Y_HALF', '0.8'))   # V7: wide view, was 0.55   # LF_Y_HALF: half width of the BEV / map write [m]
 BW = int(round(2 * Y_HALF / RES))
 BH = int(round((X_FAR - X_NEAR) / RES))
 
 
+_undistort_maps = {}
+
+
+def undistort(img):
+    """Remove lens distortion when a calibration supplied coefficients; else return img itself."""
+    if not _DIST:
+        return img
+    h, w = img.shape[:2]
+    maps = _undistort_maps.get((h, w))
+    if maps is None:
+        k = np.array([[FX, 0.0, CX], [0.0, FX, CY], [0.0, 0.0, 1.0]], np.float64)
+        maps = cv2.initUndistortRectifyMap(k, np.array(_DIST, np.float64), None, k, (w, h),
+                                           cv2.CV_16SC2)
+        _undistort_maps[(h, w)] = maps
+    return cv2.remap(img, maps[0], maps[1], interpolation=cv2.INTER_LINEAR)
+
+
+def apply_roll(u, v, roll=None):
+    """Pixel (u, v) of a level camera -> pixel of the camera rolled by `roll` [rad] about its
+    optical axis (a rotation of the image about the principal point, fx = fy). Scalars or arrays.
+    roll 0 returns the inputs unchanged."""
+    r = MOUNT_ROLL if roll is None else roll
+    if r == 0.0:
+        return u, v
+    c, s = math.cos(r), math.sin(r)
+    du, dv = u - CX, v - CY
+    return CX + c * du - s * dv, CY + s * du + c * dv
+
+
 def ground_to_image(x, y, theta=0.0):
-    """Ground point in the robot frame -> pixel (u, v); camera pitched up by theta [rad]."""
+    """Ground point in the robot frame -> pixel (u, v); camera pitched up by theta [rad] and
+    rolled by MOUNT_ROLL."""
     xc = x - CAM_X
     zc = xc * math.cos(theta) - CAM_H * math.sin(theta)
-    return CX - FX * y / zc, CY + FX * (xc * math.sin(theta) + CAM_H * math.cos(theta)) / zc
+    return apply_roll(CX - FX * y / zc, CY + FX * (xc * math.sin(theta) + CAM_H * math.cos(theta)) / zc)
 
 
 _GP = [(X_FAR, Y_HALF), (X_FAR, -Y_HALF), (X_NEAR, -Y_HALF), (X_NEAR, Y_HALF)]
@@ -76,6 +147,52 @@ def line_mask(gray, theta=0.0, x_max=X_FAR, thresh_cap=125.0, scale=1.0):
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
 
 
+def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25, kernel2=0,
+                       edge_fill=0):
+    """Gray camera image -> (BEV line mask, BEV validity mask) by local contrast (black-hat).
+
+    The ground brightness around each BEV cell is estimated with a morphological closing over a
+    `kernel`-cell disc (wider than the 2 cm line, 4 cells); a cell is line when it is darker than
+    that local ground by more than `min_diff` grey levels and by more than `rel` of it. Unlike the
+    global threshold (0.62 x median, capped at 125) this keeps working when the whole image gets
+    brighter or darker (auto exposure, gamma), and blobs wider than the kernel (shadows) become
+    their own background instead of a false line.
+    """
+    if scale != 1.0:
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    bev, valid = bev_warp(gray, theta, x_max, scale)
+    return blackhat_bev(bev, valid, kernel, min_diff, rel, kernel2, edge_fill), valid
+
+
+def blackhat_bev(bev, valid, kernel=9, min_diff=30.0, rel=0.25, kernel2=0, edge_fill=0):
+    """The black-hat line test on a BEV grey image (any projection: plane or terrain profile).
+
+    edge_fill: what the closing sees outside the view. 0 = the median ground (no artificial dark
+    border); 1 = the nearest seen pixel, so a dark area cut by the view edge (the floor beyond the
+    mat edge, seen as a thin strip at the far edge) stays wide instead of looking like a thin line."""
+    seen = valid > 0
+    if not seen.any():
+        return np.zeros((BH, BW), np.uint8)
+    fill = bev.copy()
+    if edge_fill and not seen.all():
+        _, lab = cv2.distanceTransformWithLabels((~seen).astype(np.uint8), cv2.DIST_L2, 3,
+                                                 labelType=cv2.DIST_LABEL_PIXEL)
+        vals = np.zeros(int(lab.max()) + 1, bev.dtype)
+        vals[lab[seen]] = bev[seen]
+        fill[~seen] = vals[lab[~seen]]
+    else:
+        fill[~seen] = int(np.median(bev[seen]))   # no artificial dark border at the view edge
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel), int(kernel)))
+    ground = cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc).astype(np.float32)
+    if kernel2 and int(kernel2) > int(kernel):
+        # a second, larger disc for lines wider than the first one can close (kernel 9 = 4.5 cm);
+        # the ground is the brighter of the two estimates, so the narrow test is unchanged
+        disc2 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(kernel2), int(kernel2)))
+        ground = np.maximum(ground, cv2.morphologyEx(fill, cv2.MORPH_CLOSE, disc2).astype(np.float32))
+    diff = ground - fill.astype(np.float32)
+    return (((diff > min_diff) & (diff > rel * ground)) & seen).astype(np.uint8) * 255
+
+
 def remove_wide(mask, max_width_m):
     """Remove connected components of a BEV line mask thicker than max_width_m [m].
 
@@ -101,6 +218,56 @@ def remove_wide(mask, max_width_m):
         if 2.0 * float(dist[component].max()) > limit:
             out[component] = 0
     return out
+
+
+def remove_thin(mask, cells):
+    """Morphological opening of a BEV line mask with a disc of `cells` cells: marks thinner than the
+    disc go (tile seams: a 22 cm grid of 1-4 mm dark joints that the black-hat test reads as lines),
+    the 2 cm (4-cell) line stays. cells <= 1 returns the mask unchanged (bit-identical)."""
+    if int(cells) <= 1:
+        return mask
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(cells), int(cells))))
+
+
+def reject_shaded(line, valid, bgr, theta=0.0, x_max=X_FAR, scale=1.0, ratio=2.5, min_ground=0.06):
+    """Drop line cells that look like shaded mat rather than black paint.
+
+    A shadow darkens the mat but keeps its colour, so its saturation (max-min)/max rises far above
+    the lit mat's; black paint stays near grey. The saturation image is warped like the line mask
+    and line cells above `ratio` x the ground's median saturation are dropped. On a mat without
+    colour (median saturation < min_ground) nothing can be told apart and the mask is returned
+    unchanged. Isaac harsh light (0-255): lit mat ~24, black line ~33, shadow ~87."""
+    if ratio <= 0.0:
+        return line
+    if scale != 1.0:
+        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    mx = bgr.max(axis=2).astype(np.float32)
+    mn = bgr.min(axis=2).astype(np.float32)
+    sat = np.clip(255.0 * (mx - mn) / (mx + 1.0), 0, 255).astype(np.uint8)
+    sbev, _ = bev_warp(sat, theta, x_max, scale)
+    ground = (valid > 0) & (line == 0)
+    if not ground.any():
+        return line
+    g = float(np.median(sbev[ground]))
+    if g < 255.0 * min_ground:
+        return line
+    return np.where(sbev.astype(np.float32) > ratio * g, 0, line).astype(np.uint8)
+
+
+def cut_thick(mask, width_m):
+    """Remove only the parts of a BEV line mask wider than about width_m [m]; thin parts stay.
+
+    An opening with a disc of that diameter keeps what a 2 cm line cannot hold (shadow bands,
+    dark blobs); those parts, grown by one cell, are cut out. Unlike remove_wide() a line crossed
+    by a shadow band keeps its thin pieces on both sides. width_m <= 0 returns the mask unchanged.
+    Harsh-light Isaac replays (stripe shadows): final map precision 0.457 -> 0.564, coverage
+    0.984 -> 0.975; normal random light: precision 0.983 -> 0.990, coverage unchanged (3.5 cm)."""
+    if width_m <= 0.0:
+        return mask
+    k = max(3, int(round(width_m / RES)) | 1)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    wide = cv2.dilate(cv2.morphologyEx(mask, cv2.MORPH_OPEN, disc), np.ones((3, 3), np.uint8))
+    return cv2.bitwise_and(mask, cv2.bitwise_not(wide))
 
 
 def far_band_mask(gray, theta, x0, x1, margin_px=6, thresh_cap=125.0, line_img=None, thin=0.0):

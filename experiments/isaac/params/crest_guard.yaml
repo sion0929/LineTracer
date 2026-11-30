@@ -1,0 +1,15 @@
+# V8 + crest guard: a frame whose own IMU pitch is past steady_pitch_deg while the filtered pitch is
+# still level (tipping over a ramp edge) gets the ramp view (x_far_slope) and no deck model
+# (2026-11-29, Isaac tiles60: false straight line past the arc after the ramp).
+follower_node:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+/**:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true

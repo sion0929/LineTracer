@@ -79,7 +79,8 @@ def surface(link, name, size, pose, color):
             material(part, color)
 
 
-def write_line_mesh(path, lines, height):
+def write_line_mesh(path, lines, height, width=None):
+    width = LINE_WIDTH if width is None else width
     triangles = []
     for points in lines:
         # Shared miter vertices keep the width constant through square corners.
@@ -91,7 +92,7 @@ def write_line_mesh(path, lines, height):
             incoming = unit(x - before[0], y - before[1]) if before else None
             outgoing = unit(after[0] - x, after[1] - y) if after else None
             u, v = incoming or outgoing, outgoing or incoming
-            factor = (LINE_WIDTH / 2) / (1 + u[0] * v[0] + u[1] * v[1])
+            factor = (width / 2) / (1 + u[0] * v[0] + u[1] * v[1])
             nx, ny = -(u[1] + v[1]) * factor, (u[0] + v[0]) * factor
             strip.append(tuple(
                 (px, py, height(px, py) + LINE_LIFT)
@@ -99,14 +100,18 @@ def write_line_mesh(path, lines, height):
             ))
         for (left, right), (next_left, next_right) in zip(strip, strip[1:]):
             triangles.extend(((left, right, next_left), (right, next_right, next_left)))
+    faces = []
+    for a, b, c in triangles:
+        ux, uy, uz = (q - p for p, q in zip(a, b))
+        vx, vy, vz = (q - p for p, q in zip(a, c))
+        normal = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+        length = math.hypot(*normal)
+        if length > 0.0:                      # some widths make zero-area triangles at path ends
+            faces.append((tuple(v / length for v in normal), a, b, c))
     with path.open("wb") as mesh:
-        mesh.write(struct.pack("<80sI", b"Generated track line", len(triangles)))
-        for a, b, c in triangles:
-            ux, uy, uz = (q - p for p, q in zip(a, b))
-            vx, vy, vz = (q - p for p, q in zip(a, c))
-            normal = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
-            length = math.hypot(*normal)
-            mesh.write(struct.pack("<12fH", *(v / length for v in normal), *a, *b, *c, 0))
+        mesh.write(struct.pack("<80sI", b"Generated track line", len(faces)))
+        for normal, a, b, c in faces:
+            mesh.write(struct.pack("<12fH", *normal, *a, *b, *c, 0))
 
 
 def turtle(x, y, heading, program, step=0.02):

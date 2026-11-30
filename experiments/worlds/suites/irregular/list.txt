@@ -1,0 +1,10 @@
+maps/irregular_00.json
+maps/irregular_01.json
+maps/irregular_02.json
+maps/irregular_03.json
+maps/irregular_04.json
+maps/irregular_05.json
+maps/irregular_06.json
+maps/irregular_07.json
+maps/irregular_08.json
+maps/irregular_09.json

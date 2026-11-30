@@ -23,7 +23,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + pkg]),
         ('share/' + pkg, ['package.xml']),
         ('share/' + pkg + '/launch', glob('launch/*.py')),
-        ('share/' + pkg + '/config', glob('config/*.yaml')),
+        ('share/' + pkg + '/config', glob('config/*.yaml') + glob('config/*.xml')),
         ('share/' + pkg + '/worlds', glob('worlds/*.sdf')),
     ] + tree('models', 'models'),
     install_requires=['setuptools'],
@@ -36,5 +36,7 @@ setup(
         'map_node = line_follower.split.map_node:main',
         'planning_node = line_follower.split.planning_node:main',
         'control_node = line_follower.split.control_node:main',
+        # real robot (experiments/jetson/robot.launch.py, docs/REAL_ROBOT_SETUP.md)
+        'csi_camera = line_follower.csi_camera:main',
     ]},
 )

@@ -124,7 +124,7 @@ def ground_to_image_h(x, y, z, theta):
     xc = x - V.CAM_X
     h = V.CAM_H - z
     zc = xc * math.cos(theta) - h * math.sin(theta)
-    return V.CX - V.FX * y / zc, V.CY + V.FX * (xc * math.sin(theta) + h * math.cos(theta)) / zc
+    return V.apply_roll(V.CX - V.FX * y / zc, V.CY + V.FX * (xc * math.sin(theta) + h * math.cos(theta)) / zc)
 
 
 def bev_profile(gray, theta, prof, x_max=V.X_FAR):
@@ -136,19 +136,28 @@ def bev_profile(gray, theta, prof, x_max=V.X_FAR):
     zc = xc * c - h * s                                     # (BH,)
     vv = V.CY + V.FX * (xc * s + h * c) / zc
     uu = V.CX - V.FX * _YS[None, :] / zc[:, None]
-    map_x = uu.astype(np.float32)
-    map_y = np.repeat(vv[:, None], V.BW, axis=1).astype(np.float32)
+    if V.MOUNT_ROLL != 0.0:
+        uu, vv = V.apply_roll(uu, np.repeat(vv[:, None], V.BW, axis=1))
+        map_x, map_y = uu.astype(np.float32), vv.astype(np.float32)
+    else:
+        map_x = uu.astype(np.float32)
+        map_y = np.repeat(vv[:, None], V.BW, axis=1).astype(np.float32)
     bev = cv2.remap(gray, map_x, map_y, cv2.INTER_LINEAR, borderValue=0)
     valid = ((map_x >= 0) & (map_x <= V.W - 1) & (map_y >= 0) & (map_y <= V.H - 1)
              & (zc[:, None] > 0.05) & (_XS[:, None] <= x_max))
     return bev, (valid * 255).astype(np.uint8)
 
 
-def line_mask_profile(gray, theta, prof, x_max=V.X_FAR, thresh_cap=125.0):
+def line_mask_profile(gray, theta, prof, x_max=V.X_FAR, thresh_cap=125.0, blackhat=None):
+    """Line mask on the terrain-profile BEV. blackhat: None = the global threshold (V0-V7 hill
+    path), or a dict of vision.blackhat_bev arguments to use the same local-contrast test as on the
+    plane (rule.method blackhat + hill_blackhat)."""
     bev, valid = bev_profile(gray, theta, prof, x_max)
     seen = valid > 0
     if not seen.any():
         return np.zeros((V.BH, V.BW), np.uint8), valid
+    if blackhat is not None:
+        return V.blackhat_bev(bev, valid, **blackhat), valid
     t = min(thresh_cap, 0.62 * float(np.median(bev[seen])))
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
 

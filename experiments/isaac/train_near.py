@@ -143,8 +143,39 @@ class V4(nn.Module):
         return logits + self.refine(torch.cat((image, logits), dim=1)), 0.10 + 1.45 * depth.sigmoid()
 
 
+def photometric(rgb, rng):
+    """Real-camera image defects the rule detector breaks on (exposure / gamma) plus sensor noise,
+    motion blur, vignetting, JPEG loss and white balance; labels stay unchanged."""
+    img = rgb.astype(np.float32) / 255.0
+    if rng.random() < 0.7:
+        img = img ** rng.uniform(0.5, 1.8)                                  # gamma
+    if rng.random() < 0.7:
+        img = img * rng.uniform(0.6, 1.5)                                   # exposure / gain
+    if rng.random() < 0.4:
+        img = img * rng.uniform(0.85, 1.15, size=3)                         # white balance
+    if rng.random() < 0.3:
+        h, w = img.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w]
+        r2 = ((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2
+        img = img * (1.0 - rng.uniform(0.0, 0.35) * r2)[..., None]          # vignetting
+    img = np.clip(img * 255.0, 0, 255)
+    if rng.random() < 0.3:
+        k = int(rng.integers(3, 14))
+        kern = np.zeros((k, k), np.float32)
+        kern[k // 2, :] = 1.0 / k
+        img = cv2.filter2D(img, -1, kern)                                   # motion blur (turning)
+    if rng.random() < 0.5:
+        img = img + rng.normal(0, rng.uniform(2, 15), img.shape)            # sensor noise
+    img = np.clip(img, 0, 255).astype(np.uint8)
+    if rng.random() < 0.3:
+        ok, buf = cv2.imencode('.jpg', img[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(30, 95))])
+        img = cv2.imdecode(buf, cv2.IMREAD_COLOR)[:, :, ::-1]
+    return np.ascontiguousarray(img)
+
+
 class Samples(Dataset):
-    def __init__(self, path):
+    def __init__(self, path, augment=False):
+        self.augment = augment
         self.frames = []
         for summary in sorted(path.glob("*/summary.json")):
             folder = summary.parent
@@ -183,6 +214,8 @@ class Samples(Dataset):
                 raise ValueError(f"Incomplete Gazebo frame {folder / name}")
             rgb, classes = cv2.cvtColor(image, cv2.COLOR_BGR2RGB), mask
             depth = mm.astype(np.float32) / 1000 if mm is not None else np.zeros_like(mask, dtype=np.float32)
+        if self.augment:
+            rgb = photometric(rgb, np.random.default_rng())
         rgb = cv2.resize(rgb, SIZE, interpolation=cv2.INTER_AREA)
         line = cv2.resize(classes, SIZE, interpolation=cv2.INTER_NEAREST) == 1
         depth = cv2.resize(depth, SIZE, interpolation=cv2.INTER_NEAREST)
@@ -315,6 +348,7 @@ def main():
     parser.add_argument("--fp-weight", type=float, default=1.)
     parser.add_argument("--ohem-ratio", type=float, default=0.)
     parser.add_argument("--boundary-band", type=int, default=0)
+    parser.add_argument("--photometric", action="store_true", help="exposure/gamma/noise/blur/vignette/JPEG augmentation on training frames")
     parser.add_argument("--max-train-steps", type=int)
     parser.add_argument("--max-val-steps", type=int)
     args = parser.parse_args()
@@ -330,8 +364,8 @@ def main():
     cv2.setNumThreads(1)
     device = torch.device(args.device)
     primary, *extras = args.data or [DATASET]
-    training = ConcatDataset([Samples(primary / args.train_split)] + [
-        Samples(root / "train" if (root / "train").is_dir() else root) for root in extras
+    training = ConcatDataset([Samples(primary / args.train_split, augment=args.photometric)] + [
+        Samples(root / "train" if (root / "train").is_dir() else root, augment=args.photometric) for root in extras
     ])
     validation = Samples(primary / "val")
     options = dict(batch_size=args.batch, num_workers=args.workers, pin_memory=device.type == "cuda",

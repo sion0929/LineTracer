@@ -1,0 +1,221 @@
+[INFO] [launch]: All log files can be found below /home/a/.ros/log/2026-11-27-11-39-41-044696-localhost.localdomain-18231
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [perception_node-1]: process started with pid [18235]
+[INFO] [map_node-2]: process started with pid [18236]
+[INFO] [planning_node-3]: process started with pid [18237]
+[INFO] [control_node-4]: process started with pid [18238]
+[map_node-2] [INFO] [1795747183.988939208] [map_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[perception_node-1] [INFO] [1795747183.991091464] [perception_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[control_node-4] [INFO] [1795747183.991265320] [control_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[planning_node-3] [INFO] [1795747184.009444808] [planning_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[control_node-4] [INFO] [1795747184.104297064] [control_node]: control node started (controller=rule)
+[planning_node-3] [INFO] [1795747184.104516904] [planning_node]: planning node started (planner=rule)
+[map_node-2] [INFO] [1795747184.119380136] [map_node]: map node started (map_mode=legacy)
+[perception_node-1] [INFO] [1795747184.135461576] [perception_node]: perception node started (perception=rule)
+[map_node-2] [INFO] [1795747193.965425896] [map_node]: callback ms: full_patch n=9 p50=0.02 p95=0.02 | occupancy n=19 p50=0.01 p95=0.02
+[control_node-4] [INFO] [1795747193.965425096] [control_node]: callback ms: control n=492 p50=0.00 p95=0.01
+[control_node-4] [INFO] [1795747203.965610184] [control_node]: callback ms: path n=192 p50=0.11 p95=0.17 | pose n=275 p50=0.04 p95=0.06 | control n=500 p50=1.33 p95=1.80
+[perception_node-1] [INFO] [1795747203.965542920] [perception_node]: callback ms: image n=193 p50=10.75 p95=11.92 | odom n=275 p50=0.97 p95=1.36
+[map_node-2] [INFO] [1795747203.978218152] [map_node]: callback ms: frame n=193 p50=10.08 p95=12.13 | full_patch n=10 p50=2.12 p95=3.54 | occupancy n=20 p50=0.07 p95=0.14
+[planning_node-3] [INFO] [1795747203.984701800] [planning_node]: callback ms: patch n=202 p50=3.09 p95=3.90 | pose n=276 p50=0.03 p95=0.04
+[perception_node-1] [INFO] [1795747213.964878760] [perception_node]: callback ms: image n=207 p50=10.65 p95=11.85 | odom n=300 p50=0.90 p95=1.34
+[control_node-4] [INFO] [1795747213.964879496] [control_node]: callback ms: path n=208 p50=0.11 p95=0.16 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.30 p95=1.70
+[map_node-2] [INFO] [1795747213.964879464] [map_node]: callback ms: frame n=207 p50=10.27 p95=11.38 | full_patch n=10 p50=2.12 p95=7.21 | occupancy n=20 p50=0.07 p95=0.08
+[planning_node-3] [INFO] [1795747213.985048584] [planning_node]: callback ms: patch n=217 p50=3.22 p95=3.96 | pose n=300 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747223.965161864] [perception_node]: callback ms: image n=206 p50=10.54 p95=11.82 | odom n=300 p50=0.99 p95=1.31
+[control_node-4] [INFO] [1795747223.965450248] [control_node]: callback ms: path n=205 p50=0.10 p95=0.16 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.19 p95=1.68
+[map_node-2] [INFO] [1795747223.972429992] [map_node]: callback ms: frame n=206 p50=10.00 p95=11.28 | full_patch n=10 p50=2.41 p95=3.67 | occupancy n=20 p50=0.07 p95=0.08
+[planning_node-3] [INFO] [1795747223.984871048] [planning_node]: callback ms: patch n=216 p50=3.14 p95=3.90 | pose n=300 p50=0.03 p95=0.04
+[perception_node-1] [INFO] [1795747233.965354184] [perception_node]: callback ms: image n=184 p50=10.71 p95=11.63 | odom n=299 p50=0.93 p95=1.33
+[control_node-4] [INFO] [1795747233.965435304] [control_node]: callback ms: path n=184 p50=0.11 p95=0.16 | pose n=299 p50=0.04 p95=0.06 | control n=500 p50=1.23 p95=1.67
+[map_node-2] [INFO] [1795747233.968489992] [map_node]: callback ms: frame n=184 p50=10.30 p95=11.41 | full_patch n=10 p50=2.19 p95=2.83 | occupancy n=20 p50=0.07 p95=0.09
+[planning_node-3] [INFO] [1795747233.985154024] [planning_node]: callback ms: patch n=194 p50=3.13 p95=3.90 | pose n=299 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747243.965479208] [perception_node]: callback ms: image n=213 p50=10.52 p95=11.76 | odom n=300 p50=0.93 p95=1.30
+[control_node-4] [INFO] [1795747243.965490472] [control_node]: callback ms: path n=213 p50=0.11 p95=0.15 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.23 p95=1.61
+[map_node-2] [INFO] [1795747243.975688008] [map_node]: callback ms: frame n=213 p50=10.20 p95=11.43 | full_patch n=10 p50=2.17 p95=2.84 | occupancy n=20 p50=0.07 p95=0.08
+[planning_node-3] [INFO] [1795747243.984838472] [planning_node]: callback ms: patch n=223 p50=3.07 p95=3.80 | pose n=300 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747253.965258376] [perception_node]: callback ms: image n=185 p50=10.97 p95=11.84 | odom n=300 p50=0.90 p95=1.32
+[control_node-4] [INFO] [1795747253.965817096] [control_node]: callback ms: path n=185 p50=0.11 p95=0.16 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.23 p95=1.66
+[map_node-2] [INFO] [1795747253.971332776] [map_node]: callback ms: frame n=185 p50=10.18 p95=11.43 | full_patch n=10 p50=2.47 p95=3.42 | occupancy n=20 p50=0.07 p95=0.09
+[planning_node-3] [INFO] [1795747253.983709608] [planning_node]: callback ms: patch n=195 p50=3.23 p95=3.88 | pose n=300 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747263.965350824] [perception_node]: callback ms: image n=221 p50=10.23 p95=11.79 | odom n=299 p50=1.03 p95=1.34
+[control_node-4] [INFO] [1795747263.965599624] [control_node]: callback ms: path n=221 p50=0.10 p95=0.15 | pose n=299 p50=0.04 p95=0.05 | control n=500 p50=1.25 p95=1.65
+[map_node-2] [INFO] [1795747263.976642664] [map_node]: callback ms: frame n=221 p50=9.91 p95=11.59 | full_patch n=10 p50=2.30 p95=3.19 | occupancy n=20 p50=0.07 p95=1.38
+[planning_node-3] [INFO] [1795747263.985658504] [planning_node]: callback ms: patch n=231 p50=2.97 p95=3.72 | pose n=298 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747273.965375240] [perception_node]: callback ms: image n=186 p50=10.80 p95=11.91 | odom n=300 p50=0.90 p95=1.31
+[control_node-4] [INFO] [1795747273.966293672] [control_node]: callback ms: path n=186 p50=0.11 p95=0.17 | pose n=300 p50=0.04 p95=0.06 | control n=500 p50=1.27 p95=1.79
+[map_node-2] [INFO] [1795747273.973339176] [map_node]: callback ms: frame n=186 p50=10.01 p95=11.54 | full_patch n=10 p50=2.31 p95=2.72 | occupancy n=20 p50=0.07 p95=0.08
+[planning_node-3] [INFO] [1795747273.985614664] [planning_node]: callback ms: patch n=196 p50=3.19 p95=4.17 | pose n=301 p50=0.03 p95=0.04
+[map_node-2] [INFO] [1795747283.965170536] [map_node]: callback ms: frame n=221 p50=9.64 p95=11.24 | full_patch n=10 p50=2.24 p95=6.07 | occupancy n=20 p50=0.07 p95=0.09
+[control_node-4] [INFO] [1795747283.965234920] [control_node]: callback ms: path n=222 p50=0.09 p95=0.14 | pose n=300 p50=0.04 p95=0.06 | control n=500 p50=1.24 p95=1.67
+[perception_node-1] [INFO] [1795747283.965165512] [perception_node]: callback ms: image n=221 p50=10.17 p95=11.76 | odom n=300 p50=0.97 p95=1.28
+[planning_node-3] [INFO] [1795747283.984753000] [planning_node]: callback ms: patch n=231 p50=2.93 p95=3.63 | pose n=300 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747293.965629864] [perception_node]: callback ms: image n=217 p50=10.21 p95=11.99 | odom n=300 p50=0.91 p95=1.35
+[control_node-4] [INFO] [1795747293.965713128] [control_node]: callback ms: path n=216 p50=0.10 p95=0.15 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.27 p95=1.67
+[map_node-2] [INFO] [1795747293.973800744] [map_node]: callback ms: frame n=217 p50=10.04 p95=11.33 | full_patch n=10 p50=2.12 p95=2.76 | occupancy n=20 p50=0.07 p95=0.08
+[planning_node-3] [INFO] [1795747293.985019912] [planning_node]: callback ms: patch n=227 p50=3.02 p95=3.57 | pose n=300 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747303.965349544] [perception_node]: callback ms: image n=181 p50=10.73 p95=11.86 | odom n=300 p50=0.91 p95=1.26
+[control_node-4] [INFO] [1795747303.965542408] [control_node]: callback ms: path n=181 p50=0.11 p95=0.17 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.22 p95=1.69
+[map_node-2] [INFO] [1795747303.970321224] [map_node]: callback ms: frame n=181 p50=10.31 p95=11.57 | full_patch n=10 p50=2.11 p95=3.72 | occupancy n=20 p50=0.06 p95=0.09
+[planning_node-3] [INFO] [1795747303.984955528] [planning_node]: callback ms: patch n=191 p50=3.13 p95=3.89 | pose n=300 p50=0.03 p95=0.04
+[perception_node-1] [INFO] [1795747313.965398568] [perception_node]: callback ms: image n=210 p50=10.42 p95=11.92 | odom n=300 p50=0.99 p95=1.30
+[control_node-4] [INFO] [1795747313.965681128] [control_node]: callback ms: path n=210 p50=0.11 p95=0.16 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.29 p95=1.69
+[map_node-2] [INFO] [1795747313.971638248] [map_node]: callback ms: frame n=210 p50=9.96 p95=11.31 | full_patch n=10 p50=2.33 p95=2.89 | occupancy n=20 p50=0.07 p95=0.09
+[planning_node-3] [INFO] [1795747313.984796680] [planning_node]: callback ms: patch n=220 p50=3.00 p95=4.20 | pose n=300 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747323.965157608] [perception_node]: callback ms: image n=201 p50=10.47 p95=11.85 | odom n=299 p50=0.96 p95=1.26
+[control_node-4] [INFO] [1795747323.965289288] [control_node]: callback ms: path n=201 p50=0.11 p95=0.16 | pose n=299 p50=0.04 p95=0.06 | control n=500 p50=1.28 p95=1.72
+[map_node-2] [INFO] [1795747323.971879080] [map_node]: callback ms: frame n=201 p50=10.08 p95=11.52 | full_patch n=10 p50=2.45 p95=2.72 | occupancy n=20 p50=0.07 p95=0.08
+[planning_node-3] [INFO] [1795747323.983391208] [planning_node]: callback ms: patch n=211 p50=3.06 p95=3.74 | pose n=299 p50=0.03 p95=0.04
+[perception_node-1] [INFO] [1795747333.965309896] [perception_node]: callback ms: image n=210 p50=10.70 p95=11.66 | odom n=299 p50=0.87 p95=1.29
+[control_node-4] [INFO] [1795747333.965631272] [control_node]: callback ms: path n=210 p50=0.10 p95=0.15 | pose n=299 p50=0.04 p95=0.05 | control n=500 p50=1.22 p95=1.62
+[map_node-2] [INFO] [1795747333.972495528] [map_node]: callback ms: frame n=210 p50=10.27 p95=11.26 | full_patch n=10 p50=2.23 p95=3.13 | occupancy n=20 p50=0.07 p95=0.09
+[planning_node-3] [INFO] [1795747333.984827336] [planning_node]: callback ms: patch n=220 p50=3.11 p95=3.92 | pose n=299 p50=0.03 p95=0.03
+[perception_node-1] [INFO] [1795747343.965144168] [perception_node]: callback ms: image n=222 p50=10.52 p95=11.55 | odom n=300 p50=0.94 p95=1.36
+[control_node-4] [INFO] [1795747343.965226216] [control_node]: callback ms: path n=223 p50=0.11 p95=0.16 | pose n=300 p50=0.04 p95=0.05 | control n=500 p50=1.31 p95=1.69
+[map_node-2] [INFO] [1795747343.965151592] [map_node]: callback ms: frame n=222 p50=10.15 p95=11.41 | full_patch n=10 p50=2.31 p95=3.48 | occupancy n=20 p50=0.07 p95=0.11
+[planning_node-3] [INFO] [1795747343.985671208] [planning_node]: callback ms: patch n=232 p50=3.08 p95=3.90 | pose n=300 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795747353.964902440] [control_node]: callback ms: path n=22 p50=0.11 p95=0.16 | pose n=26 p50=0.04 p95=0.06 | control n=500 p50=0.51 p95=1.44
+[map_node-2] [INFO] [1795747353.964917800] [map_node]: callback ms: frame n=22 p50=9.73 p95=11.24 | full_patch n=10 p50=1.74 p95=2.35 | occupancy n=20 p50=0.03 p95=0.08
+[perception_node-1] [INFO] [1795747353.964920776] [perception_node]: callback ms: image n=22 p50=10.10 p95=11.68 | odom n=26 p50=0.89 p95=1.21
+[planning_node-3] [INFO] [1795747353.984418120] [planning_node]: callback ms: patch n=32 p50=2.99 p95=4.13 | pose n=25 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747363.964910056] [control_node]: callback ms: control n=500 p50=0.50 p95=0.62
+[map_node-2] [INFO] [1795747363.964907720] [map_node]: callback ms: full_patch n=10 p50=1.72 p95=1.81 | occupancy n=20 p50=0.03 p95=0.04
+[planning_node-3] [INFO] [1795747363.984356424] [planning_node]: callback ms: patch n=10 p50=0.65 p95=0.71
+[control_node-4] [INFO] [1795747373.965221160] [control_node]: callback ms: control n=500 p50=0.51 p95=0.62
+[map_node-2] [INFO] [1795747373.965251144] [map_node]: callback ms: full_patch n=10 p50=1.64 p95=1.80 | occupancy n=20 p50=0.03 p95=0.03
+[planning_node-3] [INFO] [1795747373.984621032] [planning_node]: callback ms: patch n=10 p50=0.63 p95=0.69
+[map_node-2] [INFO] [1795747383.965012008] [map_node]: callback ms: full_patch n=10 p50=1.79 p95=1.90 | occupancy n=20 p50=0.03 p95=0.05
+[control_node-4] [INFO] [1795747383.964996968] [control_node]: callback ms: control n=500 p50=0.51 p95=0.66
+[planning_node-3] [INFO] [1795747383.984938856] [planning_node]: callback ms: patch n=10 p50=0.63 p95=0.75
+[map_node-2] [INFO] [1795747393.964931208] [map_node]: callback ms: full_patch n=10 p50=1.78 p95=2.18 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747393.964936200] [control_node]: callback ms: control n=500 p50=0.50 p95=0.65
+[planning_node-3] [INFO] [1795747393.984529544] [planning_node]: callback ms: patch n=10 p50=0.67 p95=0.95
+[map_node-2] [INFO] [1795747403.964938024] [map_node]: callback ms: full_patch n=10 p50=1.69 p95=1.94 | occupancy n=20 p50=0.03 p95=0.05
+[control_node-4] [INFO] [1795747403.964928104] [control_node]: callback ms: control n=500 p50=0.49 p95=0.62
+[planning_node-3] [INFO] [1795747403.984566216] [planning_node]: callback ms: patch n=10 p50=0.76 p95=0.89
+[control_node-4] [INFO] [1795747413.965018152] [control_node]: callback ms: control n=500 p50=0.49 p95=0.63
+[map_node-2] [INFO] [1795747413.965019432] [map_node]: callback ms: full_patch n=10 p50=1.70 p95=1.84 | occupancy n=20 p50=0.03 p95=0.04
+[planning_node-3] [INFO] [1795747413.984725512] [planning_node]: callback ms: patch n=10 p50=0.73 p95=0.87
+[map_node-2] [INFO] [1795747423.964943784] [map_node]: callback ms: full_patch n=10 p50=1.80 p95=2.52 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747423.964951016] [control_node]: callback ms: control n=500 p50=0.49 p95=0.67
+[planning_node-3] [INFO] [1795747423.986284520] [planning_node]: callback ms: patch n=10 p50=0.85 p95=3.05
+[control_node-4] [INFO] [1795747433.964878664] [control_node]: callback ms: control n=500 p50=0.49 p95=0.68
+[map_node-2] [INFO] [1795747433.964875496] [map_node]: callback ms: full_patch n=10 p50=1.79 p95=2.12 | occupancy n=20 p50=0.03 p95=0.06
+[planning_node-3] [INFO] [1795747433.984669000] [planning_node]: callback ms: patch n=10 p50=0.80 p95=0.87
+[map_node-2] [INFO] [1795747443.964918664] [map_node]: callback ms: full_patch n=10 p50=1.74 p95=1.92 | occupancy n=20 p50=0.03 p95=0.05
+[control_node-4] [INFO] [1795747443.964932648] [control_node]: callback ms: control n=500 p50=0.49 p95=0.63
+[planning_node-3] [INFO] [1795747443.984574248] [planning_node]: callback ms: patch n=10 p50=0.79 p95=0.85
+[map_node-2] [INFO] [1795747453.965071432] [map_node]: callback ms: full_patch n=10 p50=1.69 p95=1.96 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747453.965070120] [control_node]: callback ms: control n=500 p50=0.50 p95=0.67
+[planning_node-3] [INFO] [1795747453.984661672] [planning_node]: callback ms: patch n=10 p50=0.77 p95=0.95
+[map_node-2] [INFO] [1795747463.965209192] [map_node]: callback ms: full_patch n=10 p50=1.66 p95=2.01 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747463.965212776] [control_node]: callback ms: control n=500 p50=0.49 p95=0.65
+[planning_node-3] [INFO] [1795747463.984782216] [planning_node]: callback ms: patch n=10 p50=0.81 p95=0.98
+[map_node-2] [INFO] [1795747473.964909128] [map_node]: callback ms: full_patch n=10 p50=1.76 p95=2.20 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747473.964898376] [control_node]: callback ms: control n=500 p50=0.48 p95=0.60
+[planning_node-3] [INFO] [1795747473.984576712] [planning_node]: callback ms: patch n=10 p50=0.79 p95=1.02
+[control_node-4] [INFO] [1795747483.965324104] [control_node]: callback ms: control n=500 p50=0.49 p95=0.60
+[map_node-2] [INFO] [1795747483.965700200] [map_node]: callback ms: full_patch n=10 p50=1.71 p95=1.94 | occupancy n=20 p50=0.03 p95=0.04
+[planning_node-3] [INFO] [1795747483.985077192] [planning_node]: callback ms: patch n=10 p50=0.83 p95=0.94
+[control_node-4] [INFO] [1795747493.964884520] [control_node]: callback ms: control n=500 p50=0.48 p95=0.60
+[map_node-2] [INFO] [1795747493.964885768] [map_node]: callback ms: full_patch n=10 p50=1.76 p95=2.18 | occupancy n=20 p50=0.03 p95=0.05
+[planning_node-3] [INFO] [1795747493.984500424] [planning_node]: callback ms: patch n=10 p50=0.83 p95=1.01
+[map_node-2] [INFO] [1795747503.965054888] [map_node]: callback ms: full_patch n=10 p50=1.78 p95=2.19 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747503.965056712] [control_node]: callback ms: control n=500 p50=0.50 p95=0.63
+[planning_node-3] [INFO] [1795747503.984429288] [planning_node]: callback ms: patch n=10 p50=0.84 p95=0.94
+[control_node-4] [INFO] [1795747513.964981064] [control_node]: callback ms: control n=500 p50=0.49 p95=0.60
+[map_node-2] [INFO] [1795747513.964971848] [map_node]: callback ms: full_patch n=10 p50=1.80 p95=2.14 | occupancy n=20 p50=0.03 p95=0.07
+[planning_node-3] [INFO] [1795747513.984418472] [planning_node]: callback ms: patch n=10 p50=0.87 p95=0.96
+[map_node-2] [INFO] [1795747523.964963176] [map_node]: callback ms: full_patch n=10 p50=1.72 p95=2.16 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747523.964963272] [control_node]: callback ms: control n=500 p50=0.50 p95=0.62
+[planning_node-3] [INFO] [1795747523.984414856] [planning_node]: callback ms: patch n=10 p50=0.82 p95=0.95
+[map_node-2] [INFO] [1795747533.964992136] [map_node]: callback ms: full_patch n=10 p50=1.69 p95=1.85 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747533.964990760] [control_node]: callback ms: control n=500 p50=0.49 p95=0.61
+[planning_node-3] [INFO] [1795747533.984431528] [planning_node]: callback ms: patch n=10 p50=0.78 p95=0.89
+[map_node-2] [INFO] [1795747543.965056264] [map_node]: callback ms: full_patch n=10 p50=1.79 p95=2.14 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747543.965057032] [control_node]: callback ms: control n=500 p50=0.50 p95=0.64
+[planning_node-3] [INFO] [1795747543.984428296] [planning_node]: callback ms: patch n=10 p50=0.88 p95=1.00
+[map_node-2] [INFO] [1795747553.965035752] [map_node]: callback ms: full_patch n=10 p50=1.73 p95=2.18 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747553.965023752] [control_node]: callback ms: control n=500 p50=0.50 p95=0.60
+[planning_node-3] [INFO] [1795747553.984501928] [planning_node]: callback ms: patch n=10 p50=0.84 p95=0.96
+[map_node-2] [INFO] [1795747563.964917800] [map_node]: callback ms: full_patch n=10 p50=1.75 p95=2.12 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747563.964917608] [control_node]: callback ms: control n=500 p50=0.50 p95=0.60
+[planning_node-3] [INFO] [1795747563.984464968] [planning_node]: callback ms: patch n=10 p50=0.87 p95=0.97
+[map_node-2] [INFO] [1795747573.964945000] [map_node]: callback ms: full_patch n=10 p50=1.71 p95=2.25 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747573.964943528] [control_node]: callback ms: control n=500 p50=0.50 p95=0.61
+[planning_node-3] [INFO] [1795747573.984232072] [planning_node]: callback ms: patch n=10 p50=0.67 p95=0.84
+[control_node-4] [INFO] [1795747583.964990088] [control_node]: callback ms: control n=500 p50=0.50 p95=0.61
+[map_node-2] [INFO] [1795747583.964972488] [map_node]: callback ms: full_patch n=10 p50=1.76 p95=1.94 | occupancy n=20 p50=0.03 p95=0.03
+[planning_node-3] [INFO] [1795747583.984536456] [planning_node]: callback ms: patch n=10 p50=0.63 p95=0.72
+[control_node-4] [INFO] [1795747593.965008040] [control_node]: callback ms: control n=500 p50=0.50 p95=0.59
+[map_node-2] [INFO] [1795747593.965012488] [map_node]: callback ms: full_patch n=10 p50=1.77 p95=1.90 | occupancy n=20 p50=0.03 p95=0.04
+[planning_node-3] [INFO] [1795747593.984240456] [planning_node]: callback ms: patch n=10 p50=0.69 p95=0.74
+[map_node-2] [INFO] [1795747603.964962280] [map_node]: callback ms: full_patch n=10 p50=1.85 p95=2.15 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747603.964958216] [control_node]: callback ms: control n=500 p50=0.50 p95=0.62
+[planning_node-3] [INFO] [1795747603.984238504] [planning_node]: callback ms: patch n=10 p50=0.67 p95=0.75
+[map_node-2] [INFO] [1795747613.964954600] [map_node]: callback ms: full_patch n=10 p50=1.73 p95=1.81 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747613.965003432] [control_node]: callback ms: control n=500 p50=0.50 p95=0.60
+[planning_node-3] [INFO] [1795747613.984548744] [planning_node]: callback ms: patch n=10 p50=0.60 p95=0.66
+[control_node-4] [INFO] [1795747623.965000360] [control_node]: callback ms: control n=500 p50=0.50 p95=0.59
+[map_node-2] [INFO] [1795747623.964980616] [map_node]: callback ms: full_patch n=10 p50=1.74 p95=1.91 | occupancy n=20 p50=0.03 p95=0.03
+[planning_node-3] [INFO] [1795747623.984279080] [planning_node]: callback ms: patch n=10 p50=0.68 p95=0.72
+[map_node-2] [INFO] [1795747633.965116968] [map_node]: callback ms: full_patch n=10 p50=1.74 p95=2.20 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747633.965133224] [control_node]: callback ms: control n=500 p50=0.49 p95=0.61
+[planning_node-3] [INFO] [1795747633.984227880] [planning_node]: callback ms: patch n=10 p50=0.62 p95=0.70
+[map_node-2] [INFO] [1795747643.965000328] [map_node]: callback ms: full_patch n=10 p50=1.70 p95=1.85 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747643.964998952] [control_node]: callback ms: control n=500 p50=0.49 p95=0.62
+[planning_node-3] [INFO] [1795747643.984274504] [planning_node]: callback ms: patch n=10 p50=0.50 p95=0.63
+[map_node-2] [INFO] [1795747653.965073256] [map_node]: callback ms: full_patch n=10 p50=1.74 p95=1.89 | occupancy n=20 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795747653.965073544] [control_node]: callback ms: control n=500 p50=0.49 p95=0.60
+[planning_node-3] [INFO] [1795747653.984229672] [planning_node]: callback ms: patch n=10 p50=0.63 p95=0.74
+[map_node-2] [INFO] [1795747663.965032552] [map_node]: callback ms: full_patch n=10 p50=1.83 p95=2.24 | occupancy n=20 p50=0.03 p95=0.05
+[control_node-4] [INFO] [1795747663.965034280] [control_node]: callback ms: control n=500 p50=0.49 p95=0.62
+[planning_node-3] [INFO] [1795747663.984882504] [planning_node]: callback ms: patch n=10 p50=0.73 p95=1.02
+[map_node-2] [INFO] [1795747673.965007048] [map_node]: callback ms: full_patch n=10 p50=1.88 p95=2.27 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747673.965005640] [control_node]: callback ms: control n=500 p50=0.50 p95=0.61
+[planning_node-3] [INFO] [1795747673.984332296] [planning_node]: callback ms: patch n=10 p50=0.69 p95=0.93
+[map_node-2] [INFO] [1795747683.964935592] [map_node]: callback ms: full_patch n=10 p50=1.83 p95=2.26 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747683.964931688] [control_node]: callback ms: control n=500 p50=0.50 p95=0.60
+[planning_node-3] [INFO] [1795747683.984244808] [planning_node]: callback ms: patch n=10 p50=0.59 p95=0.76
+[control_node-4] [INFO] [1795747693.964949960] [control_node]: callback ms: control n=500 p50=0.50 p95=0.61
+[map_node-2] [INFO] [1795747693.964944808] [map_node]: callback ms: full_patch n=10 p50=1.83 p95=2.15 | occupancy n=20 p50=0.03 p95=0.06
+[planning_node-3] [INFO] [1795747693.984832776] [planning_node]: callback ms: patch n=10 p50=0.65 p95=0.80
+[control_node-4] [INFO] [1795747703.964990344] [control_node]: callback ms: control n=500 p50=0.50 p95=0.59
+[map_node-2] [INFO] [1795747703.964991784] [map_node]: callback ms: full_patch n=10 p50=1.75 p95=1.86 | occupancy n=20 p50=0.03 p95=0.05
+[planning_node-3] [INFO] [1795747703.984508456] [planning_node]: callback ms: patch n=10 p50=0.58 p95=0.67
+[map_node-2] [INFO] [1795747713.964923496] [map_node]: callback ms: full_patch n=10 p50=1.77 p95=1.89 | occupancy n=20 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795747713.964908008] [control_node]: callback ms: control n=500 p50=0.49 p95=0.61
+[planning_node-3] [INFO] [1795747713.984208104] [planning_node]: callback ms: patch n=10 p50=0.64 p95=0.68
+[map_node-2] [INFO] [1795747723.965110664] [map_node]: callback ms: full_patch n=10 p50=1.79 p95=1.92 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747723.965089224] [control_node]: callback ms: control n=500 p50=0.49 p95=0.61
+[planning_node-3] [INFO] [1795747723.984812200] [planning_node]: callback ms: patch n=10 p50=0.59 p95=0.71
+[map_node-2] [INFO] [1795747733.964969320] [map_node]: callback ms: full_patch n=10 p50=1.72 p95=1.87 | occupancy n=20 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795747733.964967464] [control_node]: callback ms: control n=500 p50=0.50 p95=0.60
+[planning_node-3] [INFO] [1795747733.984228232] [planning_node]: callback ms: patch n=10 p50=0.59 p95=0.63
+[control_node-4] [INFO] [1795747743.964931240] [control_node]: callback ms: control n=500 p50=0.49 p95=0.59
+[map_node-2] [INFO] [1795747743.964932136] [map_node]: callback ms: full_patch n=10 p50=1.78 p95=1.90 | occupancy n=20 p50=0.03 p95=0.04
+[planning_node-3] [INFO] [1795747743.984228712] [planning_node]: callback ms: patch n=10 p50=0.63 p95=0.72
+[map_node-2] [INFO] [1795747753.964997256] [map_node]: callback ms: full_patch n=10 p50=1.76 p95=2.18 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747753.965001672] [control_node]: callback ms: control n=500 p50=0.49 p95=0.61
+[planning_node-3] [INFO] [1795747753.984352360] [planning_node]: callback ms: patch n=10 p50=0.65 p95=0.74
+[map_node-2] [INFO] [1795747763.964929480] [map_node]: callback ms: full_patch n=10 p50=1.70 p95=1.93 | occupancy n=20 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795747763.964928776] [control_node]: callback ms: control n=500 p50=0.49 p95=0.60
+[planning_node-3] [INFO] [1795747763.984856008] [planning_node]: callback ms: patch n=10 p50=0.66 p95=0.70
+[map_node-2] [INFO] [1795747773.964922920] [map_node]: callback ms: full_patch n=10 p50=1.77 p95=1.89 | occupancy n=20 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795747773.964926504] [control_node]: callback ms: control n=500 p50=0.49 p95=0.60
+[planning_node-3] [INFO] [1795747773.984262280] [planning_node]: callback ms: patch n=10 p50=0.52 p95=0.65
+[map_node-2] [INFO] [1795747783.964970344] [map_node]: callback ms: full_patch n=10 p50=1.83 p95=2.20 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747783.964967496] [control_node]: callback ms: control n=500 p50=0.50 p95=0.61
+[planning_node-3] [INFO] [1795747783.984252072] [planning_node]: callback ms: patch n=10 p50=0.67 p95=0.75
+[map_node-2] [INFO] [1795747793.964983272] [map_node]: callback ms: full_patch n=10 p50=1.76 p95=2.25 | occupancy n=20 p50=0.03 p95=0.06
+[control_node-4] [INFO] [1795747793.964973256] [control_node]: callback ms: control n=500 p50=0.49 p95=0.62
+[planning_node-3] [INFO] [1795747793.984877256] [planning_node]: callback ms: patch n=10 p50=0.68 p95=0.90
+[control_node-4] [INFO] [1795747803.964948840] [control_node]: callback ms: control n=500 p50=0.50 p95=0.62
+[map_node-2] [INFO] [1795747803.964948872] [map_node]: callback ms: full_patch n=10 p50=1.88 p95=2.22 | occupancy n=20 p50=0.03 p95=0.07
+[planning_node-3] [INFO] [1795747803.984838696] [planning_node]: callback ms: patch n=10 p50=0.66 p95=0.71
+[control_node-4] [INFO] [1795747813.964918664] [control_node]: callback ms: control n=500 p50=0.50 p95=0.62
+[map_node-2] [INFO] [1795747813.964919112] [map_node]: callback ms: full_patch n=10 p50=1.79 p95=2.22 | occupancy n=20 p50=0.03 p95=0.07
+[planning_node-3] [INFO] [1795747813.984851848] [planning_node]: callback ms: patch n=10 p50=0.57 p95=0.64
+[map_node-2] [INFO] [1795747823.965004328] [map_node]: callback ms: full_patch n=10 p50=1.82 p95=2.34 | occupancy n=20 p50=0.03 p95=0.07
+[control_node-4] [INFO] [1795747823.965006600] [control_node]: callback ms: control n=500 p50=0.50 p95=0.67
+[planning_node-3] [INFO] [1795747823.984934952] [planning_node]: callback ms: patch n=10 p50=0.61 p95=0.98

@@ -11,7 +11,7 @@
 | 위치 | `experiments/planning_logs/V0-NearRule640-width5-logodds/<번호>_decoy_<맵>/` |
 | 맵 | decoy1000 학습 맵 0000–0099 (언덕 있는 맵 85개, 가짜 길 평균 1.6개). 정답 기하는 `bash experiments/worlds/make_decoy1000.sh 0`으로 만든다 |
 | 주행 | Isaac Sim, **정답 경로를 0.2 m/s로 따라감**(재생). 판단·제어는 쓰지 않았다. 그래서 로그는 판단과 무관한 순수한 인지 출력이다 |
-| 인지 | V0-NearRule640 + 폭 필터 5 cm + log-odds 지도 (`experiments/isaac/params/V0-NearRule640-width5-logodds.yaml`) |
+| 인지 | **(폐루프에서 기각된 설정, 그림자가 적게 보임)** V0-NearRule640 + 폭 필터 5 cm + log-odds 지도 (`experiments/isaac/params/V0-NearRule640-width5-logodds.yaml`) |
 | 렌더링 | 무작위 조명·바닥 텍스처 (시드 = 맵 번호). 그림자 오검출이 들어 있다 |
 | 크기 | 맵당 약 0.3 MB, 2000프레임 내외(30 Hz, 약 66 s) |
 
@@ -66,7 +66,7 @@
 
 형식 1 로그(받은 100개)에는 마지막 세 필드가 없다. 로더는 이때 `imu_pitch`, `elev`를 NaN으로, `slope`를 −1로 채운다. 형식 1의 `pitch`는 **투영에 쓴 카메라 피치**라서 경사면 위에서는 평지 값(0.33°)으로 나온다. 언덕 구간은 `pose`와 맵 JSON의 `ramps`로 찾는다.
 
-BEV 격자는 `meta.json`의 `grid`에 있다: 칸 5 mm, 차축 앞 `x_near`–`x_far`(0.31–0.85 m), 좌우 ±`y_half`(0.55 m). **행 0이 가장 먼 곳**, 마지막 행이 가장 가까운 곳이고, **열 0이 왼쪽(+y)**이다. 칸 `(r, c)`의 중심은
+BEV 격자는 `meta.json`의 `grid`에 있다: 칸 5 mm, 차축 앞 `x_near`–`x_far`(받은 로그는 0.31–0.85 m, V7 기본값부터 1.3 m), 좌우 ±`y_half`(0.55 m, V7부터 0.8 m). **행 0이 가장 먼 곳**, 마지막 행이 가장 가까운 곳이고, **열 0이 왼쪽(+y)**이다. 칸 `(r, c)`의 중심은
 
 ```
 x = x_far - (r + 0.5) * res      # 앞

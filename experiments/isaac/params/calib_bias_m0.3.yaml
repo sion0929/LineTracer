@@ -1,0 +1,2 @@
+# Isaac IMU pitch bias -0.3 deg, calibrated as the real mount step would (it reads the biased IMU): pitch = -bias
+pitch: 0.005236
