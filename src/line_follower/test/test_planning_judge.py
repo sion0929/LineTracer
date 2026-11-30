@@ -176,3 +176,14 @@ def test_bent_stem_is_not_a_finish(judge):
         [(0.38 + 0.11 * math.sin(a), 0.11 * (1 - math.cos(a))) for a in np.linspace(0.1, 0.6, 6)]
     ok, why = j.finish_shape(stem_bent)
     assert not ok
+
+
+def test_round_corners_cuts_a_square_corner():
+    node = Node()
+    j = JudgePlanner(node)
+    pts = [(x * 0.02, 0.0) for x in range(15)] + [(0.28, -y * 0.02) for y in range(1, 15)]
+    r = j.round_corners(pts)
+    # the vertex (0.28, 0) is not on the rounded path; the path still starts and ends where it did
+    assert min(math.hypot(p[0] - 0.28, p[1]) for p in r) > 0.01
+    assert r[0] == pts[0] and r[-1] == pts[-1]
+    assert JudgePlanner(node, off='noround').ROUND_ON is False

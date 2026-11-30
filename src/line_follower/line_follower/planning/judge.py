@@ -35,7 +35,8 @@ class JudgePlanner(RulePlanner):
     LINK_TURN = math.radians(50)  # line found ahead runs this much across the heading
     LINK_MAX = 0.45         # corner vertex at most this far ahead
     LINK_R = 0.05           # rounding of the corner link
-    ROUND_ON = False        # experimental: 'judge:round'
+    ROUND_ON = True         # sharp corners rounded (official 28/30 vs 25/30, decoy 20/40 vs 13/40,
+                            # 70 pairs McNemar p = 0.03; 2 cm sections 12.96 vs 13.16); off: 'judge:noround'
     ROUND_MIN = math.radians(45)
     ROUND_T = 0.06          # tangent length of the rounding before / after the vertex [m]
     ROUND_AHEAD = 0.6
@@ -87,7 +88,7 @@ class JudgePlanner(RulePlanner):
     def __init__(self, node, off=''):
         super().__init__(node)
         off = {o.strip() for o in off.split(',') if o.strip()}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -95,7 +96,7 @@ class JudgePlanner(RulePlanner):
         self.CROSS_ON = 'nocross' not in off and self.CROSS_ON
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
-        self.ROUND_ON = 'round' in off or self.ROUND_ON
+        self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
         for name in ('ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
@@ -577,7 +578,7 @@ class JudgePlanner(RulePlanner):
         if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
             self.node.path = self.round_corners(self.node.path)
 
-    # ---- sharp corners rounded (experimental, 'judge:round') ------------------------------
+    # ---- sharp corners rounded ('judge:noround' to switch off) -------------------------------
     def round_corners(self, pts):
         """Replace each sharp bend (>= ROUND_MIN over +-6 cm) in the first ROUND_AHEAD of the path
         by a quadratic curve tangent ROUND_T before and after the vertex, so the controller starts
