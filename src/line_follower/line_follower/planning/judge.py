@@ -60,6 +60,9 @@ class JudgePlanner(RulePlanner):
     T_NEAR = 0.6            # T this close to the axle only: far crossbars look broken / short
                             # (31 % recall past 1 m; false T's at 0.81 m in logs 0014, 0062)
     T_STRAIGHT = math.radians(25)   # the two bar arms in line within this
+    T_STEM_ON = 0.7         # share of the last 12 cm on the map line
+    T_ARM_DIFF = 0.075      # |left arm - right arm| at most
+    T_CONE = True           # reject a bar whose arm curves on (loop-corner arc)
     T_STEM_BEND = math.radians(20)  # the last 12 cm before the T bend less than this
     T_PATH_MAX = 1.0        # path length to the T
     T_MIN_TRAVEL = 1.0      # never at the start bar
@@ -89,7 +92,7 @@ class JudgePlanner(RulePlanner):
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -163,6 +166,16 @@ class JudgePlanner(RulePlanner):
             if any(hit(px - o * s, py + o * c) for o in lat):
                 found += 1
         return found >= 0.5 * len(steps)
+
+    def _continues_cone(self, X, Y, a, length):
+        """Line found in a +-45 deg cone 4-20 cm past an arm end at >= 3 distances: the 'arm'
+        is the start of a curve (a loop corner's arc ending the path looked like a short bar)."""
+        ds = np.arange(length + 0.04, length + 0.20 + 1e-9, 0.02)
+        angs = a + np.radians(np.arange(-45, 46, 15))
+        ex, ey = X + length * math.cos(a), Y + length * math.sin(a)
+        r = ds - length
+        h = self._hits(ex + r[:, None] * np.cos(angs)[None, :], ey + r[:, None] * np.sin(angs)[None, :])
+        return int(h.any(axis=1).sum()) >= 3
 
     def _thickness(self, X, Y, h):
         """Longest run of line cells through (X, Y) along h, within ±6 cm [m]."""
@@ -493,6 +506,13 @@ class JudgePlanner(RulePlanner):
             h2 = math.atan2(ty - pts[m][1], tx - pts[m][0])
             if abs(_wrap(h2 - h1)) > self.T_STEM_BEND:
                 return False, 'stem bent'
+        # 0b. the stem is painted line, not a link drawn across ground not seen (acquire's chord
+        #     from the robot ended on a corner and looked like a T, official 2.96 m)
+        stem = np.asarray(pts[k:], float)
+        if len(stem) >= 3:
+            on = sum(node.map.snap(q[0], q[1], 0.015) is not None for q in stem)
+            if on < self.T_STEM_ON * len(stem):
+                return False, 'stem not on line'
         # 1. nothing continues past the bar (where the camera looked)
         for d in np.arange(self.T_BEYOND[0], self.T_BEYOND[1] + 1e-9, 0.02):
             for off in (-0.03, 0.0, 0.03):
@@ -514,7 +534,7 @@ class JudgePlanner(RulePlanner):
                 > self.T_THICK_MAX:
             return False, 'thick'
         # 4. both arms short (finish bar ±10 cm), ends observed; bar may be skewed ±15 deg
-        arm_dirs = []
+        arm_dirs, arm_lens = [], []
         for side in (1, -1):
             best, best_a = (0.0, False), h + side * math.pi / 2
             for da in (-0.26, -0.13, 0.0, 0.13, 0.26):
@@ -533,7 +553,14 @@ class JudgePlanner(RulePlanner):
             #    drawn twice a few cm apart (odometry slip) leaves a short T-like stub there
             if self._continues_beside(bx, by, best_a, length):
                 return False, 'line beside'
+            if self.T_CONE and self._continues_cone(bx, by, best_a, length):
+                return False, 'line curves on'
             arm_dirs.append(best_a)
+            arm_lens.append(length)
+        # 5b. the path meets the bar near its middle (finish bar ±10 cm: arms within 6 cm of each
+        #     other in all logs; a loop-corner arc ending the path gave 6 / 15 cm)
+        if abs(arm_lens[0] - arm_lens[1]) > self.T_ARM_DIFF:
+            return False, 'arms uneven'
         # 6. the bar is straight: both arms on one line (an arc of a loop corner drawn bent by
         #    heading error looked like a short bar on the official track)
         if abs(_wrap(arm_dirs[0] - arm_dirs[1] - math.pi)) > self.T_STRAIGHT:
