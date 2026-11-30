@@ -53,6 +53,9 @@ class JudgePlanner(RulePlanner):
     BLIND_MIN_TRACE = 0.25  # and continues at least this far
     T_NEAR = 0.6            # T this close to the axle only: far crossbars look broken / short
                             # (31 % recall past 1 m; false T's at 0.81 m in logs 0014, 0062)
+    T_STRAIGHT = math.radians(25)   # the two bar arms in line within this
+    T_STEM_BEND = math.radians(20)  # the last 12 cm before the T bend less than this
+    T_PATH_MAX = 1.0        # path length to the T
     T_MIN_TRAVEL = 1.0      # never at the start bar
     T_FRAMES = 3            # consecutive replans with the same T (within T_SAME)
     T_SAME = 0.04
@@ -80,7 +83,7 @@ class JudgePlanner(RulePlanner):
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -442,6 +445,11 @@ class JudgePlanner(RulePlanner):
         rx, ry = node.to_robot(tx, ty)
         if math.hypot(rx, ry) > self.T_NEAR:
             return False, 'far'
+        # the path to a finish is about as long as the distance to it (a path around a loop corner
+        # can end next to the robot: 1.21 m of path, < 0.6 m away). No bearing limit: a finish right
+        # after a corner lies 75 deg aside (log 0035)
+        if path_len(pts) > self.T_PATH_MAX:
+            return False, 'path long'
         if node.travel < self.T_MIN_TRAVEL:
             return False, 'start'
         # approach heading from ~12 cm back (the last points bend into the bar)
@@ -451,6 +459,15 @@ class JudgePlanner(RulePlanner):
             k -= 1
         h = math.atan2(ty - pts[k][1], tx - pts[k][0])
         c, s = math.cos(h), math.sin(h)
+        # 0. a straight stem: the last 12 cm do not bend (a path along a loop corner's circle,
+        #    drawn bent by heading error, ended on the circle's own arc: 30 deg; real finishes,
+        #    even right after a corner, <= 10 deg in the logs)
+        m = (k + len(pts) - 1) // 2
+        if m > k:
+            h1 = math.atan2(pts[m][1] - pts[k][1], pts[m][0] - pts[k][0])
+            h2 = math.atan2(ty - pts[m][1], tx - pts[m][0])
+            if abs(_wrap(h2 - h1)) > self.T_STEM_BEND:
+                return False, 'stem bent'
         # 1. nothing continues past the bar (where the camera looked)
         for d in np.arange(self.T_BEYOND[0], self.T_BEYOND[1] + 1e-9, 0.02):
             for off in (-0.03, 0.0, 0.03):
@@ -472,6 +489,7 @@ class JudgePlanner(RulePlanner):
                 > self.T_THICK_MAX:
             return False, 'thick'
         # 4. both arms short (finish bar ±10 cm), ends observed; bar may be skewed ±15 deg
+        arm_dirs = []
         for side in (1, -1):
             best, best_a = (0.0, False), h + side * math.pi / 2
             for da in (-0.26, -0.13, 0.0, 0.13, 0.26):
@@ -490,6 +508,11 @@ class JudgePlanner(RulePlanner):
             #    drawn twice a few cm apart (odometry slip) leaves a short T-like stub there
             if self._continues_beside(bx, by, best_a, length):
                 return False, 'line beside'
+            arm_dirs.append(best_a)
+        # 6. the bar is straight: both arms on one line (an arc of a loop corner drawn bent by
+        #    heading error looked like a short bar on the official track)
+        if abs(_wrap(arm_dirs[0] - arm_dirs[1] - math.pi)) > self.T_STRAIGHT:
+            return False, 'bar bent'
         return True, 'ok'
 
     def replan_map(self):

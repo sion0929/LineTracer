@@ -166,3 +166,13 @@ def test_loop_corner_entry_is_not_a_crossing():
     node.path = [(x, 0.0) for x in np.arange(0.0, 0.30, 0.02)] + arc[1:]
     j = JudgePlanner(node)
     assert not j.straight_through(node.path)
+
+
+def test_bent_stem_is_not_a_finish(judge):
+    """A path curving into a short bar (loop-corner arc drawn bent) is not a finish."""
+    j, node = judge
+    draw(node.map, 0.5, -0.10, 0.5, 0.10)
+    stem_bent = [(x, 0.0) for x in np.arange(0.0, 0.38, 0.02)] + \
+        [(0.38 + 0.11 * math.sin(a), 0.11 * (1 - math.cos(a))) for a in np.linspace(0.1, 0.6, 6)]
+    ok, why = j.finish_shape(stem_bent)
+    assert not ok
