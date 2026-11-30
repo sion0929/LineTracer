@@ -39,7 +39,7 @@ W, H, P = 1920, 720, 620
 SLOPE = ['flat', 'climb', 'deck', 'descent']
 MAP_KEYS = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh', 'map_near_priority',
             'map_near_margin', 'map_near_erase', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm',
-            'map_edge_guard', 'map_far_miss_keep')
+            'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer')
 
 
 def follower_params(overlay):
@@ -232,8 +232,17 @@ class Run:
 
     def path_panel(self):
         if self.dirty or self.pm is None:
-            pm = PM.build(self.window())
-            centre, bridges = pm.line & ~pm.bridges, pm.bridges
+            if self.map.path is not None:
+                # the node's own path layer (map_path_map: true), exactly what planning read
+                x0, y0, x1, y1 = self.bounds
+                n = int(round((x1 - x0) / RES))
+                w = np.s_[C0 + int(round(y0 / RES)):C0 + int(round(y0 / RES)) + n,
+                          C0 + int(round(x0 / RES)):C0 + int(round(x0 / RES)) + n]
+                bridges = self.map.path_state[w] == 3
+                centre = (self.map.path[w] > 0) & ~bridges
+            else:
+                pm = PM.build(self.window())
+                centre, bridges = pm.line & ~pm.bridges, pm.bridges
             k = np.ones((3, 3), np.uint8)
             self.pm = (cv2.dilate(centre.astype(np.uint8), k), cv2.dilate(bridges.astype(np.uint8), k))
             self.n_bridge = int(cv2.connectedComponents(bridges.astype(np.uint8))[0] - 1)
