@@ -23,7 +23,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + pkg]),
         ('share/' + pkg, ['package.xml']),
         ('share/' + pkg + '/launch', glob('launch/*.py')),
-        ('share/' + pkg + '/config', glob('config/*.yaml')),
+        ('share/' + pkg + '/config', glob('config/*.yaml') + glob('config/*.xml')),
         ('share/' + pkg + '/worlds', glob('worlds/*.sdf')),
     ] + tree('models', 'models'),
     install_requires=['setuptools'],
@@ -32,5 +32,12 @@ setup(
     entry_points={'console_scripts': [
         'follower_node = line_follower.follower_node:main',
         'safety_guard = line_follower.safety_guard:main',
+        # split mode (docs/architecture/NODE_SPLIT.md, launch/split.launch.py)
+        'perception_node = line_follower.split.perception_node:main',
+        'map_node = line_follower.split.map_node:main',
+        'planning_node = line_follower.split.planning_node:main',
+        'control_node = line_follower.split.control_node:main',
+        # real robot (experiments/jetson/robot.launch.py, docs/REAL_ROBOT_SETUP.md)
+        'csi_camera = line_follower.csi_camera:main',
     ]},
 )

@@ -1,0 +1,4 @@
+follower_node:
+  ros__parameters:
+    sharp_turn_v: 0.06
+    search_creep: 0.35

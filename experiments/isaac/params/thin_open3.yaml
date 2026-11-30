@@ -1,0 +1,11 @@
+# V8 + thin-mark opening 3 cells: tile seams (22 cm grid of 1-4 mm dark joints) are not lines
+# (2026-11-29, experiments/eval/seam_offline.py). Turn on only if the real mat shows its joints.
+# '/**' too: in the four-node mode the detector runs in perception_node.
+follower_node:
+  ros__parameters:
+    rule.thin_open: 3
+    rule.method: blackhat
+/**:
+  ros__parameters:
+    rule.thin_open: 3
+    rule.method: blackhat

@@ -1,0 +1,8 @@
+follower_node:
+  ros__parameters:
+    elev_deadband_deg: 1.5
+    elev_reset_after_m: 0.3
+/**:
+  ros__parameters:
+    elev_deadband_deg: 1.5
+    elev_reset_after_m: 0.3

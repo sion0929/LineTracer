@@ -1,0 +1,134 @@
+[INFO] [launch]: All log files can be found below /home/a/.ros/log/2026-11-27-12-10-46-190565-localhost.localdomain-21744
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [perception_node-1]: process started with pid [21748]
+[INFO] [map_node-2]: process started with pid [21749]
+[INFO] [planning_node-3]: process started with pid [21750]
+[INFO] [control_node-4]: process started with pid [21751]
+[planning_node-3] [INFO] [1795749047.522218984] [planning_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[control_node-4] [INFO] [1795749047.596710952] [control_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[planning_node-3] [INFO] [1795749047.605404648] [planning_node]: planning node started (planner=rule)
+[map_node-2] [INFO] [1795749047.610774120] [map_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[control_node-4] [INFO] [1795749047.680741512] [control_node]: control node started (controller=rule)
+[map_node-2] [INFO] [1795749047.694167688] [map_node]: map node started (map_mode=legacy)
+[perception_node-1] [INFO] [1795749047.718142632] [perception_node]: settings: perception=rule map_mode=legacy map_near_priority=False map_near_margin=20 map_far_confirm=0 map_far_conf=180 rule.method=blackhat rule.max_width_m=0.0 x_far_slope=0.36 x_far_unsteady=0.5 deck_model=symmetric deck_xfar=0.45 hill_memory=True rise_cut_ds=0.0 pose_sync_imu=True pose_sync_odom=False image_delay=0.0 imu_floor=True imu_slip=True restore_model= use_sim_time=False calib=none mount_pitch=0.0000 x_far=1.3 y_half=0.8 code=unknown
+[perception_node-1] [INFO] [1795749047.812563816] [perception_node]: perception node started (perception=rule)
+[planning_node-3] [INFO] [1795749057.499734888] [planning_node]: callback ms: patch n=48 p50=3.12 p95=3.79 | pose n=67 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795749057.572337448] [control_node]: callback ms: path n=49 p50=0.11 p95=0.16 | pose n=69 p50=0.03 p95=0.05 | control n=494 p50=0.00 p95=1.58
+[map_node-2] [INFO] [1795749057.586084104] [map_node]: callback ms: frame n=49 p50=8.93 p95=10.19 | full_patch n=9 p50=0.01 p95=1.60 | occupancy n=19 p50=0.00 p95=0.14
+[perception_node-1] [INFO] [1795749057.692374344] [perception_node]: callback ms: image n=51 p50=10.46 p95=11.81 | odom n=73 p50=0.97 p95=1.26
+[planning_node-3] [INFO] [1795749067.499660904] [planning_node]: callback ms: patch n=178 p50=3.17 p95=4.07 | pose n=300 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749067.572234440] [control_node]: callback ms: path n=166 p50=0.12 p95=0.18 | pose n=301 p50=0.03 p95=0.04 | control n=500 p50=1.16 p95=1.78
+[map_node-2] [INFO] [1795749067.586867144] [map_node]: callback ms: frame n=166 p50=9.20 p95=10.23 | full_patch n=10 p50=2.04 p95=2.35 | occupancy n=20 p50=0.06 p95=0.11
+[perception_node-1] [INFO] [1795749067.692435016] [perception_node]: callback ms: image n=167 p50=10.87 p95=11.89 | odom n=300 p50=0.89 p95=1.32
+[planning_node-3] [INFO] [1795749077.499210728] [planning_node]: callback ms: patch n=231 p50=3.13 p95=3.80 | pose n=298 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749077.571969096] [control_node]: callback ms: path n=222 p50=0.11 p95=0.16 | pose n=297 p50=0.03 p95=0.05 | control n=500 p50=1.35 p95=1.78
+[map_node-2] [INFO] [1795749077.586196968] [map_node]: callback ms: frame n=222 p50=9.00 p95=10.26 | full_patch n=10 p50=1.58 p95=2.29 | occupancy n=20 p50=0.06 p95=0.09
+[perception_node-1] [INFO] [1795749077.692391368] [perception_node]: callback ms: image n=221 p50=10.44 p95=11.80 | odom n=298 p50=0.97 p95=1.33
+[planning_node-3] [INFO] [1795749087.497849992] [planning_node]: callback ms: patch n=224 p50=3.20 p95=3.98 | pose n=300 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749087.572637064] [control_node]: callback ms: path n=214 p50=0.11 p95=0.15 | pose n=300 p50=0.03 p95=0.04 | control n=500 p50=1.32 p95=1.76
+[map_node-2] [INFO] [1795749087.585586888] [map_node]: callback ms: frame n=214 p50=9.43 p95=10.38 | full_patch n=10 p50=1.40 p95=2.10 | occupancy n=20 p50=0.06 p95=0.10
+[perception_node-1] [INFO] [1795749087.692846440] [perception_node]: callback ms: image n=214 p50=10.62 p95=11.70 | odom n=300 p50=0.87 p95=1.27
+[planning_node-3] [INFO] [1795749097.499880360] [planning_node]: callback ms: patch n=218 p50=3.07 p95=3.87 | pose n=300 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749097.572355432] [control_node]: callback ms: path n=208 p50=0.11 p95=0.17 | pose n=300 p50=0.03 p95=0.05 | control n=500 p50=1.34 p95=1.80
+[map_node-2] [INFO] [1795749097.585600296] [map_node]: callback ms: frame n=209 p50=8.85 p95=10.14 | full_patch n=10 p50=1.35 p95=2.22 | occupancy n=20 p50=0.06 p95=0.07
+[perception_node-1] [INFO] [1795749097.692333480] [perception_node]: callback ms: image n=207 p50=10.26 p95=11.82 | odom n=300 p50=0.93 p95=1.34
+[planning_node-3] [INFO] [1795749107.498316264] [planning_node]: callback ms: patch n=222 p50=3.08 p95=3.70 | pose n=300 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749107.573362888] [control_node]: callback ms: path n=210 p50=0.10 p95=0.16 | pose n=300 p50=0.03 p95=0.04 | control n=500 p50=1.20 p95=1.76
+[map_node-2] [INFO] [1795749107.585814920] [map_node]: callback ms: frame n=210 p50=8.85 p95=10.43 | full_patch n=10 p50=1.53 p95=2.14 | occupancy n=20 p50=0.06 p95=0.07
+[perception_node-1] [INFO] [1795749107.692424552] [perception_node]: callback ms: image n=211 p50=10.36 p95=11.79 | odom n=300 p50=1.01 p95=1.36
+[planning_node-3] [INFO] [1795749117.499235784] [planning_node]: callback ms: patch n=213 p50=3.13 p95=4.14 | pose n=300 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749117.572740584] [control_node]: callback ms: path n=204 p50=0.11 p95=0.18 | pose n=300 p50=0.03 p95=0.05 | control n=500 p50=1.35 p95=1.78
+[map_node-2] [INFO] [1795749117.585933480] [map_node]: callback ms: frame n=204 p50=9.38 p95=10.80 | full_patch n=10 p50=1.59 p95=2.14 | occupancy n=20 p50=0.06 p95=0.07
+[perception_node-1] [INFO] [1795749117.692345128] [perception_node]: callback ms: image n=205 p50=10.54 p95=11.75 | odom n=300 p50=0.89 p95=1.36
+[planning_node-3] [INFO] [1795749127.499726376] [planning_node]: callback ms: patch n=202 p50=3.27 p95=3.85 | pose n=300 p50=0.03 p95=0.04
+[control_node-4] [INFO] [1795749127.571855304] [control_node]: callback ms: path n=191 p50=0.12 p95=0.17 | pose n=301 p50=0.03 p95=0.05 | control n=500 p50=1.32 p95=1.72
+[map_node-2] [INFO] [1795749127.597728136] [map_node]: callback ms: frame n=191 p50=9.72 p95=11.31 | full_patch n=10 p50=2.00 p95=2.06 | occupancy n=20 p50=0.06 p95=0.08
+[perception_node-1] [INFO] [1795749127.692369896] [perception_node]: callback ms: image n=189 p50=10.91 p95=11.64 | odom n=300 p50=0.87 p95=1.31
+[planning_node-3] [INFO] [1795749137.498407624] [planning_node]: callback ms: patch n=222 p50=3.08 p95=3.70 | pose n=300 p50=0.02 p95=0.04
+[control_node-4] [INFO] [1795749137.572110504] [control_node]: callback ms: path n=212 p50=0.10 p95=0.15 | pose n=300 p50=0.03 p95=0.04 | control n=500 p50=1.24 p95=1.72
+[map_node-2] [INFO] [1795749137.587204392] [map_node]: callback ms: frame n=211 p50=9.26 p95=10.77 | full_patch n=10 p50=1.46 p95=2.19 | occupancy n=20 p50=0.06 p95=0.07
+[perception_node-1] [INFO] [1795749137.692438504] [perception_node]: callback ms: image n=212 p50=10.22 p95=11.70 | odom n=300 p50=1.02 p95=1.35
+[planning_node-3] [INFO] [1795749147.498757864] [planning_node]: callback ms: patch n=164 p50=3.15 p95=3.81 | pose n=234 p50=0.03 p95=0.03
+[control_node-4] [INFO] [1795749147.571334440] [control_node]: callback ms: path n=154 p50=0.12 p95=0.17 | pose n=231 p50=0.03 p95=0.05 | control n=500 p50=1.15 p95=1.76
+[map_node-2] [INFO] [1795749147.585516584] [map_node]: callback ms: frame n=154 p50=9.56 p95=11.04 | full_patch n=10 p50=2.04 p95=2.62 | occupancy n=20 p50=0.06 p95=0.07
+[perception_node-1] [INFO] [1795749147.692101416] [perception_node]: callback ms: image n=153 p50=10.68 p95=11.78 | odom n=228 p50=0.95 p95=1.29
+[planning_node-3] Traceback (most recent call last):
+[control_node-4] Traceback (most recent call last):
+[control_node-4]   File "/home/a/lf-v8/install/line_follower/lib/line_follower/control_node", line 33, in <module>
+[map_node-2] Traceback (most recent call last):
+[map_node-2]   File "/home/a/lf-v8/install/line_follower/lib/line_follower/map_node", line 33, in <module>
+[control_node-4]     sys.exit(load_entry_point('line-follower==0.1.0', 'console_scripts', 'control_node')())
+[control_node-4]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[control_node-4]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/split/control_node.py", line 63, in main
+[control_node-4]     spin(node, (lambda: node.cmd_pub.publish(Twist()),))
+[control_node-4]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/node_core.py", line 447, in spin
+[control_node-4]     executor.spin_once(timeout_sec=0.1)
+[control_node-4]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 934, in spin_once
+[map_node-2]     sys.exit(load_entry_point('line-follower==0.1.0', 'console_scripts', 'map_node')())
+[map_node-2]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[map_node-2]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/split/map_node.py", line 80, in main
+[map_node-2]     spin(MapNode())
+[map_node-2]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/node_core.py", line 447, in spin
+[map_node-2]     executor.spin_once(timeout_sec=0.1)
+[map_node-2]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 934, in spin_once
+[planning_node-3]   File "/home/a/lf-v8/install/line_follower/lib/line_follower/planning_node", line 33, in <module>
+[planning_node-3]     sys.exit(load_entry_point('line-follower==0.1.0', 'console_scripts', 'planning_node')())
+[planning_node-3]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[planning_node-3]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/split/planning_node.py", line 69, in main
+[planning_node-3]     spin(PlanningNode())
+[planning_node-3]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/node_core.py", line 447, in spin
+[control_node-4]     self._spin_once_impl(timeout_sec)
+[control_node-4]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 915, in _spin_once_impl
+[map_node-2]     self._spin_once_impl(timeout_sec)
+[map_node-2]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 915, in _spin_once_impl
+[control_node-4]     handler, entity, node = self.wait_for_ready_callbacks(
+[control_node-4]                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[control_node-4]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 885, in wait_for_ready_callbacks
+[map_node-2]     handler, entity, node = self.wait_for_ready_callbacks(
+[map_node-2]                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[map_node-2]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 885, in wait_for_ready_callbacks
+[map_node-2]     return next(self._cb_iter)
+[planning_node-3]     executor.spin_once(timeout_sec=0.1)
+[planning_node-3]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 934, in spin_once
+[map_node-2]            ^^^^^^^^^^^^^^^^^^^
+[map_node-2]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 793, in _wait_for_ready_callbacks
+[control_node-4]     return next(self._cb_iter)
+[control_node-4]            ^^^^^^^^^^^^^^^^^^^
+[control_node-4]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 793, in _wait_for_ready_callbacks
+[planning_node-3]     self._spin_once_impl(timeout_sec)
+[planning_node-3]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 915, in _spin_once_impl
+[control_node-4]     raise ExternalShutdownException()
+[control_node-4] rclpy.executors.ExternalShutdownException
+[map_node-2]     raise ExternalShutdownException()
+[map_node-2] rclpy.executors.ExternalShutdownException
+[planning_node-3]     handler, entity, node = self.wait_for_ready_callbacks(
+[planning_node-3]                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[planning_node-3]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 885, in wait_for_ready_callbacks
+[planning_node-3]     return next(self._cb_iter)
+[planning_node-3]            ^^^^^^^^^^^^^^^^^^^
+[planning_node-3]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 793, in _wait_for_ready_callbacks
+[planning_node-3]     raise ExternalShutdownException()
+[planning_node-3] rclpy.executors.ExternalShutdownException
+[perception_node-1] Traceback (most recent call last):
+[perception_node-1]   File "/home/a/lf-v8/install/line_follower/lib/line_follower/perception_node", line 33, in <module>
+[perception_node-1]     sys.exit(load_entry_point('line-follower==0.1.0', 'console_scripts', 'perception_node')())
+[perception_node-1]              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[perception_node-1]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/split/perception_node.py", line 73, in main
+[perception_node-1]     spin(node, (lambda: node.perception_stage.log.flush(),))
+[perception_node-1]   File "/home/a/lf-v8/install/line_follower/lib/python3.12/site-packages/line_follower/node_core.py", line 447, in spin
+[perception_node-1]     executor.spin_once(timeout_sec=0.1)
+[perception_node-1]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 934, in spin_once
+[perception_node-1]     self._spin_once_impl(timeout_sec)
+[perception_node-1]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 915, in _spin_once_impl
+[perception_node-1]     handler, entity, node = self.wait_for_ready_callbacks(
+[perception_node-1]                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[perception_node-1]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 885, in wait_for_ready_callbacks
+[perception_node-1]     return next(self._cb_iter)
+[perception_node-1]            ^^^^^^^^^^^^^^^^^^^
+[perception_node-1]   File "/opt/ros/jazzy/lib/python3.12/site-packages/rclpy/executors.py", line 793, in _wait_for_ready_callbacks
+[perception_node-1]     raise ExternalShutdownException()
+[perception_node-1] rclpy.executors.ExternalShutdownException
+[ERROR] [perception_node-1]: process has died [pid 21748, exit code 1, cmd '/home/a/lf-v8/install/line_follower/lib/line_follower/perception_node --ros-args -r __node:=perception_node --params-file /tmp/lf_split_n9q5cmso.yaml --params-file /tmp/launch_params_gohjfcu2'].
+[ERROR] [planning_node-3]: process has died [pid 21750, exit code 1, cmd '/home/a/lf-v8/install/line_follower/lib/line_follower/planning_node --ros-args -r __node:=planning_node --params-file /tmp/lf_split_n9q5cmso.yaml --params-file /tmp/launch_params_b5ii6xm4'].
+[ERROR] [map_node-2]: process has died [pid 21749, exit code 1, cmd '/home/a/lf-v8/install/line_follower/lib/line_follower/map_node --ros-args -r __node:=map_node --params-file /tmp/lf_split_n9q5cmso.yaml --params-file /tmp/launch_params_47wtdcfy'].
+[ERROR] [control_node-4]: process has died [pid 21751, exit code 1, cmd '/home/a/lf-v8/install/line_follower/lib/line_follower/control_node --ros-args -r __node:=control_node --params-file /tmp/lf_split_n9q5cmso.yaml --params-file /tmp/launch_params_odct7y9a'].

@@ -1,0 +1,8 @@
+follower_node:
+  ros__parameters:
+    pose_sync_imu: false
+    image_delay: 0.0
+/**:
+  ros__parameters:
+    pose_sync_imu: false
+    image_delay: 0.0
