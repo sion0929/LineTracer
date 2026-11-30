@@ -45,6 +45,7 @@ class PerceptionStage:
 
     def __init__(self, node):
         self.node = node
+        self.n_local = 0                       # frames since start (local_endpoint_every)
         path = node.get_parameter('perception_log').value if node.has_parameter('perception_log') else ''
         self.log = PerceptionLog(node, path)   # off unless perception_log / LF_PERCEPTION_LOG is set
         reset = node.get_parameter('elev_reset_after_m').value if node.has_parameter('elev_reset_after_m') else 0.0
@@ -255,6 +256,18 @@ class PerceptionStage:
                         slope=node.slope_state)
         return True
 
+
+    def update_local_endpoint(self):
+        """Every local_endpoint_every frames: node.local_path / local_end / local_kind from the map."""
+        node = self.node
+        every = node.get_parameter('local_endpoint_every').value
+        if every <= 0 or node.pose is None:
+            return
+        self.n_local += 1
+        if self.n_local % every:
+            return
+        r = node.map.local_endpoint(*node.pose)
+        node.local_path, node.local_end, node.local_kind = r['points'], r['end'], r['kind']
 
     def complete_map(self):
         """Line restoration into the map ('map' mode): the learned route where the camera has not

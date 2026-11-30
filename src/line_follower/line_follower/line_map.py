@@ -97,7 +97,7 @@ class LineMap:
         # path layer (path_map.py): the raw grid cleaned and gap-bridged, kept up to date after every
         # update / patch.  path 0/255, path_state 0 unknown / 1 seen empty / 2 line / 3 bridged
         if map_path_map:
-            from . import path_map          # scipy only when the layer is on
+            from . import path_map          # imported only when the layer is on
             self._pm = path_map
             self.path = np.zeros((SIZE, SIZE), np.uint8)
             self.path_state = np.zeros((SIZE, SIZE), np.uint8)
@@ -553,3 +553,33 @@ class LineMap:
                 X, Y = 0.5 * (X + c[0]), 0.5 * (Y + c[1])
             pts.append((X, Y))
         return pts, end
+
+    def local_endpoint(self, X, Y, heading, length=20.0, step=0.02):
+        """The whole path ahead known from the map, and where / why it ends.
+
+        Starts at the map line nearest (X, Y) (pose if none within 6 cm), follows it with trace().
+        Returns dict(points, end, kind, length) with kind
+          'finish'  the trace reached the T bar
+          'len'     `length` metres are known ahead
+          'unseen'  the line stops where the camera has not looked yet (not a dead end)
+          'ends'    the line stops where the camera looked and saw nothing (end or a turn the trace could not take)
+        """
+        c = self.snap(X, Y, 0.06)
+        sx, sy = (X, Y) if c is None else c
+        pts, end = self.trace(sx, sy, heading, length, step)
+        kind = {'t': 'finish', 'len': 'len'}.get(end)
+        if kind is None:
+            k = min(3, len(pts) - 1)
+            h = math.atan2(pts[-1][1] - pts[-1 - k][1], pts[-1][0] - pts[-1 - k][0]) if k > 0 else heading
+            ex, ey = pts[-1]
+            ch, sh = math.cos(h), math.sin(h)
+            d = np.arange(0.02, 0.0601, RES)[:, None]
+            o = np.arange(-2, 3)[None, :] * RES
+            i = np.rint((ey + d * sh + o * ch) / RES).astype(np.int64) + C0
+            j = np.rint((ex + d * ch - o * sh) / RES).astype(np.int64) + C0
+            ok = (i >= 0) & (i < SIZE) & (j >= 0) & (j < SIZE)
+            ii, jj = i[ok], j[ok]
+            known = (self.seen[ii, jj] > 0) | (self._layer()[ii, jj] > 0)
+            kind = 'unseen' if known.size == 0 or known.mean() < 0.5 else 'ends'
+        length_m = float(sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:])))
+        return dict(points=pts, end=pts[-1], kind=kind, length=length_m)

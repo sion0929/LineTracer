@@ -261,3 +261,18 @@ IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. �
   - `map_path_map` (기본 false): path 층을 만든다.
   - `map_planning_layer` (기본 `raw`): `path`로 하면 기존 `hit/snap/trace/confidence`가 path를 읽는다. 판단 코드는 그대로 둬도 된다(`map_path_map: true` 필요).
 - **분리 모드**: 메시지는 그대로다. planning_node의 거울 지도가 받은 grid/seen/conf 패치로 같은 코드를 돌려 path를 스스로 다시 만든다 (`test_path_map_layer.py`가 단일 노드와 같음을 검사).
+
+## 10. 지역 끝점 (local endpoint, 이름 잠정)
+
+인지가 지도에서 **지금 위치부터 아는 길 전체**와 **어디서 왜 끝나는지**를 넘겨준다. 로봇 위치에서 가장 가까운 지도 선(6 cm 안, 없으면 로봇 위치)에서 시작해 `LineMap.trace(..., length=20.0)`으로 따라간다. `map_planning_layer: path`이면 path 층을 읽는다. 구현은 `LineMap.local_endpoint(x, y, heading, length=20.0)` (순수 함수, `dict(points, end, kind, length)`).
+
+| kind | 뜻 | 판단이 하는 일 |
+|---|---|---|
+| `unseen` | 선이 끝난 자리 바로 앞이 아직 본 적 없는 칸 | 막다른 길이 아니다. 마지막 곡률대로 천천히 계속 간다. 카메라가 곧 본다 |
+| `ends` | 끝난 자리 앞을 봤는데 선이 없다 | 진짜 끝이거나 trace가 못 따라간 꺾임. 근처 선·회전을 찾는다 |
+| `finish` | trace가 T 막대에 닿았다 | T에서 멈춘다 |
+| `len` | 20 m가 이어져 있다 | 지도에 20 m 앞까지 있다 |
+
+- 단일 노드: `local_endpoint_every = N`(프레임)마다 `node.local_path`(점 목록), `node.local_end`, `node.local_kind`가 갱신된다.
+- 분리 모드: `map_node`가 N 프레임마다 방금 적용한 프레임의 자세로 계산해 `/lf/perception/local_path`(`nav_msgs/msg/Path`, frame_id `odom`, stamp = 프레임)와 `/lf/perception/local_end`(`std_msgs/msg/String`, 예: `unseen 1.84` = kind + 길이 m)를 낸다.
+- 파라미터 `local_endpoint_every` 기본 0 = 꺼짐(동작·시간 변화 없음). 켤 때 5를 권한다(검증 지도 재생에서 호출당 평균 5.4 ms, 최대 18 ms).

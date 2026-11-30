@@ -106,6 +106,7 @@ class Run:
         self.end_t = float(np.load(Path(run) / 'trajectory.npy')[-1, 0])
         self.mapped = 0.0
         self.dirty, self.pm = False, None
+        self.full, self.full_end, self.n_full = [], 'open', 0
         self.n_bridge = 0
         n = len(self.rp)
         self.seen_rp = np.zeros(n, bool)          # route point inside some frame's written view so far
@@ -187,9 +188,9 @@ class Run:
         cv2.polylines(cam, [far], False, (0, 215, 255), 2, cv2.LINE_AA)
         xfar = float(self.xr[valid].max())
         m = line & valid
-        for a, b in zip(u[m][::2], v[m][::2]):
+        for a, b in zip(u[m][::3], v[m][::3]):
             if 0 <= a < 640 and 0 <= b < 480:
-                cam[int(b), int(a)] = (60, 200, 40)
+                cv2.circle(cam, (int(a), int(b)), 3, (60, 220, 40), -1)
         return cam, xfar
 
     def robot(self, pan):
@@ -252,11 +253,28 @@ class Run:
         for layer, col in ((self.pm[0], INK), (self.pm[1], BRIDGE)):
             big = cv2.resize(np.flipud(layer), (P, P), interpolation=cv2.INTER_AREA) > 0
             pan[big] = col
+        # the whole path ahead: from the robot along the map as far as it is connected (the map's own
+        # trace, reading the path layer when map_planning_layer is 'path'), rebuilt every 5 frames
+        self.n_full += 1
+        if self.trail and self.n_full % 5 == 1:
+            x, y, th = self.trail[-1]
+            start = self.map.snap(x, y, 0.06) or (x, y)
+            pts, self.full_end = self.map.trace(start[0], start[1], th, length=20.0, step=0.02)
+            self.full = pts
+        if len(self.full) >= 2:
+            cv2.polylines(pan, [np.array([self.px(*q) for q in self.full], np.int32)], False, (170, 150, 0), 5,
+                          cv2.LINE_AA)
+            col = (0, 140, 255) if self.full_end == 'open' else (40, 160, 40)
+            cv2.circle(pan, self.px(*self.full[-1]), 9, col, -1, cv2.LINE_AA)
         p = self.node.path
         if len(p) >= 2:
             cv2.polylines(pan, [np.array([self.px(*q) for q in p], np.int32)], False, PATHNOW, 2, cv2.LINE_AA)
         self.robot(pan)
         return pan
+
+    def full_length(self):
+        f = np.asarray(self.full) if len(self.full) >= 2 else None
+        return float(np.hypot(*np.diff(f, axis=0).T).sum()) if f is not None else 0.0
 
 
 def title(img, txt, x, y, scale=0.7, col=INK, th=2):
@@ -292,11 +310,13 @@ def main():
             miss_raw = int((seen & ~r.raw_ok).sum())
             miss_path = int((seen & ~r.path_ok).sum())
             title(img, f'raw_map   missed {miss_raw} cm   not yet in view {int((~seen).sum())} cm', 670, 72, 0.6)
-            title(img, f'path_map   missed {miss_path} cm   bridges {r.n_bridge}', 1290, 72, 0.6)
+            title(img, f'path_map  missed {miss_path} cm  bridges {r.n_bridge}  path ahead {r.full_length():.1f} m'
+                  + (' (map ends)' if r.full_end == 'open' else f' ({r.full_end})'), 1290, 72, 0.5)
             legend = ['real line: grey = never in view yet, RED = in view but not in the map (missed),',
                       '           pale = in the map',
                       'raw_map: black = perceived cells, green = found this frame, light blue = written now',
-                      'path_map: black = refined centre line, magenta = bridged gap, green = planner path now',
+                      'path_map: black = refined line, magenta = bridged gap, teal = whole path ahead (to where',
+                      '          the map ends: orange dot), thin green = planner path now',
                       'blue: robot   (camera overlay: level-plane projection, approximate on the ramp)']
             for j, s in enumerate(legend):
                 title(img, s, 20, 595 + 18 * j, 0.45, (60, 60, 60), 1)

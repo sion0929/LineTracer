@@ -7,13 +7,15 @@ full patch (full = true) for late joiners; /lf/map is a 4 m x 4 m, 1 cm Occupanc
 """
 import rclpy
 from line_follower_interfaces.msg import LfPose, LineMapPatch, PerceptionFrame
-from nav_msgs.msg import OccupancyGrid
+from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.node import Node
+from std_msgs.msg import String
 
 from ..node_core import spin
 from ..perception.stage import PerceptionStage
 from . import codec
-from .common import (POSE_QOS, RELIABLE, TOPIC_FRAME, TOPIC_MAP, TOPIC_PATCH, TOPIC_POSE, fill,
+from .common import (POSE_QOS, RELIABLE, TOPIC_FRAME, TOPIC_LOCAL_END, TOPIC_LOCAL_PATH, TOPIC_MAP, TOPIC_PATCH, TOPIC_POSE, fill,
                      frame_of, setup)
 
 
@@ -27,6 +29,11 @@ class MapNode(Node):
         self.bad_grid = False
         self.patch_pub = self.create_publisher(LineMapPatch, TOPIC_PATCH, RELIABLE)
         self.grid_pub = self.create_publisher(OccupancyGrid, TOPIC_MAP, 1)
+        self.local_every = self.get_parameter('local_endpoint_every').value
+        self.n_frames = 0
+        if self.local_every > 0:
+            self.local_path_pub = self.create_publisher(Path, TOPIC_LOCAL_PATH, 1)
+            self.local_end_pub = self.create_publisher(String, TOPIC_LOCAL_END, 1)
         t = self.timing.wrap
         self.create_subscription(PerceptionFrame, TOPIC_FRAME, t('frame', self.on_frame), RELIABLE)
         self.create_subscription(LfPose, TOPIC_POSE, self.on_pose, POSE_QOS)
@@ -51,6 +58,25 @@ class MapNode(Node):
         out = LineMapPatch()
         out.header = msg.header
         self.patch_pub.publish(fill(out, codec.make_patch(self.map, rect)))
+        if self.local_every > 0 and frame['has_pose']:
+            self.n_frames += 1
+            if self.n_frames % self.local_every == 0:
+                self.publish_local(msg.header, (frame['x'], frame['y'], frame['yaw']))
+
+    def publish_local(self, header, pose):
+        """Whole map path ahead of the pose of the frame just applied, and 'kind length'."""
+        r = self.map.local_endpoint(*pose)
+        path = Path()
+        path.header.stamp = header.stamp
+        path.header.frame_id = 'odom'
+        for x, y in r['points']:
+            ps = PoseStamped()
+            ps.header = path.header
+            ps.pose.position.x, ps.pose.position.y = float(x), float(y)
+            ps.pose.orientation.w = 1.0
+            path.poses.append(ps)
+        self.local_path_pub.publish(path)
+        self.local_end_pub.publish(String(data=f"{r['kind']} {r['length']:.2f}"))
 
     def publish_full(self):
         if self.extent is None:

@@ -17,6 +17,8 @@ TOPIC_POSE = '/lf/pose'
 TOPIC_PATCH = '/lf/map/patch'
 TOPIC_MAP = '/lf/map'
 TOPIC_PATH = '/lf/path'
+TOPIC_LOCAL_PATH = '/lf/perception/local_path'
+TOPIC_LOCAL_END = '/lf/perception/local_end'
 
 
 def setup(node):
