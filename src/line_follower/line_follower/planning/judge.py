@@ -24,6 +24,7 @@ import numpy as np
 
 from ..line_map import C0, RES, SIZE
 from .base import path_len
+from . import local_path as lp
 from .obstacles import ObstacleMemory, avoid_path
 from .rule import RulePlanner
 
@@ -55,6 +56,11 @@ class JudgePlanner(RulePlanner):
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = False  # also a turn in the first points, incoming heading = robot yaw: off, it
                             # misfired while the robot was turning across the path at a corner (official 6.1 m)
+    LOCAL_PATH_ON = True    # also publish the local path for control (planning/local_path.py)
+    LOCAL_PATH_TOPIC = '/lf/local_path'        # line_follower_interfaces/LocalPath, robot frame
+    LOCAL_TARGET = 0.25     # target_point this far along the local path [m]
+    PREDICT_LEN = 0.25      # predicted continuation past an 'open' path end [m]
+    V_DETOUR = 0.15         # speed limit while the path bends around an obstacle [m/s]
     AVOID_ON = True         # steer around obstacles ('judge:noavoid' to switch off)
     OBSTACLE_TOPIC = '/perception/obstacles'   # line_follower_interfaces/ObstacleArray, robot frame
     ROBOT_HALF = 0.17       # half width of the Waffle Pi (body 0.265 m, wheels at 0.1435 + tyre) [m]
@@ -135,6 +141,8 @@ class JudgePlanner(RulePlanner):
         self._raw_path = None       # the map path before the obstacle detour (kept as memory)
         self._logged_avoid = False
         self._subscribe_obstacles()
+        self._lp_pub = self._make_local_path_publisher()
+        self.last_local = None      # last local path (dict from local_path.build), also offline
         self.n_blind = 0
         self.n_coast = 0
         self.n_bridge = 0
@@ -158,6 +166,71 @@ class JudgePlanner(RulePlanner):
             return
         node.create_subscription(ObstacleArray, self.OBSTACLE_TOPIC, self._on_obstacles, 10)
 
+    def _make_local_path_publisher(self):
+        node = self.node
+        if not self.LOCAL_PATH_ON or not hasattr(node, 'create_publisher'):
+            return None
+        try:
+            from line_follower_interfaces.msg import LocalPath
+        except ImportError:
+            return None
+        return node.create_publisher(LocalPath, self.LOCAL_PATH_TOPIC, 10)
+
+    def publish_local_path(self, detour_mask):
+        """Local path for control (planning/local_path.py) on LOCAL_PATH_TOPIC, robot frame."""
+        node = self.node
+        if not self.LOCAL_PATH_ON or node.pose is None or len(node.path) < 2:
+            self.last_local = None
+            return
+        gp = node.get_parameter
+
+        def par(name, default):
+            try:
+                return float(gp(name).value)
+            except Exception:
+                return default
+        on_line = self._near_line(node.path, 0.015)
+        self.last_local = lp.build(node.path, node.path_end, on_line, detour_mask,
+                                   predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
+                                   v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
+                                   a_dec=par('a_dec', 0.3), v_detour=self.V_DETOUR)
+        if self._lp_pub is None:
+            return
+        from line_follower_interfaces.msg import LocalPath, PathPoint
+        msg = LocalPath()
+        try:
+            msg.header.stamp = node.get_clock().now().to_msg()
+        except Exception:
+            pass
+        msg.header.frame_id = 'base_link'
+        acc, target = 0.0, None
+        prev = None
+        for x, y, src, conf in self.last_local['points']:
+            rx, ry = node.to_robot(x, y)
+            q = PathPoint()
+            q.x, q.y, q.source, q.confidence, q.uncertainty = float(rx), float(ry), int(src), float(conf), \
+                float(1.0 - conf)
+            msg.points.append(q)
+            if prev is not None:
+                acc += math.hypot(rx - prev[0], ry - prev[1])
+            if target is None and acc >= self.LOCAL_TARGET:
+                target = (rx, ry, math.atan2(ry - prev[1], rx - prev[0]))
+            prev = (rx, ry)
+        if target is None and prev is not None:
+            target = (prev[0], prev[1], 0.0)
+        msg.target_point.x, msg.target_point.y = float(target[0]), float(target[1])
+        msg.target_heading = float(target[2])
+        msg.speed_limit = float(self.last_local['speed_limit'])
+        # drive mode hint: on a detour slow down; mostly seen line -> vision; else memory
+        near = [src for (x, y, src, conf) in self.last_local['points'][:15]]
+        if detour_mask is not None and any(detour_mask):
+            msg.mode.value = msg.mode.SLOWDOWN
+        elif near and near.count(lp.OBSERVED) >= 0.6 * len(near):
+            msg.mode.value = msg.mode.VISION_TRACKING
+        else:
+            msg.mode.value = msg.mode.MEMORY_TRACKING
+        self._lp_pub.publish(msg)
+
     def _on_obstacles(self, msg):
         node = self.node
         if node.pose is None:
@@ -173,6 +246,7 @@ class JudgePlanner(RulePlanner):
         self._raw_path = None
         super().replan()
         if not self.AVOID_ON or node.pose is None or node.t_point is not None:
+            self.publish_local_path(None)
             return
         now = time.monotonic()
         mask = getattr(node, 'last_obstacle', None)
@@ -182,6 +256,7 @@ class JudgePlanner(RulePlanner):
         self.obs.forget(node.pose, now)
         obstacles = self.obs.list()
         if not obstacles or len(node.path) < 3:
+            self.publish_local_path(None)
             return
         new, used, sides = avoid_path(node.path, obstacles, self.ROBOT_HALF, self.AVOID_MARGIN, self.AVOID_MAX,
                                       self.AVOID_RAMP_IN, self.AVOID_RAMP_OUT, ahead=2.0,
@@ -191,10 +266,13 @@ class JudgePlanner(RulePlanner):
             node.get_logger().info(f'obstacle detour: {len(obstacles)} obstacle(s) ahead, '
                                    f'max offset {max(math.hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(new, node.path)):.2f} m')
         self._logged_avoid = bool(used)
+        mask = None
         if used:
+            mask = [math.hypot(a[0] - b[0], a[1] - b[1]) > 0.01 for a, b in zip(new, node.path)]
             self._raw_path = list(node.path)
             node.path = new
             self.n_avoid += 1
+        self.publish_local_path(mask)
         if os.environ.get('LF_AVOID_DEBUG'):
             rp = [node.to_robot(*q) for q in node.path[:40:4]]
             ob = [node.to_robot(x, y) + (r, sd) for x, y, r, sd in obstacles]
@@ -221,6 +299,23 @@ class JudgePlanner(RulePlanner):
         if m.restored is not None:
             out |= m.restored[ic, jc] > 0
         return out & ok
+
+    def _near_line(self, pts, radius):
+        """Per point: a map line cell within `radius` (one array lookup for the whole path)."""
+        m = self.node.map
+        p = np.asarray(pts, float)
+        r = max(1, int(round(radius / RES)))
+        i = np.rint(p[:, 1] / RES).astype(np.int64) + C0
+        j = np.rint(p[:, 0] / RES).astype(np.int64) + C0
+        ok = (i >= r) & (j >= r) & (i < SIZE - r) & (j < SIZE - r)
+        off = np.arange(-r, r + 1)
+        ii = np.clip(i, r, SIZE - r - 1)[:, None, None] + off[None, :, None]
+        jj = np.clip(j, r, SIZE - r - 1)[:, None, None] + off[None, None, :]
+        layer = m._plan if getattr(m, '_plan', None) is not None else m.grid
+        near = (layer[ii, jj] > 0).any(axis=(1, 2))
+        if m.restored is not None:
+            near |= (m.restored[ii, jj] > 0).any(axis=(1, 2))
+        return (near & ok).tolist()
 
     def _seen(self, X, Y):
         c = self._cell(X, Y)

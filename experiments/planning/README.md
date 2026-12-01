@@ -149,3 +149,17 @@ Gazebo 폐루프(decoy 0000–0019, V9, 동시 5–7개)는 같은 설정·같�
 진행 중 고친 것: 장애물 쪽 선택이 프레임마다 뒤집혀 좌우로 흔들리던 것(쪽 고정), 로봇이 장애물을 지나자마자 경로를 되돌려 꼬리로 부딪히던 것(꼬리 여유), 너무 가파른 진입에서 제어가 제자리 회전해 휘청이던 것(진입 완화). 남은 충돌의 대부분은 S자 회피 경로를 따라가는 제어 오차다(`NOTES_FOR_TEAMS.md` 7장).
 
 **끊긴 길:** 시야 밖으로 이어지는 선을 직선으로 잇는 시도(±6°, 40 cm, 틈의 60 % 이상이 '봤는데 비었음'일 때만)는 경로 끊김 프레임을 줄이지 못해(V3 1.26 %, V0 1.27 %, 대부분 사각지대) 넣지 않았다. 12 cm 이하 틈은 기존대로 이어진다.
+
+## 6. 제어용 local path 토픽 `/lf/local_path` (2026-12-01)
+
+`/lf/path`(LinePath)는 그대로 두고, 판단이 같은 경로를 **점마다 출처·신뢰도와 속도 제한을 붙여** `/lf/local_path`(`line_follower_interfaces/LocalPath`, 로봇 기준)로 함께 낸다(`planning/local_path.py`). 제어가 정보 없는 길·끊긴 길에서 얼마나 믿고 달릴지 정할 수 있게 하려는 것이다.
+
+| 점 | source | confidence |
+|---|---|---|
+| 지도에 선이 보인 곳(1.5 cm 안) | `SOURCE_OBSERVED` | 1.0 |
+| 장애물 회피로 휜 곳 | `SOURCE_MEMORY_UPDATED` | 0.8 |
+| 기억·잇기로 그린 곳(선 없음) | `SOURCE_MEMORY_UPDATED` | 0.6 |
+| 경로 끝('open')부터 안 본 곳으로의 예측(마지막 곡률 유지, 0.25 m) | `SOURCE_MEMORY_UPDATED` | 0.4 → 0.1 |
+
+`speed_limit`: v_max, 회피 중 0.15 m/s, 'open' 경로는 아는 길이까지의 제동거리, 곡률 한계 sqrt(a_lat/κ) 중 최소. `target_point`/`target_heading`: 0.25 m 앞 점. `mode`: 회피 중 SLOWDOWN, 앞 15점의 60 % 이상이 본 선이면 VISION_TRACKING, 아니면 MEMORY_TRACKING. 끄기: `LOCAL_PATH_ON = False`.
+확인: 랩 컨테이너 ROS에서 송수신 확인, 공식 트랙 judge 3/3 완주(`out/lp_smoke`), 오프라인 결과 그대로, 판단 시간 p95 2.8 → 3.3 ms(이 PC).

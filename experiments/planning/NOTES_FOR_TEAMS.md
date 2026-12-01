@@ -57,3 +57,7 @@ float32[] speed    # points[i]에서의 목표 속도 상한 [m/s], points와 �
 지금은 시험용으로 시뮬레이터 정답 기반 `experiments/planning/obstacle_oracle.py`가 1번 형식을 흉내 낸다.
 
 **제어 팀께:** 판단은 장애물이 있으면 `/lf/path`(LinePath) 자체를 옆으로 휜 경로로 보낸다(계약 변경 없음). decoy 상자 맵 30회에서 충돌이 29 → 14로 줄었지만 남은 충돌은 S자 경로 추종 오차다: 회피 진입이 가파르면(0.45 m에 0.33 m) pure pursuit가 목표각 60°를 넘겨 제자리 회전으로 바뀌어 크게 휘청였다. 회피 중(경로가 선에서 벗어난 구간) 감속하거나 lookahead를 늘리면 더 나아질 것 같다.
+
+## 8. 제어 팀: `/lf/local_path` (2026-12-01)
+
+판단이 `/lf/path`와 같은 경로를 `LocalPath`(로봇 기준)로도 낸다: 점마다 `source`(본 선 / 기억·예측), `confidence`(1.0 본 선, 0.8 장애물 회피, 0.6 기억, 0.4→0.1 안 본 곳 예측), `speed_limit`, `mode`(VISION_TRACKING / MEMORY_TRACKING / SLOWDOWN). 정보 없는 길·끊긴 길에서 신뢰도가 낮은 구간은 천천히, 장애물 회피 중(SLOWDOWN)은 `speed_limit`(0.15 m/s)을 지키면 남은 충돌이 줄 것 같다. 자세한 표: `README.md` 6장.
