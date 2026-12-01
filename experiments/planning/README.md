@@ -129,3 +129,19 @@ decoy 튜닝 맵 judge 실패 46건(`plan_g20i`, `plan_g20j`)을 최신 judge로
 Gazebo 폐루프(decoy 0000–0019, V9, 동시 5–7개)는 같은 설정·같은 맵도 주행마다 결과가 크게 갈린다(더미 0018: 성공·실패·성공). 비교는 맵당 2회 이상 짝지어 McNemar로 본다.
 
 **처리 시간 (2026-12-01, 이 PC, 공식 트랙 로그 40개 `plan_official_j2g` 재생, 동시 4개):** 더미 p95 중앙값 3.34 ms(최대 3.71), judge 3.84 ms(최대 4.01). Jetson은 안 돌림. 인지 문서의 더미 Jetson p95 약 6 ms와 이 PC 3.3 ms의 비(약 1.8배)로 어림하면 judge는 Jetson에서 약 7 ms로, 목표 15 ms 안이다(추정, 실측 아님).
+
+## 5. 제어용 local path 토픽 `/lf/local_path` (2026-12-01)
+
+`/lf/path`(LinePath)는 그대로 두고, judge가 같은 경로를 **점마다 출처·신뢰도와 속도 제한을 붙여** `/lf/local_path`(`line_follower_interfaces/LocalPath`, 로봇 기준 `base_link`)로 함께 낸다(`planning/local_path.py`, `JudgePlanner.publish_local_path`). 정보 없는 길·끊긴 길에서 제어가 얼마나 믿고 달릴지 정할 수 있게 하려는 것이다. 장애물 회피는 이 PR에 넣지 않았다.
+
+| 필드 | 값 |
+|---|---|
+| `points[].source`, `confidence` | `SOURCE_OBSERVED` 1.0: 카메라가 본 선 위(지도 선 1.5 cm 안) / `SOURCE_MEMORY_UPDATED` 0.6: 선이 안 그려진 곳을 기억·연결한 구간 / 0.4 → 0.1: 경로 끝이 'open'이면 마지막 곡률을 유지해 0.25 m 더 예측한 점 |
+| `uncertainty` | 1 − confidence |
+| `target_point`, `target_heading` | 경로를 따라 0.25 m 앞 점과 그 방향 |
+| `speed_limit` | min(v_max, 'open' 끝까지 제동 거리, 앞 0.8 m 최대 곡률의 sqrt(a_lat / κ)) — 곡률은 경로를 3 cm 간격으로 다시 뽑아 계산(틈을 이은 곳의 점 간격 튐을 꺾임으로 읽지 않게) |
+| `mode` | 앞 15점 중 60 % 이상이 본 선이면 VISION_TRACKING, 아니면 MEMORY_TRACKING |
+
+**시각화:** `python3 experiments/planning/local_path_video.py out/lp_smoke/01_01 --out out/local_path_official.mp4` — bench 주행의 인지 로그를 judge로 다시 돌려(오프라인, 같은 코드) 점의 출처·신뢰도, 목표점, `speed_limit`, `mode`를 그린다. 공식 트랙 한 바퀴(판단 1813회): VISION 1704, MEMORY 109(사각지대 코너에서 끝이 'open'이 되며 예측 점이 붙음), `speed_limit` 평균 0.19 m/s, 최저 0.06 m/s(직각 코너).
+
+**확인 (2026-12-01, 이 브랜치 코드):** 로컬 CI 단계(정적 검사, 패키지 경계, 전체 빌드 + colcon test 314개 실패 0, 대회 패키지 Release 빌드) 통과. 랩 컨테이너 ROS에서 `/lf/local_path` 송수신 확인(점 41개, 본 선 1.0, 목표점 0.27 m, 0.25 m/s, VISION, `base_link`). 공식 트랙 짝 10회(`out/lp_official`, bench, V9 `rule.yaml`): 더미 7/10(랩 64.6 s), judge **10/10**(랩 62.7 s), McNemar p = 0.25. 구간 정확도 점수(도달+2 cm, 48점 중) 더미 40.9, judge 45.6. local path는 경로·명령을 바꾸지 않으므로(토픽만 추가) 주행 차이는 기존 judge 판단에서 온다.

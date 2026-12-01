@@ -21,6 +21,7 @@ import numpy as np
 
 from ..line_map import C0, RES, SIZE
 from .base import path_len
+from . import local_path as lp
 from .rule import RulePlanner
 
 
@@ -51,6 +52,10 @@ class JudgePlanner(RulePlanner):
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = False  # also a turn in the first points, incoming heading = robot yaw: off, it
                             # misfired while the robot was turning across the path at a corner (official 6.1 m)
+    LOCAL_PATH_ON = True    # also publish the local path for control (planning/local_path.py)
+    LOCAL_PATH_TOPIC = '/lf/local_path'        # line_follower_interfaces/LocalPath, robot frame
+    LOCAL_TARGET = 0.25     # target_point this far along the local path [m]
+    PREDICT_LEN = 0.25      # predicted continuation past an 'open' path end [m]
     BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
                             # (joins other parts of the track); 'judge:bridge' to try
     BRIDGE_SHORT = 0.25
@@ -115,6 +120,8 @@ class JudgePlanner(RulePlanner):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
+        self._lp_pub = self._make_local_path_publisher()
+        self.last_local = None      # last local path (dict from local_path.build), also offline
         self.n_blind = 0
         self.n_coast = 0
         self.n_bridge = 0
@@ -124,6 +131,83 @@ class JudgePlanner(RulePlanner):
         self.t_streak = 0
         self.t_last = None
         self.t_reason = ''          # last rejection (debug)
+
+    # ---- local path for control ----------------------------------------------------------
+    def _make_local_path_publisher(self):
+        node = self.node
+        if not self.LOCAL_PATH_ON or not hasattr(node, 'create_publisher'):
+            return None
+        try:
+            from line_follower_interfaces.msg import LocalPath
+        except ImportError:
+            return None
+        return node.create_publisher(LocalPath, self.LOCAL_PATH_TOPIC, 10)
+
+    def replan(self):
+        super().replan()
+        self.publish_local_path()
+
+    def publish_local_path(self):
+        """Local path for control (planning/local_path.py) on LOCAL_PATH_TOPIC, robot frame."""
+        node = self.node
+        if not self.LOCAL_PATH_ON or node.pose is None or len(node.path) < 2:
+            self.last_local = None
+            return
+
+        def par(name, default):
+            try:
+                return float(node.get_parameter(name).value)
+            except Exception:
+                return default
+        self.last_local = lp.build(node.path, node.path_end, self._near_line(node.path, 0.015),
+                                   predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
+                                   v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
+                                   a_dec=par('a_dec', 0.3))
+        if self._lp_pub is None:
+            return
+        from line_follower_interfaces.msg import LocalPath, PathPoint
+        msg = LocalPath()
+        try:
+            msg.header.stamp = node.get_clock().now().to_msg()
+        except Exception:
+            pass
+        msg.header.frame_id = 'base_link'
+        acc, target, prev = 0.0, None, None
+        for x, y, src, conf in self.last_local['points']:
+            rx, ry = node.to_robot(x, y)
+            q = PathPoint()
+            q.x, q.y, q.source = float(rx), float(ry), int(src)
+            q.confidence, q.uncertainty = float(conf), float(1.0 - conf)
+            msg.points.append(q)
+            if prev is not None:
+                acc += math.hypot(rx - prev[0], ry - prev[1])
+                if target is None and acc >= self.LOCAL_TARGET:
+                    target = (rx, ry, math.atan2(ry - prev[1], rx - prev[0]))
+            prev = (rx, ry)
+        if target is None:
+            target = (prev[0], prev[1], 0.0)
+        msg.target_point.x, msg.target_point.y = float(target[0]), float(target[1])
+        msg.target_heading = float(target[2])
+        msg.speed_limit = float(self.last_local['speed_limit'])
+        msg.mode.value = lp.mode(self.last_local)
+        self._lp_pub.publish(msg)
+
+    def _near_line(self, pts, radius):
+        """Per point: a map line cell within `radius` (one array lookup for the whole path)."""
+        m = self.node.map
+        p = np.asarray(pts, float)
+        r = max(1, int(round(radius / RES)))
+        i = np.rint(p[:, 1] / RES).astype(np.int64) + C0
+        j = np.rint(p[:, 0] / RES).astype(np.int64) + C0
+        ok = (i >= r) & (j >= r) & (i < SIZE - r) & (j < SIZE - r)
+        off = np.arange(-r, r + 1)
+        ii = np.clip(i, r, SIZE - r - 1)[:, None, None] + off[None, :, None]
+        jj = np.clip(j, r, SIZE - r - 1)[:, None, None] + off[None, None, :]
+        layer = m._plan if getattr(m, '_plan', None) is not None else m.grid
+        near = (layer[ii, jj] > 0).any(axis=(1, 2))
+        if m.restored is not None:
+            near |= (m.restored[ii, jj] > 0).any(axis=(1, 2))
+        return (near & ok).tolist()
 
     # ---- map reads (read only) ----------------------------------------------------------
     def _cell(self, X, Y):
