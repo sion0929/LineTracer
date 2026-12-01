@@ -16,11 +16,13 @@ Tuning knobs are class attributes; a node parameter 'judge.<name>' overrides one
 (the offline grader sets them with --set judge.t_arm_max=0.18).
 """
 import math
+import time
 
 import numpy as np
 
 from ..line_map import C0, RES, SIZE
 from .base import path_len
+from .obstacles import ObstacleMemory, avoid_path
 from .rule import RulePlanner
 
 
@@ -51,6 +53,13 @@ class JudgePlanner(RulePlanner):
     CROSS_THICK_MAX = 0.04  # the straight arm is a painted line, not a shadow blob
     CROSS_AT_ROBOT = False  # also a turn in the first points, incoming heading = robot yaw: off, it
                             # misfired while the robot was turning across the path at a corner (official 6.1 m)
+    AVOID_ON = True         # steer around obstacles ('judge:noavoid' to switch off)
+    OBSTACLE_TOPIC = '/perception/obstacles'   # line_follower_interfaces/ObstacleArray, robot frame
+    ROBOT_HALF = 0.16       # half width of the Waffle Pi incl. wheels [m]
+    AVOID_MARGIN = 0.05     # extra clearance [m]
+    AVOID_MAX = 0.36        # never further than this from the line [m]
+    AVOID_RAMP_IN = 0.35    # leave the line over this length before the obstacle [m]
+    AVOID_RAMP_OUT = 0.30   # back onto the line over this length after it [m]
     BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
                             # (joins other parts of the track); 'judge:bridge' to try
     BRIDGE_SHORT = 0.25
@@ -100,7 +109,7 @@ class JudgePlanner(RulePlanner):
                 raise ValueError(f'judge: unknown setting {key}')
             setattr(self, key, type(getattr(type(self), key))(float(val)))
         off = {o for o in opts if '=' not in o}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge', 'noavoid'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -111,10 +120,15 @@ class JudgePlanner(RulePlanner):
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
         self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        self.AVOID_ON = 'noavoid' not in off and self.AVOID_ON
+        for name in ('AVOID_ON', 'ROBOT_HALF', 'AVOID_MARGIN', 'AVOID_MAX', 'AVOID_RAMP_IN', 'AVOID_RAMP_OUT', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
+        self.n_avoid = 0
+        self.obs = ObstacleMemory()
+        self._raw_path = None       # the map path before the obstacle detour (kept as memory)
+        self._subscribe_obstacles()
         self.n_blind = 0
         self.n_coast = 0
         self.n_bridge = 0
@@ -124,6 +138,51 @@ class JudgePlanner(RulePlanner):
         self.t_streak = 0
         self.t_last = None
         self.t_reason = ''          # last rejection (debug)
+
+    # ---- obstacles: input and the detour around them --------------------------------------
+    def _subscribe_obstacles(self):
+        """Robot-frame detections on OBSTACLE_TOPIC, when running under ROS and perception
+        (or a test harness) publishes them. Nothing to do otherwise."""
+        node = self.node
+        if not hasattr(node, 'create_subscription'):
+            return
+        try:
+            from line_follower_interfaces.msg import ObstacleArray
+        except ImportError:
+            return
+        node.create_subscription(ObstacleArray, self.OBSTACLE_TOPIC, self._on_obstacles, 10)
+
+    def _on_obstacles(self, msg):
+        node = self.node
+        if node.pose is None:
+            return
+        dets = [(o.x, o.y, o.radius, o.confidence) for o in msg.obstacles if o.confidence >= 0.3]
+        if dets:
+            self.obs.add_robot_frame(dets, node.pose, time.monotonic())
+
+    def replan(self):
+        node = self.node
+        if self._raw_path is not None and node.t_point is None:
+            node.path = self._raw_path        # plan on from the map path, not the detour
+        self._raw_path = None
+        super().replan()
+        if not self.AVOID_ON or node.pose is None or node.t_point is not None:
+            return
+        now = time.monotonic()
+        mask = getattr(node, 'last_obstacle', None)
+        if mask is not None:
+            from .. import vision
+            self.obs.add_bev_mask(mask, node.pose, now, vision.X_FAR, vision.Y_HALF, vision.RES)
+        self.obs.forget(node.pose, now)
+        obstacles = self.obs.list()
+        if not obstacles or len(node.path) < 3:
+            return
+        new, used = avoid_path(node.path, obstacles, self.ROBOT_HALF, self.AVOID_MARGIN, self.AVOID_MAX,
+                               self.AVOID_RAMP_IN, self.AVOID_RAMP_OUT)
+        if used:
+            self._raw_path = list(node.path)
+            node.path = new
+            self.n_avoid += 1
 
     # ---- map reads (read only) ----------------------------------------------------------
     def _cell(self, X, Y):
