@@ -166,4 +166,6 @@ Gazebo 폐루프(decoy 0000–0019, V9, 동시 5–7개)는 같은 설정·같�
 | 경로 끝('open')부터 안 본 곳으로의 예측(마지막 곡률 유지, 0.25 m) | `SOURCE_MEMORY_UPDATED` | 0.4 → 0.1 |
 
 `speed_limit`: v_max, 회피 중 0.15 m/s, 'open' 경로는 아는 길이까지의 제동거리, 곡률 한계 sqrt(a_lat/κ) 중 최소. `target_point`/`target_heading`: 0.25 m 앞 점. `mode`: 회피 중 SLOWDOWN, 앞 15점의 60 % 이상이 본 선이면 VISION_TRACKING, 아니면 MEMORY_TRACKING. 끄기: `LOCAL_PATH_ON = False`.
+**시각화 (2026-12-01):** `python3 experiments/planning/local_path_video.py out/obs_decoy3/26_02 --out out/local_path_viz.mp4` — bench 주행의 인지 로그를 judge로 다시 돌려(오프라인, 같은 코드) 점마다 출처·신뢰도, 0.25 m 목표점, `speed_limit`, `mode`를 그린다. decoy_0015_box 한 바퀴(1403 판단): VISION 1116, SLOWDOWN 217(상자 회피), MEMORY 70(사각지대 코너, 끝 'open'이면 예측 점이 붙음). 이 과정에서 `speed_limit`의 곡률 계산이 경로 끝 점 간격이 튀는 곳(틈을 이은 곳)을 꺾임으로 읽어 직선에서도 0.06 m/s로 떨어지던 것을 고쳤다: 경로를 3 cm 간격으로 다시 뽑고 앞 0.8 m 안에서만 곡률을 본다.
+
 확인: 랩 컨테이너 ROS에서 송수신 확인, 공식 트랙 judge 3/3 완주(`out/lp_smoke`), 오프라인 결과 그대로, 판단 시간 p95 2.8 → 3.3 ms(이 PC).

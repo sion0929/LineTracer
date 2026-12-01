@@ -34,3 +34,15 @@ def test_speed_limit_on_detour_and_short_open_path():
     detour = lp.build(path, 'len', lambda x, y: True, detour_mask=[True] * 40)['speed_limit']
     short = lp.build(straight(6), 'open', lambda x, y: True)['speed_limit']
     assert free == 0.25 and detour == 0.15 and short < 0.15
+
+
+def test_curvature_limit_ignores_uneven_spacing_and_sees_a_real_corner():
+    # straight path whose last points jump (a bridged gap): no curvature limit
+    path = [(0.02 * i, 0.0) for i in range(30)] + [(0.62, 0.001), (0.87, 0.003), (0.89, 0.003)]
+    assert lp.build(path, 'len', lambda x, y: True)['speed_limit'] == 0.25
+    # a 90 deg corner with a 5 cm radius 0.3 m ahead: limited to about sqrt(0.25 * 0.05)
+    import math
+    arc = [(0.3 + 0.05 * math.sin(a), 0.05 - 0.05 * math.cos(a)) for a in [i * math.pi / 2 / 8 for i in range(9)]]
+    path = [(0.02 * i, 0.0) for i in range(15)] + arc + [(0.35, 0.05 + 0.02 * i) for i in range(1, 20)]
+    v = lp.build(path, 'len', lambda x, y: True)['speed_limit']
+    assert 0.08 < v < 0.16

@@ -9,7 +9,8 @@ Published (additively, /lf/path is unchanged) as line_follower_interfaces/LocalP
                          0.4 -> 0.1  predicted continuation past the path end into ground
                                      not seen yet (last curvature kept), up to PREDICT_LEN
 speed_limit: the lowest of v_max, a slowdown on an obstacle detour, the braking distance to
-the end of what is known ('open' paths), and the curvature limit sqrt(a_lat / kappa).
+the end of what is known ('open' paths), and the curvature limit sqrt(a_lat / kappa) (kappa: largest over the next
+0.8 m, on the path resampled every 3 cm).
 Pure geometry here (build()); the ROS message is filled by JudgePlanner.
 """
 import math
@@ -30,8 +31,28 @@ def _curvature_tail(p, n=6):
     return h2, dh / ds
 
 
+def max_curvature(p, ahead=0.8, step=0.03, half=2):
+    """Largest |curvature| over the first `ahead` metres of path p (N x 2): the path is first
+    resampled every `step` m (the planner's points are 2 cm apart but jump where it bridges a
+    gap, which would read as a kink), then heading change over +-half*step."""
+    if len(p) < 2:
+        return 0.0
+    acc = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))))
+    L = min(acc[-1], ahead + half * step)
+    if L < 2 * half * step + step:
+        return 0.0
+    s = np.arange(0.0, L + 1e-9, step)
+    q = np.column_stack((np.interp(s, acc, p[:, 0]), np.interp(s, acc, p[:, 1])))
+    h = np.arctan2(np.diff(q[:, 1]), np.diff(q[:, 0]))          # heading of each segment
+    n = 2 * half
+    if len(h) <= n:
+        return 0.0
+    dh = (h[n:] - h[:-n] + np.pi) % (2 * np.pi) - np.pi
+    return float(np.max(np.abs(dh)) / (n * step))
+
+
 def build(path, path_end, on_line, detour_mask=None, predict_len=0.25, step=0.02,
-          v_max=0.25, v_min=0.06, a_lat=0.25, a_dec=0.3, v_detour=0.15, kappa_max=8.0):
+          v_max=0.25, v_min=0.06, a_lat=0.25, a_dec=0.3, v_detour=0.15, kappa_max=8.0, curve_ahead=0.8):
     """path: odom points (nearest first). on_line: per-point bools, or a callable
     on_line(x, y) -> bool (map line within 1.5 cm).
     detour_mask: per point True where the path was bent around an obstacle.
@@ -69,14 +90,7 @@ def build(path, path_end, on_line, detour_mask=None, predict_len=0.25, step=0.02
         v = min(v, v_detour)
     if path_end == 'open':
         v = min(v, math.sqrt(v_min * v_min + 2.0 * a_dec * max(0.0, known - 0.10)))
-    if len(p) >= 7:
-        kmax = 0.0
-        for i in range(3, len(p) - 3, 2):
-            h1 = math.atan2(p[i][1] - p[i - 3][1], p[i][0] - p[i - 3][0])
-            h2 = math.atan2(p[i + 3][1] - p[i][1], p[i + 3][0] - p[i][0])
-            ds = 0.5 * (math.hypot(*(p[i] - p[i - 3])) + math.hypot(*(p[i + 3] - p[i])))
-            if ds > 1e-6:
-                kmax = max(kmax, abs((h2 - h1 + math.pi) % (2 * math.pi) - math.pi) / ds)
-        if kmax > 1e-3:
-            v = min(v, max(v_min, math.sqrt(a_lat / kmax)))
+    k = max_curvature(p, curve_ahead)
+    if k > 1e-3:
+        v = min(v, max(v_min, math.sqrt(a_lat / k)))
     return {'points': pts, 'predicted': n_pred, 'speed_limit': max(v_min, v)}
