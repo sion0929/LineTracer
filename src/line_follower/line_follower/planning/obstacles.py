@@ -65,7 +65,7 @@ class ObstacleMemory:
                 it['t'] = now
                 it['n'] = min(n + 1, 20)
                 return
-        self.items.append({'x': x, 'y': y, 'r': r, 'conf': conf, 't': now, 'n': 1})
+        self.items.append({'x': x, 'y': y, 'r': r, 'conf': conf, 't': now, 'n': 1, 'side': 0})
 
     def forget(self, pose, now):
         px, py = pose[0], pose[1]
@@ -73,7 +73,14 @@ class ObstacleMemory:
                       if now - it['t'] <= self.TTL and math.hypot(it['x'] - px, it['y'] - py) <= self.FAR]
 
     def list(self):
-        return [(it['x'], it['y'], it['r']) for it in self.items]
+        """(x, y, r, side): side +1 / -1 once a detour side was chosen (kept: a box right on the
+        line otherwise flips sides with every small heading change), 0 before."""
+        return [(it['x'], it['y'], it['r'], it.get('side', 0)) for it in self.items]
+
+    def set_sides(self, sides):
+        for it, sd in zip(self.items, sides):
+            if sd and not it.get('side'):
+                it['side'] = sd
 
 
 def _smooth(u):
@@ -81,17 +88,20 @@ def _smooth(u):
     return u * u * (3.0 - 2.0 * u)
 
 
-def avoid_path(path, obstacles, robot_half=0.16, margin=0.05, max_offset=0.36,
-               ramp_in=0.35, ramp_out=0.30, ahead=1.6):
+def avoid_path(path, obstacles, robot_half=0.17, margin=0.06, max_offset=0.36,
+               ramp_in=0.45, ramp_out=0.30, ahead=1.6, front=0.20, tail=0.25, return_sides=False):
     """Bend `path` (odom points, nearest first) around `obstacles` (odom (x, y, r)).
 
     For each obstacle the path would pass closer than r + robot_half + margin, the path is
     shifted along its normal by just enough (capped at max_offset) to the side away from the
-    obstacle (left when it sits right on the line), fully over the obstacle's length and with
-    smoothstep ramps of ramp_in before / ramp_out after. Returns (new_path, n_obstacles_used).
+    obstacle (left when it sits right on the line), and with smoothstep ramps of ramp_in before /
+    ramp_out after. The path points are the axle: the full offset is reached `front` before the
+    obstacle (the Waffle Pi body reaches 7 cm ahead of the axle) and kept until `tail` after it
+    (the body reaches 20 cm behind the axle). Returns (new_path, n_obstacles_used); with
+    return_sides=True also the side used per obstacle (0 = not on the path).
     """
     if len(path) < 3 or not obstacles:
-        return list(path), 0
+        return (list(path), 0, [0] * len(obstacles)) if return_sides else (list(path), 0)
     p = np.asarray(path, float)
     seg = np.hypot(*np.diff(p, axis=0).T)
     acc = np.concatenate(([0.0], np.cumsum(seg)))
@@ -101,32 +111,43 @@ def avoid_path(path, obstacles, robot_half=0.16, margin=0.05, max_offset=0.36,
     nrm = np.column_stack((-t[:, 1], t[:, 0]))
     offset = np.zeros(len(p))
     used = 0
-    for ox, oy, r in obstacles:
+    sides = []
+    for ob in obstacles:
+        ox, oy, r = ob[0], ob[1], ob[2]
+        fixed = ob[3] if len(ob) > 3 else 0
+        sides.append(0)
         d = np.hypot(p[:, 0] - ox, p[:, 1] - oy)
         k = int(np.argmin(d))
-        s_o = acc[k]
-        if s_o > ahead:
-            continue
         lat = float((ox - p[k, 0]) * nrm[k, 0] + (oy - p[k, 1]) * nrm[k, 1])   # + = obstacle left
         along = float((ox - p[k, 0]) * t[k, 0] + (oy - p[k, 1]) * t[k, 1])
-        if (k == 0 and along < -r) or (k == len(p) - 1 and along > r + 0.1):
-            continue                                   # beside the path's ends, not on it
+        s_o = acc[k] + (along if k == 0 else 0.0)      # an obstacle beside / behind the axle: < 0
+        if s_o > ahead:
+            continue
+        if k == 0 and along < -(r + tail + ramp_out):
+            continue                                   # the whole body is past it
+        if k == len(p) - 1 and along > r + 0.1:
+            continue                                   # beyond the path's end, not on it
         clear = r + robot_half + margin
         if abs(lat) >= clear:
             continue
-        side = -1.0 if lat > 0 else 1.0                # move away; on the line -> left
-        if abs(lat) < 1e-3:
-            side = 1.0
-        want = side * min(clear - abs(lat) if side * lat <= 0 else clear + abs(lat), max_offset)
-        half = r + 0.10                                # obstacle length + robot nose / tail
-        a0, a1 = s_o - half - ramp_in, s_o - half
-        b0, b1 = s_o + half, s_o + half + ramp_out
+        if fixed:
+            side = float(fixed)                        # chosen before: keep it
+        else:
+            side = -1.0 if lat > 0.02 else 1.0         # move away; on the line -> left
+        need = clear - abs(lat) if side * lat <= 0 else clear + abs(lat)
+        want = side * min(need, max_offset)
+        a1 = s_o - r - front                           # full offset before the nose arrives
+        a0 = a1 - ramp_in
+        b0 = s_o + r + tail                            # ... until the tail has passed
+        b1 = b0 + ramp_out
         w = np.where(acc < a1, _smooth((acc - a0) / max(a1 - a0, 1e-6)),
                      np.where(acc <= b0, 1.0, 1.0 - _smooth((acc - b0) / max(b1 - b0, 1e-6))))
         cand = want * w
         offset = np.where(np.abs(cand) > np.abs(offset), cand, offset)
         used += 1
+        sides[-1] = int(side)
     if not used:
-        return list(path), 0
+        return (list(path), 0, sides) if return_sides else (list(path), 0)
     q = p + offset[:, None] * nrm
-    return [tuple(v) for v in q], used
+    out = [tuple(v) for v in q]
+    return (out, used, sides) if return_sides else (out, used)

@@ -15,7 +15,9 @@ and decoy arms are >= 22 cm, so arm length separates them.
 Tuning knobs are class attributes; a node parameter 'judge.<name>' overrides one when declared
 (the offline grader sets them with --set judge.t_arm_max=0.18).
 """
+import json
 import math
+import os
 import time
 
 import numpy as np
@@ -55,11 +57,14 @@ class JudgePlanner(RulePlanner):
                             # misfired while the robot was turning across the path at a corner (official 6.1 m)
     AVOID_ON = True         # steer around obstacles ('judge:noavoid' to switch off)
     OBSTACLE_TOPIC = '/perception/obstacles'   # line_follower_interfaces/ObstacleArray, robot frame
-    ROBOT_HALF = 0.16       # half width of the Waffle Pi incl. wheels [m]
-    AVOID_MARGIN = 0.05     # extra clearance [m]
-    AVOID_MAX = 0.36        # never further than this from the line [m]
-    AVOID_RAMP_IN = 0.35    # leave the line over this length before the obstacle [m]
-    AVOID_RAMP_OUT = 0.30   # back onto the line over this length after it [m]
+    ROBOT_HALF = 0.17       # half width of the Waffle Pi (body 0.265 m, wheels at 0.1435 + tyre) [m]
+    AVOID_MARGIN = 0.04     # extra clearance for tracking error on the S-shaped detour [m]
+    AVOID_MAX = 0.30        # never further than this from the line [m]
+    AVOID_RAMP_IN = 0.55    # leave the line over this length (steeper made the pure pursuit turn on
+                            # the spot; gentler left the line before the scored window) [m]
+    AVOID_RAMP_OUT = 0.35   # back onto the line over this length after it [m]
+    AVOID_FRONT = 0.12      # full offset this far before the obstacle (body 7 cm ahead of the axle) [m]
+    AVOID_TAIL = 0.22       # ... kept until this far after it (body 20 cm behind the axle) [m]
     BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
                             # (joins other parts of the track); 'judge:bridge' to try
     BRIDGE_SHORT = 0.25
@@ -121,13 +126,14 @@ class JudgePlanner(RulePlanner):
         self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
         self.AVOID_ON = 'noavoid' not in off and self.AVOID_ON
-        for name in ('AVOID_ON', 'ROBOT_HALF', 'AVOID_MARGIN', 'AVOID_MAX', 'AVOID_RAMP_IN', 'AVOID_RAMP_OUT', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('AVOID_ON', 'ROBOT_HALF', 'AVOID_MARGIN', 'AVOID_MAX', 'AVOID_RAMP_IN', 'AVOID_RAMP_OUT', 'AVOID_FRONT', 'AVOID_TAIL', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
         self.n_avoid = 0
         self.obs = ObstacleMemory()
         self._raw_path = None       # the map path before the obstacle detour (kept as memory)
+        self._logged_avoid = False
         self._subscribe_obstacles()
         self.n_blind = 0
         self.n_coast = 0
@@ -177,12 +183,25 @@ class JudgePlanner(RulePlanner):
         obstacles = self.obs.list()
         if not obstacles or len(node.path) < 3:
             return
-        new, used = avoid_path(node.path, obstacles, self.ROBOT_HALF, self.AVOID_MARGIN, self.AVOID_MAX,
-                               self.AVOID_RAMP_IN, self.AVOID_RAMP_OUT)
+        new, used, sides = avoid_path(node.path, obstacles, self.ROBOT_HALF, self.AVOID_MARGIN, self.AVOID_MAX,
+                                      self.AVOID_RAMP_IN, self.AVOID_RAMP_OUT, ahead=2.0,
+                                      front=self.AVOID_FRONT, tail=self.AVOID_TAIL, return_sides=True)
+        self.obs.set_sides(sides)
+        if used and not self._logged_avoid:
+            node.get_logger().info(f'obstacle detour: {len(obstacles)} obstacle(s) ahead, '
+                                   f'max offset {max(math.hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(new, node.path)):.2f} m')
+        self._logged_avoid = bool(used)
         if used:
             self._raw_path = list(node.path)
             node.path = new
             self.n_avoid += 1
+        if os.environ.get('LF_AVOID_DEBUG'):
+            rp = [node.to_robot(*q) for q in node.path[:40:4]]
+            ob = [node.to_robot(x, y) + (r, sd) for x, y, r, sd in obstacles]
+            node.get_logger().info('AVOIDDBG ' + json.dumps({
+                'travel': round(node.travel, 3), 'used': used, 'end': node.path_end,
+                'obs': [[round(v, 3) for v in o] for o in ob], 'path': [[round(v, 3) for v in q] for q in rp],
+                'raw_len': len(self._raw_path or []), 'len': len(node.path)}))
 
     # ---- map reads (read only) ----------------------------------------------------------
     def _cell(self, X, Y):
