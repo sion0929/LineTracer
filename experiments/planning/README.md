@@ -143,3 +143,5 @@ Gazebo 폐루프(decoy 0000–0019, V9, 동시 5–7개)는 같은 설정·같�
 | `mode` | 앞 15점 중 60 % 이상이 본 선이면 VISION_TRACKING, 아니면 MEMORY_TRACKING |
 
 **시각화:** `python3 experiments/planning/local_path_video.py out/lp_smoke/01_01 --out out/local_path_official.mp4` — bench 주행의 인지 로그를 judge로 다시 돌려(오프라인, 같은 코드) 점의 출처·신뢰도, 목표점, `speed_limit`, `mode`를 그린다. 공식 트랙 한 바퀴(판단 1813회): VISION 1704, MEMORY 109(사각지대 코너에서 끝이 'open'이 되며 예측 점이 붙음), `speed_limit` 평균 0.19 m/s, 최저 0.06 m/s(직각 코너).
+
+**확인 (2026-12-01, 이 브랜치 코드):** 로컬 CI 단계(정적 검사, 패키지 경계, 전체 빌드 + colcon test 314개 실패 0, 대회 패키지 Release 빌드) 통과. 랩 컨테이너 ROS에서 `/lf/local_path` 송수신 확인(점 41개, 본 선 1.0, 목표점 0.27 m, 0.25 m/s, VISION, `base_link`). 공식 트랙 짝 10회(`out/lp_official`, bench, V9 `rule.yaml`): 더미 7/10(랩 64.6 s), judge **10/10**(랩 62.7 s), McNemar p = 0.25. 구간 정확도 점수(도달+2 cm, 48점 중) 더미 40.9, judge 45.6. local path는 경로·명령을 바꾸지 않으므로(토픽만 추가) 주행 차이는 기존 judge 판단에서 온다.
