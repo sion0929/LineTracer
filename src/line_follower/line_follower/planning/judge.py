@@ -56,6 +56,9 @@ class JudgePlanner(RulePlanner):
     LOCAL_PATH_TOPIC = '/lf/local_path'        # line_follower_interfaces/LocalPath, robot frame
     LOCAL_TARGET = 0.25     # target_point this far along the local path [m]
     PREDICT_LEN = 0.25      # predicted continuation past an 'open' path end [m]
+    PREDICT_SEEN_CUT = False   # True: the prediction stops on ground seen empty ('judge:seencut');
+                            # off: interpolate through seen ground too (stopping made the path end
+                            # short and the robot hesitate where the map was not decided yet)
     LOCAL_VALID = 0.3       # LocalPath.valid_until = stamp + this [s] (replanned every frame, 30 Hz)
     BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
                             # (joins other parts of the track); 'judge:bridge' to try
@@ -114,7 +117,7 @@ class JudgePlanner(RulePlanner):
                 raise ValueError(f'judge: unknown setting {key}')
             setattr(self, key, type(getattr(type(self), key))(float(val)))
         off = {o for o in opts if '=' not in o}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge', 'nolink'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge', 'nolink', 'seencut'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -125,8 +128,9 @@ class JudgePlanner(RulePlanner):
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
         self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
+        self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('LINK_UNSEEN', 'LINK_REACH', 'LINK_FAN', 'LINK_SEEN_MAX', 'LINK_ALIGN', 'LINK_MIN_TRACE', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('PREDICT_SEEN_CUT', 'LINK_UNSEEN', 'LINK_REACH', 'LINK_FAN', 'LINK_SEEN_MAX', 'LINK_ALIGN', 'LINK_MIN_TRACE', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -173,7 +177,8 @@ class JudgePlanner(RulePlanner):
         self.last_local = lp.build(node.path, node.path_end, self._near_line(node.path, 0.015),
                                    predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
                                    v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
-                                   a_dec=par('a_dec', 0.3), seen_empty=self._empty_seen)
+                                   a_dec=par('a_dec', 0.3),
+                                   seen_empty=self._empty_seen if self.PREDICT_SEEN_CUT else None)
         if self._lp_pub is None:
             return
         from line_follower_interfaces.msg import LocalPath, PathPoint
