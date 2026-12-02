@@ -601,3 +601,37 @@ TEST(LocalTrackerStability, ZeroStabVFreeRestoresTheUnweightedFloorBehaviour)
   for (int i = 0; i < 200; ++i) {c = r.step(&ray25);}
   EXPECT_NEAR(c.v, 0.06, 1e-9);                    // down to v_min, not stopped at a free band
 }
+
+TEST(LocalTrackerTopSpeed, NeverExceedsTheHardwareTopSpeed)
+{
+  const auto straight = line_len(3.0);
+  for (const bool gate : {false, true}) {
+    for (const bool len : {false, true}) {
+      TrackerParams p;
+      p.speed.v_straight = 0.26;
+      p.use_planner_limit = false;
+      p.stab_gate = gate;
+      p.len_speed = len;
+      p.stab_heading_v_ref = 0.2;
+      p.stab_v_free = 0.10;
+      SCOPED_TRACE(::testing::Message() << "gate " << gate << " len_speed " << len);
+      {
+        Rig r(p);                                  // (a) long straight for 5 s
+        double vmax = 0.0;
+        for (int i = 0; i < 500; ++i) {
+          const Command c = r.step(&straight);
+          EXPECT_LE(c.v, 0.26 + 1e-12);
+          vmax = std::max(vmax, c.v);
+        }
+        EXPECT_NEAR(vmax, 0.26, 1e-3);               // the cap is reached, not just undershot
+      }
+      {
+        Rig r(p);                                  // (b) corner, then straight out of it
+        const auto corner = left_corner();
+        for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
+        for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&corner).v, 0.26 + 1e-12);}
+        for (int i = 0; i < 300; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
+      }
+    }
+  }
+}

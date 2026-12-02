@@ -7,11 +7,11 @@ follower_node:
   ros__parameters:
     planner: judge            # judge publishes /lf/local_path
     control_external: true    # follower_node: /lf/pose + /lf/path, no /cmd_vel
-    v_max: 0.6                # only used by judge's speed_limit in this mode (judge.py:163)
+    v_max: 0.26               # hardware top speed (TurtleBot3 Waffle Pi); only used by judge's speed_limit in this mode (judge.py:163)
 local_path_controller:
   ros__parameters:
     control_rate_hz: 100.0
-    v_straight: 0.6
+    v_straight: 0.26          # hardware top speed, TurtleBot3 Waffle Pi
     v_min: 0.06
     a_acc: 0.6
     a_dec: 0.3
@@ -56,8 +56,8 @@ local_path_controller:
     stab_tau_low: 0.2
     stab_tau_high: 1.0
     stab_dec: 0.3
-    stab_heading_v_ref: 0.3   # heading term weighted by min(1, v/this)
-    stab_v_free: 0.15         # below this speed the gate never stops acceleration (0 = off)
+    stab_heading_v_ref: 0.2   # heading term weighted by min(1, v/this)
+    stab_v_free: 0.10         # below this speed the gate never stops acceleration (0 = off)
     len_speed: false          # path-length speed rules (comparison arm)
     len_L0: 0.15
     len_T: 1.0

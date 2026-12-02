@@ -123,6 +123,7 @@
    - `v_c(i) = clamp(sqrt(a_lat / κᵢ), v_min, v_straight)`
    - 끝점: 'open'(또는 뒤에 예측 점이 붙은 경로)이면 사용 점이 끝나는 곳에서 v_min까지 감속한다. 'len'(판단의 추적 길이 한도)은 선이 이어지므로 끝점 제한이 없다. 결승 T면 Python과 같이 `sqrt(2·a_dec·max(0, d_T − 0.01)) + 0.04`(결승 반경 안까지 들어가도록).
    - `v_env = min_i sqrt(v_c(i)² + 2·a_dec·max(0, sᵢ − brake_margin))` (sᵢ: 로봇에서 경로를 따라 잰 거리)
+   - 최고 속도는 하드웨어 한계 0.26 m/s다(`local_cpp.yaml`의 `v_straight`, 판단 `v_max`도 같은 값).
    - 결과: 확인된 직선이 길면 `v_straight`까지 올라가고, 커브·시야 끝 앞에서 미리 줄인다. 시야가 약 0.45 m라 a_dec 0.3이면 직선 상한은 약 0.52 m/s, a_dec 0.5면 약 0.67 m/s다.
 2. **꼭짓점(급커브):** 앞 `corner_brake_reach` 안에서 `corner_win` 안에 방향이 `corner_turn_deg` 이상 꺾이는 점(Python `rule.find_vertex`와 같은 규칙)을 찾는다. `v ≤ sqrt(corner_approach_v² + 2·a_dec·max(0, d_v − corner_slow_dist))`
 3. **판단 상한:** `use_planner_limit`가 참이면 `v ≤ speed_limit`(마지막으로 받은 값).
@@ -178,7 +179,7 @@ Gazebo에서 코너를 나오며 가속할 때 오버슈트가 보였다. 기존
 | `follower_node.py` | external이면: `/cmd_vel` 구독 → `v_cmd`, `w_cmd`. on_odom 뒤 `/lf/pose` 발행(분리 모드 `perception_node`와 같은 내용). replan 뒤 `/lf/path` 발행(`split/codec.make_path` 재사용). 종료 시 0 Twist를 내지 않음 |
 | `launch/line_follower.launch.py`, `robot.launch.py`, `split.launch.py` | 인자 `control:=python|cpp`(기본 python). cpp면 C++ 노드를 같은 지연으로 띄우고 `control_external: true`를 넘긴다. 분리 모드는 Python `control_node` 대신 C++ 노드 |
 | `package.xml` (line_follower) | `exec_depend line_follower_control` |
-| `config/local_cpp.yaml` (새 파일) | 오버레이: `follower_node: planner: judge, control_external: true, v_max: 0.6` + `local_path_controller:` 파라미터 |
+| `config/local_cpp.yaml` (새 파일) | 오버레이: `follower_node: planner: judge, control_external: true, v_max: 0.26` + `local_path_controller:` 파라미터 |
 | `src/line_follower/Dockerfile.submission` | `src/line_follower_interfaces`, `src/line_follower_control`도 COPY하고 빌드 |
 | `src/line_follower_tests/test/test_static_policy.py` | `test_only_safety_guard_publishes_cmd_vel`가 "C++ 중 `/cmd_vel` 발행은 `safety_guard_node.cpp`뿐"을 강제한다(옛 설계 §4.2). 허용 목록에 `local_path_controller_node.cpp`를 추가한다. 정책 변경이므로 팀에 알린다. 지금도 Python `follower_node`는 `/cmd_vel`을 직접 발행한다 |
 
@@ -202,7 +203,7 @@ Gazebo에서 코너를 나오며 가속할 때 오버슈트가 보였다. 기존
 | 이름 | 기본 | 뜻 |
 |---|---|---|
 | `control_rate_hz` | 100 | 제어 주기 |
-| `v_straight`, `v_min` | 0.6, 0.06 | 최고 / 최저 속도 [m/s] |
+| `v_straight`, `v_min` | 0.26 (yaml; 코드 기본 0.6), 0.06 | 최고 / 최저 속도 [m/s]. 0.26은 하드웨어(TurtleBot3 Waffle Pi) 최고 속도라 시뮬레이션도 넘지 않는다 |
 | `a_acc`, `a_dec`, `a_brake` | 0.6, 0.3, 0.8 | 가속 / 포락선 감속 / 틱당 최대 감속 [m/s²] |
 | `a_lat` | 0.25 | 횡가속 [m/s²] |
 | `brake_margin` | 0.10 | 포락선 여유 [m] |
@@ -226,8 +227,8 @@ Gazebo에서 코너를 나오며 가속할 때 오버슈트가 보였다. 기존
 | `stab_lo`, `stab_hi` | 0.5, 1.0 | STABLE / SETTLING / UNSTABLE 경계 |
 | `stab_tau_low`, `stab_tau_high` | 0.2, 1.0 | S가 내려가는 시정수 [s]: 정지 / `v_straight` |
 | `stab_dec` | 0.3 | UNSTABLE 감속 [m/s²] |
-| `stab_heading_v_ref` | 0.3 | 방위 항 속도 가중 `min(1, v/이 값)` [m/s] |
-| `stab_v_free` | 0.15 | 이 속도 아래에서는 게이트가 가속을 막지 않음 [m/s], 0 = 끔 |
+| `stab_heading_v_ref` | 0.2 (yaml; 코드 기본 0.3) | 방위 항 속도 가중 `min(1, v/이 값)` [m/s] |
+| `stab_v_free` | 0.10 (yaml; 코드 기본 0.15) | 이 속도 아래에서는 게이트가 가속을 막지 않음 [m/s], 0 = 끔 |
 | `len_speed` | false | 경로 길이 속도 규칙(비교군 ③) |
 | `len_L0`, `len_T`, `len_acc_full`, `len_acc_min_frac` | 0.15, 1.0, 0.8, 0.25 | 속도 상한 `(L−L0)/T`, 가속 배율 `L/len_acc_full`(최소 비율) |
 | `test_drop_period_s`, `test_drop_len_s` | 0, 0 | 멈춤 주입(시험 전용): 주기마다 길이만큼 `/lf/local_path`, `/lf/path`, `/lf/pose`를 버린다 |
