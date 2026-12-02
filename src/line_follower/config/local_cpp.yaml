@@ -28,7 +28,7 @@ local_path_controller:
     corner_approach_v: 0.06
     corner_slow_dist: 0.12
     corner_ld_min: 0.03
-    corner_ld_shrink: false   # look-ahead shrink to the vertex distance (spec 7), off by default
+    corner_ld_shrink: true    # look-ahead shrink to the vertex distance (spec 7), on by default
     spin_alpha_deg: 60.0
     corner_align_deg: 20.0
     spin_gain: 2.5

@@ -251,14 +251,16 @@ TEST(LocalTracker, YawAccMaxZeroGivesTheUnlimitedPursuit)
 TEST(LocalTracker, CornerLookaheadShrinkIsOptional)
 {
   const auto path = left_corner();
-  Rig off;                                                       // corner_ld_shrink false (default)
+  TrackerParams off_p;
+  off_p.corner_ld_shrink = false;                                // explicitly off (the default is on)
+  Rig off(off_p);
   Command c = off.step(&path);
   EXPECT_EQ(c.state, State::Track);
   EXPECT_GE(norm(c.target), 0.10 - 1e-12);                       // ld = lookahead_min: not shrunk
   EXPECT_NEAR(c.target.x, 0.08, 1e-12);
   EXPECT_NEAR(c.target.y, 0.075, 1e-12);                         // past the vertex, on the new leg
   TrackerParams p;
-  p.corner_ld_shrink = true;
+  EXPECT_TRUE(p.corner_ld_shrink);                               // on by default
   Rig on(p);
   c = on.step(&path);
   EXPECT_NEAR(c.target.x, 0.08, 1e-12);                          // ld = max(corner_ld_min, d_v) = 0.08:

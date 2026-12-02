@@ -15,7 +15,7 @@
 | D7 | 기존 Python `controller: rule`은 그대로 둔다. 기본값도 `control:=python`으로 두고, C++이 bench에서 기준을 넘으면 기본값 변경을 팀과 정한다. |
 | D8 | **방향은 `/imu`에서 얻는다.** 내부 좌표계 O는 원시 `/odom`이 아니라 IMU yaw + `/odom` 전진 속도 적분이다(1.2장: 바퀴가 미끄러져 `/odom` yaw가 틀린다). |
 | D9 | **각속도 제한을 기본으로 켠다**(`yaw_acc_max` 1.5 rad/s²): 제동 상한 + 변화율 제한(7장). 차체 yaw rate는 약 2.2 rad/s²로만 바뀐다(1.2장). |
-| D10 | 꼭짓점 거리로 미리보기를 줄이는 규칙(`corner_ld_shrink`)은 선택이고 기본은 끈다(7장). |
+| D10 | 꼭짓점 거리로 미리보기를 줄이는 규칙(`corner_ld_shrink`)은 기본 켠다(7장). |
 | D11 | 튜닝은 완벽 경로 oracle(시야 거리, ORACLE_LEVEL=1)로 decoy1000 학습 맵 12개에서 먼저 하고, 같은 맵의 judge 경로로 확인한다. Python 기준은 `speed_profile: []`(12장). |
 
 ## 1. 배경
@@ -135,7 +135,7 @@
 
 Python `RuleController`와 같은 규칙을 옮기고(corner_ld는 선택, 기본 끔), 각속도 제한을 더한다.
 
-- 미리보기 거리 `ld = lookahead_min + lookahead_gain · v`. `corner_ld_shrink`가 참이고 꼭짓점이 그 안에 있으면 `ld = max(corner_ld_min, d_v)`(꼭짓점을 질러가지 않는다). **기본은 끔(D10):** judge 경로 ablation에서 이 줄이기가 코너 지나침과 더 큰 조향을 낳았다(1.2장). 코드와 시험은 남긴다.
+- 미리보기 거리 `ld = lookahead_min + lookahead_gain · v`. `corner_ld_shrink`가 참이고 꼭짓점이 그 안에 있으면 `ld = max(corner_ld_min, d_v)`(꼭짓점을 질러가지 않는다). **기본은 켬(D10):** 공식 트랙에서 완벽한 경로(ORACLE_LEVEL=1)로 C++ 제어기를 10회씩 돌린 결과 끄면 0/10(모두 9.22–9.26 m에서 선 이탈), 켜면 10/10(McNemar p 0.002)이고 평균 횡오차는 2.00 cm 대 1.12 cm였다. (예전 judge 경로 ablation에서는 줄이기가 코너 지나침을 낳았으나 그 결과는 이 측정으로 대체됐다. 1.2장.)
 - 목표점: 경로에서 로봇과의 거리가 처음으로 ld 이상인 점. 없으면 마지막 점.
 - `|α| > spin_alpha_deg`(60°)면 제자리 선회 시작(v = `corner_pivot_v`, ω = clamp(`spin_gain`·α, ±`corner_pivot_w`)). `|α| < corner_align_deg`(20°)가 될 때까지 유지한다(히스테리시스).
 - 그 밖에는 `ω = 2·v·y / d²`.
@@ -195,7 +195,7 @@ Python `RuleController`와 같은 규칙을 옮기고(corner_ld는 선택, 기�
 | `lookahead_min`, `lookahead_gain` | 0.10, 0.30 | |
 | `corner_turn_deg`, `corner_win`, `corner_brake_reach` | 50, 0.06, 0.6 | 꼭짓점 |
 | `corner_approach_v`, `corner_slow_dist`, `corner_ld_min` | 0.06, 0.12, 0.03 | |
-| `corner_ld_shrink` | false | 미리보기를 꼭짓점 거리(최소 `corner_ld_min`)로 줄이기(7장), 기본 끔 |
+| `corner_ld_shrink` | true | 미리보기를 꼭짓점 거리(최소 `corner_ld_min`)로 줄이기(7장), 기본 켬 |
 | `spin_alpha_deg`, `corner_align_deg`, `spin_gain`, `corner_pivot_w`, `corner_pivot_v` | 60, 20, 2.5, 1.0, 0.0 | 선회 |
 | `conf_usable` | 0.5 | 사용 점 신뢰도 하한 |
 | `v_memory`, `v_predict`, `predict_max_dist` | 0.18, 0.10, 0.45 | |
@@ -212,7 +212,7 @@ Python `RuleController`와 같은 규칙을 옮기고(corner_ld는 선택, 기�
 **단위(gtest, 먼저 작성):**
 - path_buffer: DeadReckoner — 방향은 IMU, 위치는 odom 전진 속도 적분(미끄러지는 odom 자세·방향은 무시), 첫 메시지가 원점, 첫 IMU 전에는 odom yaw, IMU가 늦게 와도 O가 끊기지 않음, 시각이 뒤로 가면 다시 시작, IMU가 0.5 s 넘게 끊기면 odom angular.z 적분 → IMU가 돌아오면 끊김 없이 IMU 방향. 0.2 s 늦은 LocalPath가 그 시각 자세로 O에 정확히 고정(오차 < 1 mm). T_PO로 t_point 변환. prune. 사용·예측 길이.
 - speed_planner: 0.45 m 직선 'open' → `sqrt(v_min² + 2·0.3·0.35)` ±1 %. 0.8 m 직선 'len' → v_straight. 0.3 m 앞 직각 꼭짓점 → 꼭짓점에서 ≤ corner_approach_v가 되도록 감속. 원호 r 0.22 → sqrt(0.25·0.22). 판단 상한 적용. 가속·감속 제한.
-- tracker: 가짜 시계로 WAIT→TRACK→HOLD→LOST, TRACK→PREDICT→LOST, 복귀. HOLD 감속 곡선. 선회 히스테리시스. 결승 정지. 탐색 방향. 각속도 제한: 목표 방향이 계단으로 바뀌어도 틱마다 `|ω − ω_prev| ≤ yaw_acc_max·dt`, 주어진 α에서 제동 상한 `sqrt(2·yaw_acc_max·|α|)`, 정지 출력(LOST 진입, DONE)은 곧바로 0이고 그 뒤 탐색 회전은 0부터 변화율 제한, `yaw_acc_max` 0이면 예전 출력. `corner_ld_shrink`: 끄면 미리보기가 줄지 않고(기본), 켜면 꼭짓점까지 준다.
+- tracker: 가짜 시계로 WAIT→TRACK→HOLD→LOST, TRACK→PREDICT→LOST, 복귀. HOLD 감속 곡선. 선회 히스테리시스. 결승 정지. 탐색 방향. 각속도 제한: 목표 방향이 계단으로 바뀌어도 틱마다 `|ω − ω_prev| ≤ yaw_acc_max·dt`, 주어진 α에서 제동 상한 `sqrt(2·yaw_acc_max·|α|)`, 정지 출력(LOST 진입, DONE)은 곧바로 0이고 그 뒤 탐색 회전은 0부터 변화율 제한, `yaw_acc_max` 0이면 예전 출력. `corner_ld_shrink`: 켜면(기본) 꼭짓점까지 줄고, 끄면 줄지 않는다.
 
 **Python(pytest):** `control_external`이면 `/cmd_vel`을 내지 않고, `/lf/path`·`/lf/pose`를 내며, 받은 `/cmd_vel`로 `v_cmd`가 바뀌고, `prune()`은 계속 돈다. external false면 지금과 같다.
 

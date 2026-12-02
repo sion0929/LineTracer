@@ -143,7 +143,7 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
 
   // pure pursuit target (look-ahead from the last command: one tick of lag at 100 Hz)
   double ld = p_.lookahead_min + p_.lookahead_gain * v_prev_;
-  if (p_.corner_ld_shrink && sr.vertex) {          // optional, off by default (spec 7)
+  if (p_.corner_ld_shrink && sr.vertex) {          // on by default (spec 7)
     ld = std::max(p_.corner_ld_min, std::min(ld, norm(sr.vertex->p)));
   }
   std::size_t ti = rp.size() - 1;

@@ -20,7 +20,7 @@ struct TrackerParams
   double lookahead_min{0.10};
   double lookahead_gain{0.30};
   double corner_ld_min{0.03};
-  bool corner_ld_shrink{false};   // shrink the look-ahead to the vertex distance (spec 7), off by default
+  bool corner_ld_shrink{true};    // shrink the look-ahead to the vertex distance (spec 7), on by default
   double spin_alpha_deg{60.0};
   double corner_align_deg{20.0};
   double spin_gain{2.5};
