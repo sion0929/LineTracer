@@ -38,7 +38,7 @@
 | v_max 0.6, 직선 0.45 m 'open' | 0.456 |
 
 의미:
-1. 직선이 판단의 `v_max`(0.25)에서 잘린다. → C++ 모드 오버레이에서 `follower_node: v_max`를 `v_straight`(0.6)로 올린다(판단 코드 그대로).
+1. 직선이 판단의 `v_max`(0.25)에서 잘린다. → C++ 모드 오버레이에서 `follower_node: v_max`를 `v_straight`(0.26, 하드웨어 최고 속도)로 올린다(판단 코드 그대로).
 2. 곡률 제한이 거리와 무관한 계단이다(코너가 0.78 m 앞이든 0.05 m 앞이든 0.138). → 코너 위치에 맞춘 제동은 제어가 경로 점으로 계산한다.
 3. 직각 코너 0.138 m/s는 S자 두 번째 코너 지나침(`experiments/planning/NOTES_FOR_TEAMS.md` 1장)을 막기에 부족할 수 있다. → 제어가 꼭짓점 앞 `corner_approach_v`까지 줄이고 제자리 선회한다.
 4. 하한이 v_min이라 정지 요청이 없고, `valid_until`이 비어 있어 멈춤 중에도 값이 남는다. → 정지와 나이 감속은 제어 몫이다.
@@ -124,7 +124,7 @@
    - 끝점: 'open'(또는 뒤에 예측 점이 붙은 경로)이면 사용 점이 끝나는 곳에서 v_min까지 감속한다. 'len'(판단의 추적 길이 한도)은 선이 이어지므로 끝점 제한이 없다. 결승 T면 Python과 같이 `sqrt(2·a_dec·max(0, d_T − 0.01)) + 0.04`(결승 반경 안까지 들어가도록).
    - `v_env = min_i sqrt(v_c(i)² + 2·a_dec·max(0, sᵢ − brake_margin))` (sᵢ: 로봇에서 경로를 따라 잰 거리)
    - 최고 속도는 하드웨어 한계 0.26 m/s다(`local_cpp.yaml`의 `v_straight`, 판단 `v_max`도 같은 값).
-   - 결과: 확인된 직선이 길면 `v_straight`까지 올라가고, 커브·시야 끝 앞에서 미리 줄인다. 시야가 약 0.45 m라 a_dec 0.3이면 직선 상한은 약 0.52 m/s, a_dec 0.5면 약 0.67 m/s다.
+   - 결과: 확인된 직선이 길면 `v_straight`까지 올라가고, 커브·시야 끝 앞에서 미리 줄인다. 시야가 약 0.45 m라 a_dec 0.3이면 감속 포락선만의 직선 상한은 약 0.52 m/s, a_dec 0.5면 약 0.67 m/s다. 이는 포락선만의 값이고, 실제 최고 속도는 하드웨어 한계 0.26 m/s로 잘린다.
 2. **꼭짓점(급커브):** 앞 `corner_brake_reach` 안에서 `corner_win` 안에 방향이 `corner_turn_deg` 이상 꺾이는 점(Python `rule.find_vertex`와 같은 규칙)을 찾는다. `v ≤ sqrt(corner_approach_v² + 2·a_dec·max(0, d_v − corner_slow_dist))`
 3. **판단 상한:** `use_planner_limit`가 참이면 `v ≤ speed_limit`(마지막으로 받은 값).
 4. **기억 구간:** 제동 거리 안에 기억·연결 점(confidence < 0.99)이 있으면 `v ≤ v_memory`.
@@ -269,13 +269,13 @@ Gazebo에서 코너를 나오며 가속할 때 오버슈트가 보였다. 기존
 - **판단 팀 요청(이번 작업 밖):**
   1. 점마다 목표 속도나 코너까지 거리(NOTES 5장 제안)가 오면 제어의 꼭짓점 탐색을 대신할 수 있다.
   2. `valid_until`, `capture_stamp`를 채워 주면 나이 계산이 정확해진다.
-  3. `speed_limit`이 노드 `v_max`를 상한으로 쓴다. C++ 모드는 오버레이로 0.6을 준다.
+  3. `speed_limit`이 노드 `v_max`를 상한으로 쓴다. C++ 모드는 오버레이로 0.26(하드웨어 최고 속도)을 준다.
 
 ## 14. 위험
 
 | 위험 | 대응 |
 |---|---|
-| `follower_node: v_max: 0.6`이 판단의 다른 동작을 바꿀 수 있음 | 확인함(2026-12-02): 제어 플러그인 밖에서 `v_max`는 judge의 `speed_limit` 계산(`judge.py:163`)에만 쓰인다. external 모드에서는 Python 제어가 돌지 않으므로 영향은 `speed_limit`뿐이다 |
+| `follower_node: v_max: 0.26`이 판단의 다른 동작을 바꿀 수 있음 | 확인함(2026-12-02): 제어 플러그인 밖에서 `v_max`는 judge의 `speed_limit` 계산(`judge.py:163`)에만 쓰인다. external 모드에서는 Python 제어가 돌지 않으므로 영향은 `speed_limit`뿐이다 |
 | `/lf/pose`(P)와 O의 차이 | T_PO를 `/lf/pose`마다 갱신하므로 짧은 구간의 상대 이동만 O에 의존한다. O의 방향은 IMU라 바퀴 미끄러짐에 흔들리지 않는다(D8) |
 | 선회 중 바퀴 미끄러짐(1.2장: `/odom` yaw 0.0° 대 실제 79.8°), 방향 지나침 | 방향은 IMU(D8), 각속도 제한 `yaw_acc_max` 1.5(D9), 선회 속도 상한 `corner_pivot_w` 1.0 |
 | `/imu`가 `/odom`보다 늦게 옴 | 첫 `/imu` 전에는 `/odom` yaw로 대신하고 경고를 한 번 남긴다. IMU가 시작하면 그 순간의 차이를 상수로 더해 O가 끊기지 않는다(3.1) |
