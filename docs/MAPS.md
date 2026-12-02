@@ -25,6 +25,7 @@
 | **decoy1000** | 1000 | 안 넣음 (147 MB) | `bash experiments/worlds/make_decoy1000.sh` | 공식 규격 타일 맵. ㄱ자·1/4원 코너, 교차, **언덕 840개**, 가짜 길(막다른 교차·곁가지) 평균 1.6개, 가짜 길 없는 맵 80개 | 학습·검증·시험 (아래 분할) |
 | decoy_sample | 10 | 미리보기만 | `python3 experiments/worlds/gen_tiles.py --n 10 --seed 101 --decoys 3 --prefix decoy --out experiments/worlds/suites/decoy_sample --preview` | decoy1000 견본 | 빠른 확인 |
 | tiles60 | 60 | 미리보기만 | `python3 experiments/worlds/gen_tiles.py` (기본값) | 가짜 길 없는 타일 맵 | 튜닝 |
+| plan_cases | 358 | 미리보기 (`suites/plan_cases/previews/`) | `python3 experiments/worlds/gen_plan_cases.py` (결정적, 난수 없음) | 판단용 사례 15종(막힌 교차·가짜 직진·짧은 결승·얕은 Y·연속 끊김·고리 뒤 재교차 등), 맵 JSON `plan` 키에 판단 지점 arc s·정답 가지·가짜 길 끝점·틈·결승 T | 판단 튜닝(`id % 5 == 4` 검증), 번호 plan_0000–0357, 시드 표기 20000+id |
 | hills60 | 60 | 미리보기만 | `python3 experiments/worlds/make_suite.py --name hills60 --count 60 --seed0 9000 --hills 2-4 --loop-corners 0-1 --detours 0 --stubs 0 --crosses 0 --gaps 0` | 언덕 2–4개 | 언덕 평가 (Gazebo) |
 | general200 | 200 | 미리보기만 | `TEAM_GUIDE.md` 4-1장 | 모든 요소 무작위 | 튜닝 |
 | official_like50 | 50 | 미리보기만 | `TEAM_GUIDE.md` 4-1장 | 공식 트랙과 비슷한 난이도 | 튜닝 |
@@ -49,7 +50,7 @@
 
 ## 4. 언덕 기하 (decoy1000, 공식 트랙 공통)
 
-JSON의 `ramps` 항목: `x0, y0, heading`(오르막 시작점과 방향), `up, deck, down`(각 0.44 m), `height_m`(0.06), 폭 0.66 m. 공식 트랙은 옛 형식 `x = [0.66, 1.10, 1.54, 1.98], y = [0, 0.66]`이다. 높이 계산은 `experiments/isaac/drive_core.py`의 `ground_height()`를 본다. 정상 평지가 0.44 m라서, 평지 시작점에서 카메라가 보는 0.31–0.85 m 가운데 0.44 m 너머는 이미 내리막이다.
+타일 맵 JSON의 `ramps`에는 `x0, y0, heading`(오르막 시작점과 방향), `up, deck, down`(각 0.44 m), `height_m`이 들어간다. 폭 보정 옵션을 켜면 `width`도 기록한다. 기본 폭은 0.66 m다. 기본 생성은 0.66 m를 유지한다. `--narrow-adjacent-ramps`를 지정하면 두 타일 옆에 평지 경로가 있는 램프만 0.44 m로 좁힌다. 공식 트랙은 옛 형식 `x = [0.66, 1.10, 1.54, 1.98], y = [0, 0.66]`이다. 높이 계산은 `experiments/isaac/drive_core.py`의 `ground_height()`를 본다. 정상 평지가 0.44 m라서, 평지 시작점에서 카메라가 보는 0.31–0.85 m 가운데 0.44 m 너머는 이미 내리막이다.
 
 ## 5. Isaac 데이터 (git 밖)
 
@@ -59,4 +60,4 @@ Isaac 렌더링 프레임(학습용 npz, 맵당 40장)은 인지 PC의 로컬 �
 
 - 생성 명령, 시드, 맵 수를 이 문서 2장 표에 한 줄 추가한다.
 - 맵 파일은 `.gitignore`에 넣고 `index.csv`, `list.txt`, 미리보기만 올린다.
-- 같은 생성기 안에서 시드 범위가 기존 세트와 겹치지 않게 한다. `make_suite.py`(gen_world): 0–39 평가, 1000– general200, 3000– obstacles100, 5000– official_like50, 7000– stress50, 9000– hills60. `gen_tiles.py`: 0 tiles60, 101 decoy_sample, 1000·1250·1500·1750 decoy1000.
+- 같은 생성기 안에서 시드 범위가 기존 세트와 겹치지 않게 한다. `make_suite.py`(gen_world): 0–39 평가, 1000– general200, 3000– obstacles100, 5000– official_like50, 7000– stress50, 9000– hills60. `gen_plan_cases.py`: 시드 표기 20000+ (plan_cases). 팀 규칙: 인지가 만든 판단용 세트는 0번부터, 판단 팀 세트 8000번대, 제어 팀 세트 9000번대(9000– hills60과 겹치므로 9500번대 권장). `gen_tiles.py`: 0 tiles60, 101 decoy_sample, 1000·1250·1500·1750 decoy1000.
