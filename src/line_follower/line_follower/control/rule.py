@@ -15,6 +15,14 @@ def wrap(a):
 class RuleController(Controller):
     def reset(self):
         self.e_int, self.e_prev = 0.0, None
+        self.stability, self.stab_state = 0.0, 'stable'
+
+    @staticmethod
+    def _target(rp, ld):
+        for p in rp:
+            if math.hypot(p[0], p[1]) >= ld:
+                return p
+        return rp[-1]
 
     def compute(self, rp, dt):
         node = self.node
@@ -58,16 +66,38 @@ class RuleController(Controller):
             v_lim = min(v_lim, math.sqrt(2.0 * a_dec * max(0.0, d - 0.01)) + 0.04)
         elif node.path_end == 'open':
             v_lim = min(v_lim, math.sqrt(v_min * v_min + 2.0 * a_dec * max(0.0, s - 0.10)))
-        v = max(min(v_min, v_lim), min(v_lim, node.v_cmd + a_acc * dt))
+
+        # stability S (same rule as the C++ tracker, spec 7): rises at once, decays with a
+        # speed-dependent time constant; gates acceleration only when stab_gate is on
+        v_prev, w_prev = node.v_cmd, node.w_cmd
+        a_prev = math.atan2(*reversed(self._target(rp, gp('lookahead_min').value
+                                                   + gp('lookahead_gain').value * v_prev)))
+        s_raw = max(v_prev * abs(w_prev) / max(1e-6, gp('stab_a_ref').value),
+                    abs(a_prev) / max(1e-6, math.radians(gp('stab_alpha_ref_deg').value))
+                    * min(1.0, v_prev / max(1e-6, gp('stab_heading_v_ref').value)))
+        t_lo, t_hi = gp('stab_tau_low').value, gp('stab_tau_high').value
+        tau = max(1e-6, t_lo + (t_hi - t_lo) * min(1.0, max(0.0, v_prev / max(1e-6, v_max))))
+        self.stability = max(s_raw, getattr(self, 'stability', 0.0) * math.exp(-dt / tau))
+        s_lo, s_hi = gp('stab_lo').value, gp('stab_hi').value
+        self.stab_state = ('unstable' if self.stability >= s_hi else
+                           'settling' if self.stability >= s_lo else 'stable')
+        floor_v = min(v_min, v_lim)
+        v_acc = max(floor_v, min(v_lim, v_prev + a_acc * dt))
+        if gp('stab_gate').value:
+            if self.stab_state == 'unstable':
+                v = max(floor_v, min(v_lim, v_prev - gp('stab_dec').value * dt))
+            elif self.stab_state == 'settling':
+                v = max(floor_v, min(v_lim, v_prev))
+            else:
+                v = v_acc
+            # free-speed band: slow motion is never gated
+            v = max(v, min(v_lim, v_prev + a_acc * dt, gp('stab_v_free').value))
+        else:
+            v = v_acc
         v = max(v, node.v_cmd - 1.0 * dt)
 
         # pure pursuit
-        ld = gp('lookahead_min').value + gp('lookahead_gain').value * v
-        tgt = rp[-1]
-        for p in rp:
-            if math.hypot(p[0], p[1]) >= ld:
-                tgt = p
-                break
+        tgt = self._target(rp, gp('lookahead_min').value + gp('lookahead_gain').value * v)
         d2 = max(1e-4, tgt[0] ** 2 + tgt[1] ** 2)
         alpha = math.atan2(tgt[1], tgt[0])
         if abs(alpha) > math.radians(60):
