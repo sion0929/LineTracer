@@ -21,7 +21,8 @@ target_include_directories(control_core PUBLIC
 
 # local path controller core (docs/superpowers/specs/2026-12-02-local-path-control-design.md): no ROS headers
 add_library(local_control
-  src/local/geometry.cpp)
+  src/local/geometry.cpp
+  src/local/path_buffer.cpp)
 target_include_directories(local_control PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -48,6 +49,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_safety_policy control_core)
   ament_add_gtest(test_local_geometry test/test_local_geometry.cpp)
   target_link_libraries(test_local_geometry local_control)
+  ament_add_gtest(test_local_path_buffer test/test_local_path_buffer.cpp)
+  target_link_libraries(test_local_path_buffer local_control)
 endif()
 
 ament_package()
