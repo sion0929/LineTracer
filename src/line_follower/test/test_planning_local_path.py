@@ -97,3 +97,17 @@ def test_judge_fills_the_local_path_after_replan():
     assert loc is not None and len(loc['points']) >= len(node.path) > 10
     assert all(p[2] == lp.OBSERVED for p in loc['points'][:len(node.path) - 2])
     assert lp.mode(loc) == lp.VISION_TRACKING
+
+
+def test_prediction_only_into_ground_not_seen():
+    """The predicted continuation goes on through unseen ground, but stops at the first point the
+    camera has seen empty (a real end / gap perception already observed)."""
+    path = straight(20)                          # ends at x = 0.38, heading +x
+    free = lp.build(path, 'open', lambda x, y: True, predict_len=0.2)
+    assert free['predicted'] == 10 and not free['cut']
+    wall = lp.build(path, 'open', lambda x, y: True, predict_len=0.2,
+                    seen_empty=lambda x, y: x > 0.45)          # seen empty from 7 cm past the end
+    assert 0 < wall['predicted'] < 10 and wall['cut']
+    assert all(p[0] <= 0.45 for p in wall['points'])
+    none = lp.build(path, 'open', lambda x, y: True, predict_len=0.2, seen_empty=lambda x, y: True)
+    assert none['predicted'] == 0 and none['cut']

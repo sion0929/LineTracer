@@ -6,7 +6,11 @@ Published (additively, /lf/path is unchanged) as line_follower_interfaces/LocalP
   SOURCE_OBSERVED        1.0   on a line the camera has seen (map line within 1.5 cm)
   SOURCE_MEMORY_UPDATED  0.6   remembered / bridged across ground with no line drawn
                          0.4 -> 0.1  predicted continuation past the path end into ground
-                                     not seen yet (last curvature kept), up to PREDICT_LEN
+                                     not seen yet (last curvature kept), up to PREDICT_LEN.
+                                     Only into ground the camera has NOT seen (blind zone, past a
+                                     hill crest, outside the view): it stops at the first cell seen
+                                     empty (seen_empty), where perception already knows there is
+                                     no line, so the guess never overrides an observation.
 speed_limit: the lowest of v_max, the braking distance to the end of what is known ('open'
 paths), and the curvature limit sqrt(a_lat / kappa) (kappa: largest over the next 0.8 m, on the
 path resampled every 3 cm).
@@ -53,10 +57,11 @@ def max_curvature(p, ahead=0.8, step=0.03, half=2):
 
 
 def build(path, path_end, on_line, predict_len=0.25, step=0.02, v_max=0.25, v_min=0.06,
-          a_lat=0.25, a_dec=0.3, kappa_max=8.0, curve_ahead=0.8):
+          a_lat=0.25, a_dec=0.3, kappa_max=8.0, curve_ahead=0.8, seen_empty=None):
     """path: odom points (nearest first). on_line: per-point bools, or a callable
-    on_line(x, y) -> bool (map line within 1.5 cm).
-    Returns dict(points=[(x, y, source, confidence)], predicted=n, speed_limit=v)."""
+    on_line(x, y) -> bool (map line within 1.5 cm). seen_empty: callable (x, y) -> bool, True
+    where the camera has seen the ground and found no line; the prediction stops there.
+    Returns dict(points=[(x, y, source, confidence)], predicted=n, cut=bool, speed_limit=v)."""
     pts = []
     p = np.asarray(path, float)
     if callable(on_line):
@@ -64,6 +69,7 @@ def build(path, path_end, on_line, predict_len=0.25, step=0.02, v_max=0.25, v_mi
     for i, (x, y) in enumerate(path):
         pts.append((x, y, OBSERVED, 1.0) if on_line[i] else (x, y, MEMORY, 0.6))
     n_pred = 0
+    cut = False
     if path_end == 'open' and len(p) >= 4:
         h, kappa = _curvature_tail(p)
         kappa = max(-kappa_max, min(kappa_max, kappa))
@@ -73,6 +79,9 @@ def build(path, path_end, on_line, predict_len=0.25, step=0.02, v_max=0.25, v_mi
             h += kappa * step
             x += step * math.cos(h)
             y += step * math.sin(h)
+            if seen_empty is not None and seen_empty(x, y):
+                cut = True                       # seen and empty: no guessing over an observation
+                break
             conf = 0.4 - 0.3 * (i - 1) / max(1, steps - 1)
             pts.append((x, y, MEMORY, round(conf, 3)))
             n_pred += 1
@@ -86,7 +95,7 @@ def build(path, path_end, on_line, predict_len=0.25, step=0.02, v_max=0.25, v_mi
     k = max_curvature(p, curve_ahead)
     if k > 1e-3:
         v = min(v, max(v_min, math.sqrt(a_lat / k)))
-    return {'points': pts, 'predicted': n_pred, 'speed_limit': max(v_min, v)}
+    return {'points': pts, 'predicted': n_pred, 'cut': cut, 'speed_limit': max(v_min, v)}
 
 
 def mode(local, n=15, share=0.6):

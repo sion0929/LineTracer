@@ -162,7 +162,7 @@ class JudgePlanner(RulePlanner):
         self.last_local = lp.build(node.path, node.path_end, self._near_line(node.path, 0.015),
                                    predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
                                    v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
-                                   a_dec=par('a_dec', 0.3))
+                                   a_dec=par('a_dec', 0.3), seen_empty=self._empty_seen)
         if self._lp_pub is None:
             return
         from line_follower_interfaces.msg import LocalPath, PathPoint
