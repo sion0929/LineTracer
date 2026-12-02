@@ -17,6 +17,10 @@ class RuleController(Controller):
         self.e_int, self.e_prev = 0.0, None
         self.stability, self.stab_state = 0.0, 'stable'
 
+    def __init__(self, node):
+        super().__init__(node)
+        self.stability, self.stab_state = 0.0, 'stable'
+
     @staticmethod
     def _target(rp, ld):
         for p in rp:
@@ -77,7 +81,7 @@ class RuleController(Controller):
                     * min(1.0, v_prev / max(1e-6, gp('stab_heading_v_ref').value)))
         t_lo, t_hi = gp('stab_tau_low').value, gp('stab_tau_high').value
         tau = max(1e-6, t_lo + (t_hi - t_lo) * min(1.0, max(0.0, v_prev / max(1e-6, v_max))))
-        self.stability = max(s_raw, getattr(self, 'stability', 0.0) * math.exp(-dt / tau))
+        self.stability = max(s_raw, self.stability * math.exp(-dt / tau))
         s_lo, s_hi = gp('stab_lo').value, gp('stab_hi').value
         self.stab_state = ('unstable' if self.stability >= s_hi else
                            'settling' if self.stability >= s_lo else 'stable')
