@@ -97,3 +97,76 @@ def test_judge_fills_the_local_path_after_replan():
     assert loc is not None and len(loc['points']) >= len(node.path) > 10
     assert all(p[2] == lp.OBSERVED for p in loc['points'][:len(node.path) - 2])
     assert lp.mode(loc) == lp.VISION_TRACKING
+
+
+def test_prediction_only_into_ground_not_seen():
+    """The predicted continuation goes on through unseen ground, but stops at the first point the
+    camera has seen empty (a real end / gap perception already observed)."""
+    path = straight(20)                          # ends at x = 0.38, heading +x
+    free = lp.build(path, 'open', lambda x, y: True, predict_len=0.2)
+    assert free['predicted'] == 10 and not free['cut']
+    wall = lp.build(path, 'open', lambda x, y: True, predict_len=0.2,
+                    seen_empty=lambda x, y: x > 0.45)          # seen empty from 7 cm past the end
+    assert 0 < wall['predicted'] < 10 and wall['cut']
+    assert all(p[0] <= 0.45 for p in wall['points'])
+    none = lp.build(path, 'open', lambda x, y: True, predict_len=0.2, seen_empty=lambda x, y: True)
+    assert none['predicted'] == 0 and none['cut']
+
+
+def _judge_on(lines, seen_until):
+    """JudgePlanner on a synthetic map: line cells on the given x ranges (y = 0), ground seen
+    up to x = seen_until plus beyond the first gap where `seen_until` is a tuple (x0, x1)."""
+    from line_follower.line_map import C0, RES, LineMap
+    from line_follower.node_core import Frames
+    from line_follower.planning.judge import JudgePlanner
+
+    class Node(Frames):
+        def __init__(self):
+            self.map = LineMap()
+            self.pose = (0.0, 0.0, 0.0)
+            self.travel = 2.0
+            self.path, self.path_end, self.t_point = [], 'open', None
+            self.restorer = None
+            self.controller = None
+            self.last_observation = None
+            self.logger = type('L', (), {'info': lambda *a: None})()
+            self.params = {'restore_replace': False, 'relink_radius': 0.0, 'restore_mode': 'path',
+                           'finish_min_dist': 10.0}
+
+        def has_parameter(self, name):
+            return False
+
+        def get_logger(self):
+            return self.logger
+
+        def get_parameter(self, name):
+            class P:
+                pass
+            p = P()
+            p.value = self.params[name]
+            return p
+
+    node = Node()
+    m = node.map
+    j = lambda x: C0 + int(round(x / RES))      # noqa: E731
+    for x0, x1 in lines:
+        m.grid[C0 - 2:C0 + 3, j(x0):j(x1)] = 255
+    for x0, x1 in seen_until:
+        m.seen[C0 - 120:C0 + 121, j(x0):j(x1)] = 255
+    planner = JudgePlanner(node, off='noround')
+    planner.replan()
+    return node, planner
+
+
+def test_link_across_ground_never_seen():
+    pytest.importorskip('cv2')
+    # line 0-0.5 m, nothing seen 0.5-0.8 m (blind / past a crest), line again 0.8-1.4 m
+    node, pl = _judge_on([(0.0, 0.5), (0.8, 1.4)], [(-0.2, 0.5), (0.8, 1.4)])
+    assert pl.n_link == 1 and max(x for x, _ in node.path) > 1.2
+
+
+def test_no_link_across_ground_seen_empty():
+    pytest.importorskip('cv2')
+    # same, but the 0.5-0.8 m stretch was seen and holds no line: a real end / gap
+    node, pl = _judge_on([(0.0, 0.5), (0.8, 1.4)], [(-0.2, 1.4)])
+    assert pl.n_link == 0 and max(x for x, _ in node.path) < 0.6
