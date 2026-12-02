@@ -19,6 +19,14 @@ target_include_directories(control_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 
+# local path controller core (docs/superpowers/specs/2026-12-02-local-path-control-design.md): no ROS headers
+add_library(local_control
+  src/local/geometry.cpp)
+target_include_directories(local_control PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_compile_features(local_control PUBLIC cxx_std_17)
+
 add_executable(motion_controller src/motion_controller_node.cpp)
 target_link_libraries(motion_controller
   control_core rclcpp::rclcpp ${nav_msgs_TARGETS} ${line_follower_interfaces_TARGETS})
@@ -28,7 +36,7 @@ target_link_libraries(safety_guard
   control_core rclcpp::rclcpp
   ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${line_follower_interfaces_TARGETS})
 
-install(TARGETS control_core
+install(TARGETS control_core local_control
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib)
 install(TARGETS motion_controller safety_guard DESTINATION lib/${PROJECT_NAME})
@@ -38,6 +46,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_safety_policy test/test_safety_policy.cpp)
   target_link_libraries(test_safety_policy control_core)
+  ament_add_gtest(test_local_geometry test/test_local_geometry.cpp)
+  target_link_libraries(test_local_geometry local_control)
 endif()
 
 ament_package()
