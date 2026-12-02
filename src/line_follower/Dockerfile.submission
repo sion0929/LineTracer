@@ -1,8 +1,11 @@
 FROM rp/ros2:jazzy-lab
 
-# line_follower package (world and robot/track models are bundled unchanged)
+# line_follower package (world and robot/track models are bundled unchanged) + the interfaces and
+# the C++ control package it launches with control:=cpp
+COPY src/line_follower_interfaces /ws/src/line_follower_interfaces
+COPY src/line_follower_control /ws/src/line_follower_control
 COPY src/line_follower /ws/src/line_follower
-RUN . /opt/ros/jazzy/setup.sh && cd /ws && colcon build && rm -rf build log
+RUN . /opt/ros/jazzy/setup.sh && cd /ws && colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && rm -rf build log
 
 # source the workspace for every command (the base image's ROS/GZ env is kept)
 RUN sed -i 's|^exec "\$@"|source /ws/install/setup.bash --\nexec "$@"|' /ros_entrypoint.sh \

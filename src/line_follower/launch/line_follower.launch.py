@@ -3,6 +3,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
                             IncludeLaunchDescription, TimerAction)
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
@@ -12,9 +13,13 @@ def generate_launch_description():
     pkg = get_package_share_directory('line_follower')
     ros_gz_sim = get_package_share_directory('ros_gz_sim')
     world = os.path.join(pkg, 'worlds', 'line_track.sdf')
+    local_cpp = os.path.join(pkg, 'config', 'local_cpp.yaml')
 
     gui = LaunchConfiguration('gui')
     delay = LaunchConfiguration('start_delay')
+    params = LaunchConfiguration('params')
+    cpp = IfCondition(PythonExpression(["'", LaunchConfiguration('control'), "' == 'cpp'"]))
+    python = UnlessCondition(PythonExpression(["'", LaunchConfiguration('control'), "' == 'cpp'"]))
     gz_args = PythonExpression([
         "'-r -v 2 ' + ('' if '", gui, "' == 'true' else '-s --headless-rendering ') + '", world, "'"])
 
@@ -25,6 +30,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mode', default_value='rule'),
         DeclareLaunchArgument('params', default_value=PythonExpression(
             ["'", os.path.join(pkg, 'config'), "/' + '", LaunchConfiguration('mode'), "' + '.yaml'"])),
+        # control:=python (follower_node drives, default) or cpp (C++ local_path_controller drives
+        # on judge's /lf/local_path; config/local_cpp.yaml is applied on top of params)
+        DeclareLaunchArgument('control', default_value='python'),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', os.path.join(pkg, 'models')),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
@@ -34,6 +42,10 @@ def generate_launch_description():
              output='screen'),
         TimerAction(period=delay, actions=[
             Node(package='line_follower', executable='follower_node', name='follower_node',
-                 parameters=[LaunchConfiguration('params'), {'use_sim_time': True}],
-                 output='screen')]),
+                 parameters=[params, {'use_sim_time': True}], output='screen', condition=python),
+            Node(package='line_follower', executable='follower_node', name='follower_node',
+                 parameters=[params, local_cpp, {'use_sim_time': True}], output='screen', condition=cpp),
+            Node(package='line_follower_control', executable='local_path_controller',
+                 name='local_path_controller',
+                 parameters=[params, local_cpp, {'use_sim_time': True}], output='screen', condition=cpp)]),
     ])
