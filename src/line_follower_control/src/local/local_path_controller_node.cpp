@@ -157,7 +157,8 @@ void LocalPathControllerNode::on_local(const line_follower_interfaces::msg::Loca
 void LocalPathControllerNode::on_line(const line_follower_interfaces::msg::LinePath & m)
 {
   const double t = seconds(m.header.stamp);
-  if (dropping(t)) {return;}
+  // points and the T point are in frame P: without the /lf/pose anchor they cannot be placed in O
+  if (dropping(t) || !buf_.has_anchor()) {return;}
   std::vector<Pt> pts;
   pts.reserve(m.points.size());
   for (const auto & q : m.points) {pts.push_back({q.x, q.y});}

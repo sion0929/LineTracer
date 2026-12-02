@@ -10,11 +10,13 @@
 #include <sensor_msgs/msg/imu.hpp>
 
 #include "line_follower_control/local/local_path_controller_node.hpp"
+#include "line_follower_interfaces/msg/line_path.hpp"
 #include "line_follower_interfaces/msg/local_path.hpp"
 #include "line_follower_interfaces/msg/path_point.hpp"
 
 using line_follower_control::local::LocalPathControllerNode;
 using line_follower_control::local::State;
+using line_follower_interfaces::msg::LinePath;
 using line_follower_interfaces::msg::LocalPath;
 using line_follower_interfaces::msg::PathPoint;
 
@@ -28,6 +30,7 @@ TEST(LocalPathControllerNode, DrivesOnALocalPathAndStopsWhenItStops)
   auto odom = io->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
   auto imu = io->create_publisher<sensor_msgs::msg::Imu>("/imu", 10);
   auto local = io->create_publisher<LocalPath>("/lf/local_path", rclcpp::QoS(10).reliable());
+  auto line = io->create_publisher<LinePath>("/lf/path", rclcpp::QoS(10).reliable());
   double v = -1.0;
   auto sub = io->create_subscription<geometry_msgs::msg::Twist>(
     "/cmd_vel", 10, [&v](geometry_msgs::msg::Twist::ConstSharedPtr m) {v = m->linear.x;});
@@ -62,6 +65,18 @@ TEST(LocalPathControllerNode, DrivesOnALocalPathAndStopsWhenItStops)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
     };
+  // a /lf/path before any /lf/pose has no anchor (frame P unknown): it must be dropped, not driven
+  LinePath early;
+  early.header.stamp = io->now();
+  for (int i = 1; i <= 23; ++i) {
+    geometry_msgs::msg::Point q;
+    q.x = 0.02 * i;
+    early.points.push_back(q);
+  }
+  line->publish(early);
+  run(0.5, false);
+  EXPECT_EQ(ctrl->state(), State::Wait);
+  EXPECT_NEAR(v, 0.0, 1e-9);
   run(1.5, true);
   EXPECT_GT(v, 0.05);
   EXPECT_LE(v, 0.25 + 1e-6);                     // judge's speed_limit is respected
