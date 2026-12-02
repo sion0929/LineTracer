@@ -6,7 +6,9 @@ the profile's '-p local_path_controller:<name>:=<value>' overrides. It starts on
 control_external is true as follower_node will see it (params files in order, then -p overrides).
 """
 import atexit
+import ctypes
 import os
+import signal
 import subprocess
 
 import yaml
@@ -49,21 +51,37 @@ def cpp_args(files, extra):
     return out
 
 
+def executable():
+    """The installed binary, started directly (`ros2 run` would leave an orphaned child on kill).
+    LF_CPP_EXE overrides it (tests)."""
+    if os.environ.get('LF_CPP_EXE'):
+        return os.environ['LF_CPP_EXE']
+    from ament_index_python.packages import get_package_prefix
+    return os.path.join(get_package_prefix('line_follower_control'), 'lib', 'line_follower_control',
+                        'local_path_controller')
+
+
+def _die_with_parent():
+    """Child side of fork: SIGTERM when the follower process dies, even without atexit."""
+    ctypes.CDLL('libc.so.6', use_errno=True).prctl(1, signal.SIGTERM)   # PR_SET_PDEATHSIG = 1
+
+
 class CppController:
-    """The C++ node process (proc None when control_external is off). stop() may be called twice."""
+    """The C++ node process (proc None when control_external is off). stop() may be called twice.
+    Same process group as the follower (bench's killpg reaches it)."""
 
     def __init__(self, extra, default_params):
         files = param_files(extra, default_params)
         self.proc = None
         if control_external(files, extra):
-            self.proc = subprocess.Popen(
-                ['ros2', 'run', 'line_follower_control', 'local_path_controller', *cpp_args(files, extra)])
+            self.proc = subprocess.Popen([executable(), *cpp_args(files, extra)], preexec_fn=_die_with_parent)
         atexit.register(self.stop)
 
     def stop(self):
         if self.proc is not None and self.proc.poll() is None:
-            self.proc.terminate()
+            self.proc.send_signal(signal.SIGINT)
             try:
-                self.proc.wait(timeout=3)
+                self.proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                self.proc.wait()
