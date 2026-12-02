@@ -25,6 +25,7 @@ from ros_args import for_node  # noqa: E402
 MODULES = {
     'perception_node': 'line_follower.split.perception_node',
     'map_node': 'line_follower.split.map_node',
+    'path_map_node': 'line_follower.split.path_map_node',
     'planning_node': 'line_follower.split.planning_node',
     'control_node': 'line_follower.split.control_node',
 }
@@ -65,7 +66,12 @@ def main():
         return run_child(sys.argv[2], sys.argv[3:])
     tmp = tempfile.mkdtemp(prefix='lf_split_')
     params = os.environ.get('LF_PARAMS', os.path.join(PKG, 'config', 'follower.yaml'))
-    base = with_all_node_params(['--params-file', params, '-p', 'use_sim_time:=true', *sys.argv[1:]], tmp)
+    extras = sys.argv[1:]
+    extra_files = [extras[i + 1] for i, a in enumerate(extras)
+                   if a == '--params-file' and i + 1 < len(extras)]
+    from line_follower.split.params import split_nodes
+    names = [n for n in split_nodes(paths=[params, *extra_files], extra_args=extras) if n in MODULES]
+    base = with_all_node_params(['--params-file', params, '-p', 'use_sim_time:=true', *extras], tmp)
     procs = {}
     stopping = []
 
@@ -75,7 +81,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
     status = 0
     try:
-        for name in MODULES:
+        for name in names:
             args = for_node(base, name)
             if '--ros-args' not in args:
                 args = ['--ros-args', *args]

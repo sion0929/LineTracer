@@ -264,8 +264,10 @@ def run_legacy(job, folder, track, sim, probe, truth, odom, collisions, rclpy, c
     faults = []
     follower = None
     monitor = None
+    origin = None
 
     def collect():
+        nonlocal origin
         cursor = origin = truth[-1][0]
         try:
             while not stopping.is_set():
@@ -325,6 +327,7 @@ def run_legacy(job, folder, track, sim, probe, truth, odom, collisions, rclpy, c
     contacts = collisions.copy()
     result.pop("name")
     result.update(
+        sim_stamp_origin=origin,
         collision_count=len(contacts), collided=sorted(contacts),
         avoidance_attempts=len(score.avoidance),
         avoided_count=sum(passed and key not in contacts for key, passed in score.avoidance.items()),
@@ -455,6 +458,7 @@ def evaluate(job_path):
                     np.save(folder / "trajectory.npy", trajectory)
                     errors = trajectory[:, 4]
                     result.update(
+                        sim_stamp_origin=origin,
                         complete=score.complete, reason=reason, progress_m=round(score.progress, 3),
                         progress_pct=round(100 * score.progress / track.arc[-1], 2),
                         lap_sec=round(trajectory[-1, 0] - score.moved_at, 3) if score.complete else None,
@@ -503,7 +507,8 @@ def job_contexts(count):
 
 
 def run_matrix(maps, profiles, output, jobs=1, limit=300, stall=20, off=0.08,
-               startup=60, follower=HERE / "follower.py", backend="run_eval"):
+               startup=60, follower=HERE / "follower.py", backend="run_eval", *,
+               perception_log=False):
     if not 1 <= jobs <= MAX_JOBS or min(limit, stall, off, startup) <= 0:
         raise ValueError(f"jobs must be in 1–{MAX_JOBS} and timing/offset limits must be positive")
     if backend not in ("run_eval", "obstacle"):
@@ -544,6 +549,8 @@ def run_matrix(maps, profiles, output, jobs=1, limit=300, stall=20, off=0.08,
                     stopping.wait(0.25)
             env = dict(os.environ, ROS_DOMAIN_ID=str(domain), GZ_PARTITION=partition,
                        LAB_NAME=os.environ.get("LAB_NAME", "lf_c"), ROS2CLI_NO_DAEMON="1")
+            if perception_log:
+                env["LF_PERCEPTION_LOG"] = str(job_path.parent / "perception_log")
             if stopping.is_set():
                 return
             with (job_path.parent / "worker.log").open("w") as log:
@@ -607,6 +614,8 @@ def main():
     parser.add_argument("--off", type=float, default=0.08)
     parser.add_argument("--startup", type=float, default=60)
     parser.add_argument("--follower", type=Path, default=HERE / "follower.py")
+    parser.add_argument("--perception-log", action="store_true",
+                        help="set LF_PERCEPTION_LOG to each job's perception_log directory")
     parser.add_argument("--backend", choices=("run_eval", "obstacle"), default="run_eval",
                         help="score with run_eval.py (default) or allow bounded obstacle detours")
     options = parser.parse_args()
@@ -618,7 +627,8 @@ def main():
                 raise ValueError(f"empty or duplicate profile {name!r}")
             profiles[name] = shlex.split(args)
         results = run_matrix(options.maps, profiles, options.output, options.jobs, options.limit,
-                             options.stall, options.off, options.startup, options.follower, options.backend)
+                             options.stall, options.off, options.startup, options.follower,
+                             options.backend, perception_log=options.perception_log)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print_table(results)

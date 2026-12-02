@@ -56,7 +56,8 @@ def ramp_polys(meta):
         L = r['up'] + r['deck'] + r['down']
         c, s = math.cos(r['heading']), math.sin(r['heading'])
         pts = []
-        for u, v in ((0, -RAMP_W / 2), (L, -RAMP_W / 2), (L, RAMP_W / 2), (0, RAMP_W / 2)):
+        half = r.get('width', RAMP_W) / 2
+        for u, v in ((0, -half), (L, -half), (L, half), (0, half)):
             pts.append((r['x0'] + u * c - v * s, r['y0'] + u * s + v * c))
         polys.append(np.array(pts))
     return polys

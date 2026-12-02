@@ -6,6 +6,7 @@ if [[ ${1:-} == --help || ${1:-} == -h || $# != 3 ]]; then
     echo "Usage: run_replay_eval.sh MAPLIST OUTDIR PROFILE_OVERLAY.yaml"
     echo "MAPLIST: one 'official' or JSON path per line; relative paths use the list directory, then repo root."
     echo "ISAAC_REPLAY_SPEED defaults to 0.2 m/s; ISAAC_MAX_SIM_SECONDS defaults to 300."
+    echo "ISAAC_REPLAY_MODE (none|offset:CM|overshoot:CM|decoy:K|spin:S|spin:everyN) perturbs the replayed motion; events go to result.json."
     [[ ${1:-} == --help || ${1:-} == -h ]]
     exit
 fi

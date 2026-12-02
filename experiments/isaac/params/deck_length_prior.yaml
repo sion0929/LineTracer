@@ -1,0 +1,8 @@
+# Optional deck geometry for tracks with a 44 cm ascent and 44 cm deck.
+# Layer on top of the comparison baseline; the camera range is unchanged.
+follower_node:
+  ros__parameters:
+    deck_ramp_len_prior: 0.44
+/**:
+  ros__parameters:
+    deck_ramp_len_prior: 0.44

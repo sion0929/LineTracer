@@ -31,7 +31,7 @@ from line_follower.line_map import C0, RES, LineMap  # noqa: E402
 from line_follower.node_core import Frames  # noqa: E402
 from line_follower.perception.log import load  # noqa: E402
 from line_follower.planning.rule import RulePlanner  # noqa: E402
-import path_map as PM  # noqa: E402
+from line_follower import path_map as PM  # noqa: E402
 
 ORANGE, BLUE, INK, TINT, GREEN = (52, 104, 235), (214, 120, 42), (11, 11, 11), (250, 225, 190), (60, 170, 40)
 PATHNOW, BRIDGE = (30, 140, 20), (200, 40, 200)
@@ -39,7 +39,7 @@ W, H, P = 1920, 720, 620
 SLOPE = ['flat', 'climb', 'deck', 'descent']
 MAP_KEYS = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh', 'map_near_priority',
             'map_near_margin', 'map_near_erase', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm',
-            'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer')
+            'map_edge_guard', 'map_far_miss_keep', 'map_hill_elev', 'map_path_map', 'map_planning_layer')
 
 
 def follower_params(overlay):
@@ -88,10 +88,16 @@ class Run:
     def __init__(self, run, params):
         self.name = Path(run).name
         self.res = json.loads((Path(run) / 'result.json').read_text())
-        meta = json.loads(Path(self.res['map']).read_text())
-        self.route = np.asarray(meta['centerline'])[:, :2]
-        self.rp = route_points(self.route)
-        self.bounds = meta.get('mat_bounds', [0, 0, 3.3, 3.3])
+        m = self.res.get('map')
+        if not m or m == 'official' or not str(m).endswith('.json'):
+            self.route = np.load(ROOT / 'experiments/gt.npy')[:, :2]
+            self.rp = route_points(self.route)
+            self.bounds = [0, 0, 3.3, 3.3]
+        else:
+            meta = json.loads(Path(m).read_text())
+            self.route = np.asarray(meta['centerline'])[:, :2]
+            self.rp = route_points(self.route)
+            self.bounds = meta.get('mat_bounds', [0, 0, 3.3, 3.3])
         self.cap = cv2.VideoCapture(str(Path(run) / 'camera.mp4'))
         self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
         _, self.d = load(Path(run) / 'perception_log')
@@ -125,7 +131,7 @@ class Run:
         while self.k < len(self.idx) and self.d['t'][self.idx[self.k]] <= t:
             i = self.idx[self.k]
             self.map.update((self.d['line'][i] * 255).astype(np.uint8), (self.d['valid'][i] * 255).astype(np.uint8),
-                            self.d['pose'][i])
+                            self.d['pose'][i], slope=int(self.d['slope'][i]), elev=float(self.d['elev'][i]))
             n = self.node
             n.pose, n.travel = tuple(self.d['pose'][i]), float(self.d['travel'][i])
             n.slope_state = SLOPE[max(0, int(self.d['slope'][i]))]

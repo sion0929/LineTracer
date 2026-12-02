@@ -1,0 +1,13 @@
+# Optional overlay. Compare against the same baseline and camera grid.
+follower_node:
+  ros__parameters:
+    crest_up_view: 0.62
+    deck_ramp_len_prior: 0.44
+    deck_prior_near: 0.50
+    x_far_descent: 0.50
+/**:
+  ros__parameters:
+    crest_up_view: 0.62
+    deck_ramp_len_prior: 0.44
+    deck_prior_near: 0.50
+    x_far_descent: 0.50

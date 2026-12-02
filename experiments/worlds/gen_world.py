@@ -460,11 +460,10 @@ def generate(seed, difficulty, obstacle_count, output, hills=1, mirror=False,
     spawn_yaw = 0
     if mirror:
         width = bounds[2]
-        flat_height = height
         center = [(width - x, y) for x, y in center]
         markings = [[(width - x, y) for x, y in m] for m in markings]
         ramps = [(r, sorted(width - x for x in rxs), rh) for r, rxs, rh in ramps]
-        height = lambda x, y: flat_height(width - x, y)  # noqa: E731
+        # height() reads the mirrored ramps above: no second mirroring of x (that buried the hill line)
         for box in boxes:
             box["pose"][0] = width - box["pose"][0]
             box["pose"][5] = -box["pose"][5]

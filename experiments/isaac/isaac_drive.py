@@ -15,7 +15,7 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 
-from drive_core import BRINGUP, DT, HEIGHT, HZ, WIDTH, Replay, Score, drive, load_map
+from drive_core import _replay_perturb, BRINGUP, DT, HEIGHT, HZ, WIDTH, Replay, Score, drive, load_map
 
 CAPTURE_DIR = Path("/home/rvlab/orca/workspaces/26_robotprogramming_project/d-isaac/experiments/isaac")
 
@@ -166,6 +166,8 @@ def write_result(args, result, score, reason, wall_seconds):
                       lat_max=round(float(errors.max()), 4))
         if complete and score.moved_at is not None:
             result["lap_sec"] = round(float(trajectory[-1, 0]) - score.moved_at, 3)
+    if score is not None and score.boxes:
+        result["obstacle_hits"] = score.box_hits or {}
     pending = args.out / "result.json.tmp"
     pending.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     pending.replace(args.out / "result.json")
@@ -180,6 +182,9 @@ def main():
     parser.add_argument("--port", type=int, default=18990)
     parser.add_argument("--max-sim-seconds", type=float, default=300)
     parser.add_argument("--replay-speed", type=float, help="follow the ordered centre line at V m/s")
+    parser.add_argument("--replay-mode", default=os.environ.get("ISAAC_REPLAY_MODE", "none"),
+                        help="none | offset:<cm> | overshoot:<cm> | decoy:<k> | spin:<s> | spin:every<N> "
+                             "(default: $ISAAC_REPLAY_MODE or none); needs --replay-speed")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--lights", action="store_true")
     parser.add_argument("--texture", action="store_true")
@@ -195,6 +200,12 @@ def main():
     if args.replay_speed is not None and (
             not math.isfinite(args.replay_speed) or args.replay_speed <= 0):
         parser.error("--replay-speed must be finite and positive")
+    try:
+        _replay_perturb().parse_spec(args.replay_mode)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.replay_mode != "none" and args.replay_speed is None:
+        parser.error("--replay-mode needs --replay-speed")
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     # Prevent concurrent or repeated writes even when launching directly.
@@ -222,8 +233,13 @@ def main():
     try:
         track = load_map(args.map)
         score = Score(track.centerline, track.arc, args.max_sim_seconds)
-        replay = (Replay(score, track.ramps, track.clearance, args.replay_speed)
+        score.boxes = track.obstacles
+        score.box_hits = {}
+        replay = (Replay(score, track.ramps, track.clearance, args.replay_speed,
+                         args.replay_mode, track.decoys)
                   if args.replay_speed is not None else None)
+        if replay is not None and replay.perturb_info() is not None:
+            result["replay_perturb"] = replay.perturb_info()
         with ExitStack() as cleanup:
             server = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

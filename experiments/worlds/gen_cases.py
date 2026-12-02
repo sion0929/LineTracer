@@ -125,13 +125,15 @@ def arc_of(pts):
 
 
 # ---------------------------------------------------------------- writer
-def write_track(out, name, center, paint_extra, ramps, gaps, case, seed, mat=None):
+def write_track(out, name, center, paint_extra, ramps, gaps, case, seed, mat=None, finish_bar=(0.10, 0.10)):
     """Shift everything onto a mat, write SDF/STL/JSON. gaps: list of (s0, s1) on the path.
-    mat=(w, h): keep the coordinates as given on a fixed w x h mat at the origin (tile tracks)."""
+    mat=(w, h): keep the coordinates as given on a fixed w x h mat at the origin (tile tracks).
+    finish_bar=(left, right): half-lengths [m] of the finish T bar (default symmetric 2 x 10 cm)."""
     allp = center + [p for line in paint_extra for p in line]
     for r in ramps:
         L = r["up"] + r["deck"] + r["down"]
-        for u, v in ((0, -RAMP_W / 2), (0, RAMP_W / 2), (L, -RAMP_W / 2), (L, RAMP_W / 2)):
+        half = r.get("width", RAMP_W) / 2
+        for u, v in ((0, -half), (0, half), (L, -half), (L, half)):
             c, s = math.cos(r["heading"]), math.sin(r["heading"])
             allp.append((r["x0"] + u * c - v * s, r["y0"] + u * s + v * c))
     minx = 0.0 if mat else min(p[0] for p in allp) - MARGIN
@@ -153,9 +155,9 @@ def write_track(out, name, center, paint_extra, ramps, gaps, case, seed, mat=Non
     h0 = math.atan2(center[1][1] - center[0][1], center[1][0] - center[0][0])
     h1 = math.atan2(center[-1][1] - center[-2][1], center[-1][0] - center[-2][0])
     tbars = []
-    for (x, y), h in ((center[0], h0), (center[-1], h1)):
+    for (x, y), h, (bl, br) in ((center[0], h0, (0.10, 0.10)), (center[-1], h1, finish_bar)):
         n = (-math.sin(h), math.cos(h))
-        tbars.append([(x - 0.10 * n[0], y - 0.10 * n[1]), (x + 0.10 * n[0], y + 0.10 * n[1])])
+        tbars.append([(x - br * n[0], y - br * n[1]), (x + bl * n[0], y + bl * n[1])])
     painted, cur = [], []
     for k, p in enumerate(center):
         if any(a0 < arc[k] < a1 for a0, a1 in gaps):
@@ -230,7 +232,8 @@ def write_track(out, name, center, paint_extra, ramps, gaps, case, seed, mat=Non
         "gaps_arc_m": [list(g) for g in gaps],
         "painted": [[[x, y, height(x, y)] for x, y in seg] for seg in painted],
         "ramps": [{"x0": r["x0"], "y0": r["y0"], "heading": r["heading"], "up": r["up"], "deck": r["deck"],
-                   "down": r["down"], "height_m": r["height"], "s0": r["s0"]} for r in ramps],
+                   "down": r["down"], "height_m": r["height"], "s0": r["s0"],
+                   **({"width": r["width"]} if "width" in r else {})} for r in ramps],
         "mirror": False, "case": case,
     }
     sdf.with_suffix(".json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")

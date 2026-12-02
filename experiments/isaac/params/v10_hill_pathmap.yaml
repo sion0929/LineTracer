@@ -1,0 +1,25 @@
+# V10-NearBlackhat640HillPathMap (2026-11-30): IMU hill-line preservation + refined path_map + path_map_node
+follower_node:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    hill_blackhat: false
+    deck_crest_deg: 1.0
+    map_hill_elev: true
+    map_path_map: true
+    map_planning_layer: path
+    use_path_map_node: true
+/**:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    hill_blackhat: false
+    deck_crest_deg: 1.0
+    map_hill_elev: true
+    map_path_map: true
+    map_planning_layer: path
+    use_path_map_node: true

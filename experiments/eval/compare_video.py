@@ -43,8 +43,16 @@ class Run:
         self.last = None
         self.view = (0.0, 0.0)
         self.cur = None
-        rows, cols = np.mgrid[0:vision.BH, 0:vision.BW]
+        bh, bw = self.d['valid'].shape[1:]          # this run's BEV (LF_X_NEAR may differ per run)
+        rows, cols = np.mgrid[0:bh, 0:bw]
         self.xr, self.yr = vision.bev_to_robot(cols + 0.5, rows + 0.5)
+        x_near = vision.X_FAR - bh * vision.RES
+        gp = [(vision.X_FAR, vision.Y_HALF), (vision.X_FAR, -vision.Y_HALF), (x_near, -vision.Y_HALF),
+              (x_near, vision.Y_HALF)]
+        src = np.float32([vision.ground_to_image(x, y, math.radians(0.33)) for x, y in gp])
+        dst = np.float32([[0, 0], [bw - 1, 0], [bw - 1, bh - 1], [0, bh - 1]])
+        self.h_img = cv2.getPerspectiveTransform(src, dst)     # camera image -> this run's BEV
+        self.cam_area = []
         self.end_t = float(np.load(Path(run) / 'trajectory.npy')[-1, 0])
 
     def to_px(self, x, y):
@@ -56,6 +64,26 @@ class Run:
         if ok:
             self.last = cv2.resize(cam, (640, 480))
         cam = self.last.copy() if self.last is not None else np.zeros((480, 640, 3), np.uint8)
+        on_hill = self.cur is not None and (int(self.d['slope'][self.cur]) > 0 or float(self.d['elev'][self.cur]) > 0.01)
+        if on_hill:
+            # on a ramp / the deck the BEV comes from the IMU height model, not the flat-ground
+            # homography: drawing it back with the flat one would put it in the wrong image rows
+            cv2.rectangle(cam, (380, 440), (640, 480), (252, 252, 252), -1)
+            cv2.putText(cam, 'hill: height model (no overlay)', (386, 466), cv2.FONT_HERSHEY_SIMPLEX, 0.5, INK, 1,
+                        cv2.LINE_AA)
+        elif self.cur is not None:
+            # area of the camera image this frame writes into the map (blue) and its line cells (green)
+            vm = (self.d['valid'][self.cur] * 255).astype(np.uint8)
+            lm_ = (self.d['line'][self.cur] * 255).astype(np.uint8)
+            fl = cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP
+            av = cv2.warpPerspective(vm, self.h_img, (640, 480), flags=fl) > 0
+            al = cv2.warpPerspective(lm_, self.h_img, (640, 480), flags=fl) > 0
+            cam[av] = (0.6 * cam[av] + 0.4 * np.array([235, 150, 40])).astype(np.uint8)
+            cam[al] = (60, 200, 40)
+            below = 480 - int(math.ceil(vision.ground_to_image(vision.X_FAR, 0.0, math.radians(0.33))[1]))
+            cv2.rectangle(cam, (440, 440), (640, 480), (252, 252, 252), -1)
+            cv2.putText(cam, f'used {av.sum() / (640 * below) * 100:.0f} % of image', (448, 466),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, INK, 1, cv2.LINE_AA)
         while self.k < len(self.idx) and self.d['t'][self.idx[self.k]] <= t:
             i = self.idx[self.k]
             self.map.update((self.d['line'][i] * 255).astype(np.uint8), (self.d['valid'][i] * 255).astype(np.uint8),
