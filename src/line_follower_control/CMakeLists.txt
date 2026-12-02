@@ -23,7 +23,8 @@ target_include_directories(control_core PUBLIC
 add_library(local_control
   src/local/geometry.cpp
   src/local/path_buffer.cpp
-  src/local/speed_planner.cpp)
+  src/local/speed_planner.cpp
+  src/local/tracker.cpp)
 target_include_directories(local_control PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -54,6 +55,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_local_path_buffer local_control)
   ament_add_gtest(test_local_speed test/test_local_speed.cpp)
   target_link_libraries(test_local_speed local_control)
+  ament_add_gtest(test_local_tracker test/test_local_tracker.cpp)
+  target_link_libraries(test_local_tracker local_control)
 endif()
 
 ament_package()
