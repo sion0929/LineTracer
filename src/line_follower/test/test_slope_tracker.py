@@ -5,13 +5,20 @@ import math
 import numpy as np
 import pytest
 
-from line_follower.perception.slope import SlopeTracker
+from line_follower.perception.slope import SlopeTracker, descent_recovering
 
 DEG = math.pi / 180.0
 STEP = 0.005
 RAMP = 0.44
 X0 = 0.5
 PITCH = 7.8 * DEG
+
+
+def test_descent_extension_guard_keeps_steady_pitch_and_catches_recovery():
+    assert not descent_recovering(-9 * DEG, -9 * DEG, .006, 3 * DEG)
+    assert not descent_recovering(-8 * DEG, -12 * DEG, .030, 3 * DEG)
+    assert descent_recovering(-8 * DEG, -12 * DEG, .006, 3 * DEG)
+    assert descent_recovering(-2 * DEG, -5 * DEG, .010, 3 * DEG)
 
 
 def _pitch(x):
@@ -95,6 +102,19 @@ def test_deck_travel_advances_and_edge_offset_moves_the_edge():
     assert t.deck_travel == pytest.approx(0.02)
 
 
+def test_deck_ramp_length_prior_reduces_edge_error_from_low_height_estimate():
+    t = SlopeTracker()
+    t.up_len = 0.41
+    t.pre_len = 0.02
+    t.climb_len = 0.44
+    t.deck_travel = 0.10
+    t.climb_slope = PITCH
+    assert t.deck_edge() == pytest.approx(0.26)
+    assert t.deck_edge(ramp_len_prior=0.44) == pytest.approx(0.32)
+    assert t.deck_ground(np.array([0.29]), 0.06)[0] < 0.0
+    assert t.deck_ground(np.array([0.29]), 0.06, ramp_len_prior=0.44)[0] == 0.0
+
+
 def test_deck_edge_with_pitch_lag():
     """Pitch eases in and out over 0.12 m (wheelbase), as in Isaac and on the robot: the deck is
     noticed late, but the edge estimate still lands within 4 cm of the true edge (Isaac logs: 0.5 cm)."""
@@ -146,3 +166,38 @@ def test_hill_memory_masks_the_climbed_ramp_only():
     by = np.array([[0.0, 0.30, 0.50, 0.0]])
     m = mem.mask((1.2, 2.0, 0.0), bx, by)         # robot back on flat ground looking along the ramp
     assert m[0, 0] and m[0, 1] and not m[0, 2] and not m[0, 3]
+
+
+def test_crest_profile_switches_from_ascent_to_deck_then_descent():
+    from line_follower.perception.slope import crest_ground
+
+    z = crest_ground(np.array([0., .02, .12, .46, .56, 1.0]), .02, .14, .44)
+    np.testing.assert_allclose(z, [0., .0028, .0028, .0028, -.0112, -.0588])
+
+
+def test_crest_corridor_needs_a_single_near_track():
+    from line_follower.perception.slope import crest_corridor
+
+    x = np.linspace(.31, .62, 63)
+    y = np.linspace(-.20, .20, 81)
+    line = np.zeros((len(x), len(y)), np.uint8)
+    assert crest_corridor(line, x, y, .36) is None
+    line[x <= .36, 42:45] = 255
+    keep = crest_corridor(line, x, y, .36)
+    assert keep[-1, 43]
+    assert not keep[-1, 66]
+    line[x <= .36, 10:14] = 255
+    assert crest_corridor(line, x, y, .36) is None
+
+
+def test_far_connection_keeps_near_ink_and_removes_islands():
+    from line_follower.perception.slope import deck_far_connected
+
+    x = 1.60 - np.arange(152) * .005
+    line = np.zeros((len(x), 40), np.uint8)
+    line[:, 8:12] = 255
+    line[x > 1.40, 30:34] = 255
+    line[x < 1.18, 22:26] = 255
+    kept = deck_far_connected(line, x, .005)
+    np.testing.assert_array_equal(kept[x <= 1.30 + 1e-6], line[x <= 1.30 + 1e-6])
+    assert kept[0, 10] == 255 and kept[0, 31] == 0

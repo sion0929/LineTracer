@@ -4,8 +4,9 @@ Enabled by the node parameter `perception_log` (a directory) or, when that is em
 environment variable LF_PERCEPTION_LOG. Every camera frame that reaches the map writes one record:
 
     t (s), pose at capture (x, y, yaw in odom), pitch (rad), travel (m), used (map updated?),
-    line / valid / far BEV masks (vision grid, packed bits),
+    line / valid / far / add_only BEV masks (vision grid, packed bits),
     imu_pitch (filtered body pitch, rad), elev (wheel height above the start floor, m),
+    body_pitch (body pitch at capture, rad),
     slope (hill state: 0 flat, 1 climb, 2 deck, 3 descent, -1 unknown)   [format 2]
 
 Records go to chunk_NNNN.npz every `CHUNK` frames (so an aborted run loses at most ~2 s) and
@@ -24,7 +25,7 @@ from .. import vision
 
 CHUNK = 60
 SLOPE_CODES = {'flat': 0, 'climb': 1, 'deck': 2, 'descent': 3}
-OPTIONAL = {'imu_pitch': np.nan, 'elev': np.nan, 'slope': -1}   # absent in format-1 logs
+OPTIONAL = {'imu_pitch': np.nan, 'elev': np.nan, 'slope': -1, 'body_pitch': np.nan}
 REQUIRED = ('t', 'pose', 'pitch', 'travel', 'used', 'line', 'valid', 'far')
 
 
@@ -60,11 +61,13 @@ class PerceptionLog:
                            'elev': 'wheel height above the start floor from odometry + IMU [m]',
                            'slope': 'hill state ' + str(SLOPE_CODES) + ', -1 unknown'},
             }
+            meta['fields'].update(body_pitch='body pitch at capture [rad]', add_only='packed add-only mask')
             (self.dir / 'meta.json').write_text(json.dumps(meta, indent=1, default=str))
         except Exception:
             self.ok = False
 
-    def record(self, t, pose, pitch, travel, used, line, valid, far=None, imu_pitch=np.nan, elev=np.nan, slope=None):
+    def record(self, t, pose, pitch, travel, used, line, valid, far=None, imu_pitch=np.nan, elev=np.nan,
+               slope=None, *, body_pitch=np.nan, add_only=None):
         if not self.ok:
             return
         try:
@@ -72,7 +75,8 @@ class PerceptionLog:
             self.rows.append((float(t), float(x), float(y), float(yaw), float(pitch if pitch is not None else np.nan),
                               float(travel), bool(used), np.packbits(line > 0), np.packbits(valid > 0),
                               np.packbits(far > 0) if far is not None else np.packbits(np.zeros_like(valid, bool)),
-                              float(imu_pitch), float(elev), SLOPE_CODES.get(slope, -1)))
+                              float(imu_pitch), float(elev), SLOPE_CODES.get(slope, -1), float(body_pitch),
+                              np.packbits(add_only > 0) if add_only is not None else np.zeros((valid.size + 7) // 8, np.uint8)))
             self.frames += 1
             if len(self.rows) >= CHUNK:
                 self.flush()
@@ -96,7 +100,8 @@ class PerceptionLog:
                     line=np.stack([a[7] for a in r]), valid=np.stack([a[8] for a in r]),
                     far=np.stack([a[9] for a in r]),
                     imu_pitch=np.array([a[10] for a in r]), elev=np.array([a[11] for a in r]),
-                    slope=np.array([a[12] for a in r], np.int8))
+                    slope=np.array([a[12] for a in r], np.int8),
+                    body_pitch=np.array([a[13] for a in r]), add_only=np.stack([a[14] for a in r]))
             os.replace(part, final)
             self.n_chunk += 1
             self.rows = []
@@ -120,4 +125,7 @@ def load(path):
     for k in ('line', 'valid', 'far'):
         bits = np.concatenate([p[k] for p in parts])
         out[k] = np.unpackbits(bits, axis=1)[:, :h * w].reshape(-1, h, w).astype(bool)
+    if any('add_only' in p.files for p in parts):
+        bits = np.concatenate([p['add_only'] if 'add_only' in p.files else np.zeros_like(p['line']) for p in parts])
+        out['add_only'] = np.unpackbits(bits, axis=1)[:, :h * w].reshape(-1, h, w).astype(bool)
     return meta, out

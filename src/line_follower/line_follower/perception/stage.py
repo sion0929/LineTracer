@@ -21,18 +21,67 @@ from ..line_map import LineMap
 from ..scanmatch import ScanMatcher
 from .base import PerceptionOutput
 from .log import PerceptionLog
-from .slope import HillMemory, SlopeTracker, middle_band
+from . import obstacle as obstacle_mod
+from .slope import (
+    HillMemory, SlopeTracker, crest_corridor, crest_ground, deck_far_connected, deck_near_rows,
+    descent_recovering, middle_band,
+)
 
 REST_PITCH = math.radians(0.33)   # nose-up tilt of the robot standing on flat ground
 CAM_REST = REST_PITCH + vision.MOUNT_PITCH   # camera resting pitch (body tilt + mount); the stage uses
 # node.rest_pitch (rest_pitch_auto) + MOUNT_PITCH when the node has it
 
 
-def tipped(body_pitch, rest_pitch, pitch_f, level_deg):
-    """crest_guard: this frame's own IMU body pitch is past level_deg from rest while the filtered
-    pitch (hill state, view range) still says level - the body is tipping over a ramp edge."""
+def deck_far_crossline(line, valid, slope, enabled):
+    """Recover gaps of up to three cells along a far BEV row (1.0 m and beyond)."""
+    if not enabled or slope != 'deck':
+        return line
+    rows = int(np.clip(math.floor((vision.X_FAR - 1.0) / vision.RES + 1e-6) + 1,
+                       0, line.shape[0]))
+    visible = valid[:rows] > 0
+    hits = (line[:rows] > 100) & visible   # same threshold as LineMap.update
+    result = line.copy()
+    width = line.shape[1]
+    for gap in range(1, min(3, width - 2) + 1):
+        span = width - gap - 1
+        bracketed = hits[:, :span] & hits[:, gap + 1:]
+        for offset in range(1, gap + 1):
+            bracketed &= visible[:, offset:offset + span]
+        for offset in range(1, gap + 1):
+            result[:rows, offset:offset + span][bracketed] = 255
+    return result
+
+
+def _shape_filters(node, line):
+    """Apply the plane's line shape filters to a terrain-profile line mask, if the node has them."""
+    if node.has_parameter('rule.max_width_m'):
+        val = float(node.get_parameter('rule.max_width_m').value)
+        if val > 0.0:
+            line = vision.remove_wide(line, val)
+    if node.has_parameter('rule.thick_cut_m'):
+        val = float(node.get_parameter('rule.thick_cut_m').value)
+        if val > 0.0:
+            line = vision.cut_thick(line, val)
+    if node.has_parameter('rule.thin_open'):
+        val = int(node.get_parameter('rule.thin_open').value)
+        if val > 1:
+            line = vision.remove_thin(line, val)
+    return line
+
+
+def tipped(body_pitch, rest_pitch, pitch_f, level_deg, deck_deg=0.0, on_deck=False):
+    """crest_guard: this frame's own IMU body pitch is past the tipping threshold while the filtered
+    pitch still says level - the body is tipping over a ramp edge. Uses `deck_deg` when on_deck."""
     level = math.radians(level_deg)
-    return abs(body_pitch - rest_pitch) >= level and abs(pitch_f) < level
+    trig = math.radians(deck_deg) if (on_deck and deck_deg > 0.0) else level
+    return abs(body_pitch - rest_pitch) >= trig and abs(pitch_f) < level
+
+
+def level_pitch(node):
+    """Filtered body pitch on the Isaac scale: node.pitch_f minus how far this robot's level-ground
+    pitch (rest_pitch: measured at the start / tracked) is from REST_PITCH. Equals node.pitch_f
+    exactly while rest_pitch == REST_PITCH (simulator), so sim results are unchanged."""
+    return node.pitch_f - (getattr(node, 'rest_pitch', REST_PITCH) - REST_PITCH)
 
 
 class PerceptionStage:
@@ -41,7 +90,30 @@ class PerceptionStage:
         parameters = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh',
                       'map_near_priority', 'map_near_margin', 'map_near_erase', 'map_far_confirm', 'map_far_conf',
                       'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer')
-        return LineMap(**{name: node.get_parameter(name).value for name in parameters})
+        kw = {name: node.get_parameter(name).value for name in parameters}
+        if hasattr(node, 'has_parameter') and node.has_parameter('map_hill_elev'):
+            kw['map_hill_elev'] = node.get_parameter('map_hill_elev').value
+        if hasattr(node, 'has_parameter') and node.has_parameter('map_deck_far_confirm'):
+            kw['map_deck_far_confirm'] = node.get_parameter('map_deck_far_confirm').value
+        if hasattr(node, 'has_parameter') and node.has_parameter('map_path_every'):
+            kw['map_path_every'] = node.get_parameter('map_path_every').value
+            kw['map_path_tiles'] = node.get_parameter('map_path_tiles').value
+        use_pm_node = (bool(node.get_parameter('use_path_map_node').value)
+                       if (hasattr(node, 'has_parameter') and node.has_parameter('use_path_map_node')) else False)
+        node_name = node.get_name() if hasattr(node, 'get_name') else ''
+        # The split patch carries geometry only, so allocate metadata on the writer.
+        if (node_name not in ('planning_node', 'path_map_node')
+                and hasattr(node, 'has_parameter') and node.has_parameter('map_obs_layers')):
+            kw['map_obs_layers'] = node.get_parameter('map_obs_layers').value
+            if node.has_parameter('map_obs_pending_max_age'):
+                kw['map_obs_pending_max_age'] = node.get_parameter('map_obs_pending_max_age').value
+        if use_pm_node and node_name in ('map_node', 'planning_node'):
+            kw['map_path_map'] = False
+            kw['map_planning_layer'] = 'raw'
+        if use_pm_node and node_name == 'path_map_node':
+            kw['map_path_map'] = True
+            kw['map_planning_layer'] = 'path'
+        return LineMap(**kw)
 
     def __init__(self, node):
         self.node = node
@@ -63,19 +135,19 @@ class PerceptionStage:
             return False
         cam_rest = getattr(node, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH   # camera pitch at rest
         gp0 = node.get_parameter
-        bh = None
-        if (node.has_parameter('hill_blackhat') and gp0('hill_blackhat').value
-                and gp0('rule.method').value == 'blackhat'):
-            # the hill / deck projections use the same black-hat test as the plane
-            bh = dict(kernel=gp0('rule.bh_kernel').value, min_diff=gp0('rule.bh_min').value,
-                      rel=gp0('rule.bh_rel').value, kernel2=gp0('rule.bh_kernel2').value,
-                      edge_fill=gp0('rule.bh_edge_fill').value)
+        def blackhat_args():
+            return dict(kernel=gp0('rule.bh_kernel').value, min_diff=gp0('rule.bh_min').value,
+                        rel=gp0('rule.bh_rel').value, kernel2=gp0('rule.bh_kernel2').value,
+                        edge_fill=gp0('rule.bh_edge_fill').value)
+        bh = (blackhat_args() if node.has_parameter('hill_blackhat') and gp0('hill_blackhat').value
+              and gp0('rule.method').value == 'blackhat' else None)
         travel = getattr(node, 'travel', 0.0)
         if self.prev_travel is None:
             self.prev_travel = travel
         ds = max(0.0, travel - self.prev_travel)
         self.prev_travel = travel
-        node.slope_state = self.slope.update(ds, node.pitch_f, getattr(node, 'elev', 0.0))
+        pf = level_pitch(node)
+        node.slope_state = self.slope.update(ds, pf, getattr(node, 'elev', 0.0))
         if self.slope.elev_reset:
             # level again after the descent: the floor is z = 0 whatever the IMU integration says
             node.elev = 0.0
@@ -93,7 +165,12 @@ class PerceptionStage:
         if gray.shape != (vision.H, vision.W):
             gray = cv2.resize(gray, (vision.W, vision.H))
             bgr = cv2.resize(bgr, (vision.W, vision.H))
-        bgr = vision.undistort(bgr)
+        p_mode = gp0('perception').value if node.has_parameter('perception') else 'rule'
+        shade = float(gp0('rule.shade_ratio').value) if node.has_parameter('rule.shade_ratio') else 0.0
+        fband = bool(gp0('far_band').value and gp0('far_model').value) if (
+            node.has_parameter('far_band') and node.has_parameter('far_model')) else False
+        if p_mode != 'rule' or shade > 0.0 or fband:
+            bgr = vision.undistort(bgr)
         gray = vision.undistort(gray)
         ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         # real cameras stamp the frame when it is published, after exposure and transfer: the
@@ -102,31 +179,39 @@ class PerceptionStage:
         # while the body rocks or the robot is on the hill, only trust the near ground
         gp = node.get_parameter
         steady = (node.rock < gp('steady_rock').value
-                  and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value))
-        node.rocking = (not steady) and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value)
+                  and abs(pf) < math.radians(gp('steady_pitch_deg').value))
+        node.rocking = (not steady) and abs(pf) < math.radians(gp('steady_pitch_deg').value)
         # crest guard: the body at this frame's time is already tipped (over a ramp edge) while the
         # filtered pitch and the hill state still say level. Isaac tile maps: the 2-3 frames over the
         # deck -> descent crest drew the line straight on to the end of the full view (wrong ground
         # model), a false straight line past the arc after the ramp: 5 of 11 maps left the line there
+        deck_crest = float(gp('deck_crest_deg').value) if node.has_parameter('deck_crest_deg') else 0.0
         tip = bool(gp('crest_guard').value) and tipped(
-            node.body_pitch_at(ts), getattr(node, 'rest_pitch', REST_PITCH), node.pitch_f,
-            gp('steady_pitch_deg').value)
+            node.body_pitch_at(ts), getattr(node, 'rest_pitch', REST_PITCH), pf,
+            gp('steady_pitch_deg').value, deck_deg=deck_crest,
+            on_deck=(getattr(node, 'slope_state', 'flat') == 'deck'))
         steady = steady and not tip
-        x_far = vision.X_FAR if steady else min(vision.X_FAR, gp('x_far_unsteady').value)
+        hp = node.has_parameter
+        x_flat = min(vision.X_FAR, gp('x_far_flat').value) if hp('x_far_flat') else vision.X_FAR
+        x_far = x_flat if steady else min(x_flat, gp('x_far_unsteady').value)
         slope_xfar = gp('x_far_slope').value
-        if slope_xfar > 0.0 and (tip or abs(node.pitch_f) >= math.radians(gp('steady_pitch_deg').value)):
+        if slope_xfar > 0.0 and (tip or abs(pf) >= math.radians(gp('steady_pitch_deg').value)):
             x_far = min(vision.X_FAR, slope_xfar)    # on the ramp itself: only the ground right ahead
         descent = gp('x_far_descent').value
-        if descent > 0.0 and not tip and node.pitch_f <= -math.radians(gp('steady_pitch_deg').value):
+        if descent > 0.0 and pf < 0.0 and hp('descent_exit_guard') and gp('descent_exit_guard').value:
+            body = node.body_pitch_at(ts) - getattr(node, 'rest_pitch', REST_PITCH)
+            if descent_recovering(body, pf, getattr(node, 'elev', 0.0), math.radians(gp('steady_pitch_deg').value)):
+                descent = 0.0
+        if descent > 0.0 and not tip and pf <= -math.radians(gp('steady_pitch_deg').value):
             # going down the ramp the IMU floor model holds further (descent_view_offline.py: precision
             # >= 0.97 to 0.7 m with height +-0.5 cm / pitch +-0.25 deg errors): see the turn after it
             x_far = min(vision.X_FAR, descent)
         # raised deck: after a climb and before the matching descent the ground beyond the
         # edge lies below the plane the robot stands on, so far lines project too close
         # (3 cm lower at 0.8 m -> ~18 cm short). Trust only the near ground up there.
-        if node.pitch_f > math.radians(3.0):
+        if pf > math.radians(3.0):
             node.on_deck = True
-        elif node.pitch_f < -math.radians(3.0):
+        elif pf < -math.radians(3.0):
             node.on_deck = False
         deck = gp('deck_xfar').value
         deck_model = gp('deck_model').value
@@ -145,17 +230,55 @@ class PerceptionStage:
                     and abs(prof_r.s0) < gp('rise_cut_s0').value and prof_r.b < x_far):
                 x_far = min(x_far, max(vision.X_NEAR + 0.05, prof_r.b + gp('rise_cut_margin').value))
                 node.rise_cut = x_far
+        # climbing a ramp: the ground ahead is the ramp up to its crest, then the level deck. The
+        # crest distance comes from the IMU (height gained / sin(pitch) = ramp already climbed) and
+        # the ramp length (climb_up_len, 0.44 m = 2 tiles on the official track). climb_view_oracle.py:
+        # precision >= 0.95 to 0.5 m with height +-0.5 cm / pitch +-0.25 deg / length +-9 cm errors
+        climb_xf = gp('x_far_climb').value if node.has_parameter('x_far_climb') else 0.0
+        climb_on = (climb_xf > 0.0 and not tip and getattr(node, 'slope_state', 'flat') == 'climb'
+                    and pf >= math.radians(gp('steady_pitch_deg').value))
+        if climb_on:
+            x_far = min(vision.X_FAR, max(x_far, climb_xf))
+        steady_rad = math.radians(gp('steady_pitch_deg').value)
+        slope_state = getattr(node, 'slope_state', 'flat')
+        direct_deck = False
+        if hp('view_switch') and gp('view_switch').value == 'direct':
+            # one step each way: on a ramp (or tipping onto / off one) the ramp view at once; on level
+            # ground the full view as soon as the body stops pitching (fast rocking filter, 0.12 s);
+            # on the raised deck the elevated camera resolves further (hill_far_height)
+            body = node.body_pitch_at(ts) - getattr(node, 'rest_pitch', REST_PITCH)
+            ramp = (tip or abs(pf) >= steady_rad or slope_state in ('climb', 'descent')
+                    or (slope_state != 'deck' and abs(body) >= steady_rad))
+            settled = getattr(node, 'rock_fast', node.rock) < gp('steady_rock').value
+            if ramp:
+                x_far = min(vision.X_FAR, max(slope_xfar, climb_xf if climb_on else 0.0,
+                                              descent if (descent > 0.0 and pf < 0.0) else 0.0))
+            elif slope_state == 'deck' and symmetric:
+                direct_deck = True
+                x_far = x_flat
+                if hp('hill_far_height') and gp('hill_far_height').value:
+                    h = max(0.0, getattr(node, 'elev', 0.0))
+                    # the camera stands h higher: a floor row at distance d is resolved like one at
+                    # d * sqrt(cam_h / (cam_h + h)) on level ground. hill_far_equiv: the level-ground
+                    # distance whose resolution is still accepted up there (lower confidence, and
+                    # near-priority lets every nearer view override it later)
+                    equiv = gp('hill_far_equiv').value if hp('hill_far_equiv') else x_flat
+                    x_far = min(vision.X_FAR, equiv * math.sqrt((vision.CAM_H + h) / vision.CAM_H))
+            else:
+                x_far = x_flat
+            steady = (not ramp) and settled
+            node.rocking = (not ramp) and not settled
         add_only = None
-        if (not steady and not tip and gp('far_add_unsteady').value and x_far < vision.X_FAR
-                and abs(node.pitch_f) < math.radians(gp('steady_pitch_deg').value)):
+        if (not steady and not tip and gp('far_add_unsteady').value and x_far < x_flat
+                and abs(pf) < math.radians(gp('steady_pitch_deg').value)):
             # rocking on flat ground: the far part is projected well but the pose used to
             # write it is less certain -> let it only fill line the map has not seen yet
             add_only = np.zeros((vision.BH, vision.BW), np.uint8)
             add_only[:max(0, int(round((vision.X_FAR - x_far) / vision.RES)))] = 255
-            x_far = vision.X_FAR
+            x_far = x_flat
         out = None
-        on_hill = abs(node.pitch_f) >= math.radians(gp('steady_pitch_deg').value)
-        if on_hill and gp('terrain_down_only').value and node.pitch_f > 0.0:
+        on_hill = abs(pf) >= math.radians(gp('steady_pitch_deg').value)
+        if on_hill and gp('terrain_down_only').value and pf > 0.0:
             on_hill = False                                  # climbing: keep the original projection
         bend_z = gp('terrain_bend_z').value
         if not on_hill and bend_z > 0.0:
@@ -164,6 +287,7 @@ class PerceptionStage:
             if (prof_b is not None and prof_b.b is not None
                     and abs(prof_b.ds) * max(0.0, vision.X_FAR - prof_b.b) > bend_z):
                 line, valid = terrain.line_mask_profile(gray, cam_rest, prof_b, x_far, blackhat=bh)
+                line = _shape_filters(node, line)
                 out = PerceptionOutput(line=line, valid=valid, obstacle=None)
                 add_only = None
         if on_hill and gp('terrain_hill').value:
@@ -177,6 +301,7 @@ class PerceptionStage:
             if prof is not None:
                 xt = min(vision.X_FAR, gp('x_far_terrain').value)
                 line, valid = terrain.line_mask_profile(gray, cam_rest, prof, xt, blackhat=bh)
+                line = _shape_filters(node, line)
                 out = PerceptionOutput(line=line, valid=valid, obstacle=None)
                 add_only = None
         elev = getattr(node, 'elev', 0.0)
@@ -184,9 +309,41 @@ class PerceptionStage:
             # on the deck the far view already looks down the matching descent: model the
             # deck edge from the climb instead of shortening the view
             edge_offset = gp('deck_edge_offset').value
-            ground = lambda xs: self.slope.deck_ground(xs, elev, edge_offset)
-            line, valid = terrain.line_mask_profile(gray, cam_rest, ground, vision.X_FAR, blackhat=bh)
+            ramp_len_prior = gp('deck_ramp_len_prior').value if hp('deck_ramp_len_prior') else 0.0
+            limit = gp('deck_prior_near').value if hp('deck_prior_near') else 0.0
+            view = x_far if direct_deck else vision.X_FAR
+            xrow = vision.X_FAR - np.arange(vision.BH) * vision.RES
+            ground = lambda xs: self.slope.deck_ground(xs, elev, edge_offset, ramp_len_prior=ramp_len_prior)
+            if ramp_len_prior > 0 and 0.0 < limit < view:
+                legacy = lambda xs: self.slope.deck_ground(xs, elev, edge_offset)
+                (line, valid), (mid_line, mid_valid) = terrain.line_mask_profile_pair(
+                    gray, cam_rest, ground, legacy, view, blackhat=bh)
+                line = _shape_filters(node, line)
+                middle = ~deck_near_rows(xrow, limit)
+                line[middle] = _shape_filters(node, mid_line)[middle]
+                valid[middle] = mid_valid[middle]
+            else:
+                line, valid = terrain.line_mask_profile(gray, cam_rest, ground, view, blackhat=bh)
+                line = _shape_filters(node, line)
+            if x_far > 1.30 and hp('deck_far_connected') and gp('deck_far_connected').value:
+                line = deck_far_connected(line, xrow, vision.RES)
+                valid[xrow > 1.30 + 1e-6] &= line[xrow > 1.30 + 1e-6]
             out = PerceptionOutput(line=line, valid=valid, obstacle=None)
+        if out is None and climb_on:
+            b = node.body_pitch_at(ts) - getattr(node, 'rest_pitch', REST_PITCH)
+            cb, sb = math.cos(b), math.sin(b)
+            if sb > math.sin(math.radians(1.0)):
+                up = gp('climb_up_len').value
+                xc = max(0.0, up - max(0.0, elev - self.slope._elev0) / sb)     # crest ahead [m]
+                tb = sb / cb
+
+                def ground(xs, xc=xc, up=up, tb=tb, h=elev, cb=cb, sb=sb):
+                    xs = np.asarray(xs, float)
+                    z = -np.maximum(0.0, xs - xc) * tb - np.maximum(0.0, xs - xc - up) * tb
+                    return np.maximum(z, (-h - xs * sb) / cb)          # never below the floor
+                line, valid = terrain.line_mask_profile(gray, cam_rest, ground, x_far, blackhat=bh)
+                line = _shape_filters(node, line)
+                out = PerceptionOutput(line=line, valid=valid, obstacle=None)
         if out is None and gp('imu_floor').value and (on_hill or elev > gp('imu_floor_min_h').value):
             # the floor ahead is level in the world: in the body frame it lies at
             # z = -(h + x sin b) / cos b (h: wheel height above the floor, b: IMU body pitch).
@@ -197,6 +354,7 @@ class PerceptionStage:
             def ground(xs, h=elev, cb=cb, sb=sb):
                 return np.maximum(0.0, (-h - xs * sb) / cb)
             line, valid = terrain.line_mask_profile(gray, cam_rest, ground, min(x_far, vision.X_FAR), blackhat=bh)
+            line = _shape_filters(node, line)
             out = PerceptionOutput(line=line, valid=valid, obstacle=None)
         far = None
         node.far_stats = getattr(node, 'far_stats', [0, 0])
@@ -215,6 +373,30 @@ class PerceptionStage:
             x_far = split
         if out is None:
             out = node.perception.process(bgr, gray, node.pitch_at(ts), x_far)
+        crest_view = gp('crest_up_view').value if hp('crest_up_view') else 0.0
+        if crest_view > slope_xfar > 0.0 and far is None and add_only is None:
+            length = gp('climb_up_len').value
+            estimate = self.slope.ascent_crest(length)
+            body = node.body_pitch_at(ts) - getattr(node, 'rest_pitch', REST_PITCH)
+            if estimate is not None and abs(estimate[0]) <= .08 and body >= math.radians(-1):
+                corridor = crest_corridor(out.line, self.bev_x[:, 0], self.bev_y[0], slope_xfar)
+            else:
+                corridor = None
+            if corridor is not None:
+                edge, grade = estimate
+                ground = lambda xs: crest_ground(xs, edge, grade, length)
+                extra, valid = terrain.line_mask_profile(
+                    gray, cam_rest, ground, min(crest_view, vision.X_FAR),
+                    blackhat=bh, body_pitch=body)
+                # Only extend the route on the ramp, away from side faces and shadows.
+                new = ((self.bev_x > slope_xfar) & corridor
+                       & (out.valid == 0) & (valid > 0))
+                if new.any():
+                    line = out.line.copy()
+                    line[new] = _shape_filters(node, extra)[new]
+                    merged_valid = np.where(new, valid, out.valid).astype(np.uint8)
+                    out = PerceptionOutput(line=line, valid=merged_valid, obstacle=out.obstacle)
+                    add_only = np.uint8(new) * 255
         if far is not None:
             line = np.maximum(out.line, far[0])
             valid = np.maximum(out.valid, far[1])
@@ -233,6 +415,32 @@ class PerceptionStage:
                 line = out.line.copy()
                 line[hide] = 0
                 out = PerceptionOutput(line=line, valid=out.valid, obstacle=out.obstacle)
+        node.obstacles = []
+        if (node.has_parameter('obstacle_detect') and gp('obstacle_detect').value
+                and not on_hill and not tip and elev < 0.01):
+            # boxes on the mat (perception/obstacle.py): their footprint goes to planning; the cells
+            # they cover or hide are left out of this frame's map update (no false line from a box
+            # face, no 'no line' written over a line hidden behind it)
+            obst, occl, boxes = obstacle_mod.detect(
+                bgr, out.valid, node.pitch_at(ts), x_far, delta_e=gp('obstacle.delta_e').value,
+                min_radial_m=gp('obstacle.min_radial_m').value)
+            if boxes:
+                hidden = occl > 0
+                line, valid = out.line.copy(), out.valid.copy()
+                line[hidden] = 0
+                valid[hidden] = 0
+                out = PerceptionOutput(line=line, valid=valid, obstacle=obst)
+                if add_only is not None:
+                    add_only = add_only.copy()
+                    add_only[hidden] = 0
+            else:
+                out = PerceptionOutput(line=out.line, valid=out.valid, obstacle=obst)
+            node.obstacles = boxes
+            pose_o = node.pose_at(ts)
+            if pose_o is not None:
+                node.map.update_obstacles(out.obstacle, out.valid, pose_o)
+        if node.slope_state == 'deck' and hp('deck_far_crossline') and gp('deck_far_crossline').value:
+            out.line = deck_far_crossline(out.line, out.valid, node.slope_state, True)
         node.last_obstacle = out.obstacle
         out.pitch = node.pitch_at(ts)
         node.last_observation = out
@@ -245,15 +453,17 @@ class PerceptionStage:
         if gp('freeze_passed').value and pose_ts is not None and node.travel > 0.05:
             node.map.freeze(pose_ts[0], pose_ts[1], gp('freeze_radius').value)
         skip = gp('map_skip_pitch_deg').value
-        used = not (skip > 0.0 and abs(node.pitch_f) > math.radians(skip))
+        used = not (skip > 0.0 and abs(pf) > math.radians(skip))
         if used:
             # (while the body tips over a ramp edge the camera-to-ground angle is unknown:
             # such frames drew corners 13-19 cm off. Keep the map from the good frames.)
             node.map.update(out.line, out.valid, pose_ts, add_only,
-                            far_mask=far[1] if far is not None else None)
+                            far_mask=far[1] if far is not None else None,
+                            slope=node.slope_state, elev=elev)
         self.log.record(ts, pose_ts, out.pitch, node.travel, used and pose_ts is not None, out.line, out.valid,
                         far[1] if far is not None else None, imu_pitch=node.pitch_f, elev=elev,
-                        slope=node.slope_state)
+                        slope=node.slope_state, add_only=add_only,
+                        body_pitch=node.body_pitch_at(ts) if self.log.ok else np.nan)
         return True
 
 

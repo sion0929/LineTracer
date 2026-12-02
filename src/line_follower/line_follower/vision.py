@@ -11,7 +11,6 @@ import os
 
 import numpy as np
 import cv2
-import yaml
 
 CAM_X = 0.076
 CAM_H = 0.103
@@ -28,6 +27,8 @@ _DIST = ()                   # OpenCV distortion coefficients (k1, k2, p1, p2[, 
 CALIB_FILE = os.environ.get('LF_CAMERA_CALIB', '')
 if CALIB_FILE:
     try:
+        import yaml
+
         with open(CALIB_FILE, encoding='utf-8') as _f:
             _calib = yaml.safe_load(_f)
     except Exception as _exc:
@@ -128,11 +129,19 @@ def bev_warp(img, theta=0.0, x_max=X_FAR, scale=1.0):
     src = np.float32([ground_to_image(x, y, theta) for x, y in _GP]) * scale
     m = cv2.getPerspectiveTransform(src, _DST)
     ones = _ONES if scale == 1.0 else np.full(img.shape[:2], 255, np.uint8)
-    valid = cv2.warpPerspective(ones, m, (BW, BH), flags=cv2.INTER_NEAREST)
-    valid = cv2.erode(valid, _ERODE, borderValue=0)
-    if x_max < X_FAR:
-        valid[:int((X_FAR - x_max) / RES), :] = 0
-    bev = cv2.warpPerspective(img, m, (BW, BH), flags=cv2.INTER_LINEAR)
+    cut = int((X_FAR - x_max) / RES) if x_max < X_FAR else 0
+    # rows beyond x_max are never reported: warp only from just above them (the BEV may reach far
+    # past the flat view for the raised deck, LF_X_FAR, so this skips most of it on level ground)
+    r0 = max(0, cut - VIEW_ERODE - 2)
+    if r0 > 0:
+        m = np.float64([[1, 0, 0], [0, 1, -r0], [0, 0, 1]]) @ m
+    valid = np.zeros((BH, BW), np.uint8)
+    valid[r0:] = cv2.warpPerspective(ones, m, (BW, BH - r0), flags=cv2.INTER_NEAREST)
+    valid[r0:] = cv2.erode(valid[r0:], _ERODE, borderValue=0)
+    if cut:
+        valid[:cut, :] = 0
+    bev = np.zeros((BH, BW) + img.shape[2:], img.dtype)
+    bev[r0:] = cv2.warpPerspective(img, m, (BW, BH - r0), flags=cv2.INTER_LINEAR)
     return bev, valid
 
 
@@ -175,7 +184,16 @@ def blackhat_bev(bev, valid, kernel=9, min_diff=30.0, rel=0.25, kernel2=0, edge_
     mat edge, seen as a thin strip at the far edge) stays wide instead of looking like a thin line."""
     seen = valid > 0
     if not seen.any():
-        return np.zeros((BH, BW), np.uint8)
+        return np.zeros(valid.shape, np.uint8)
+    # only the rows with seen cells (+ a kernel of context) need the closing: on flat ground the far
+    # rows beyond x_far and on a slope most of the BEV are unseen
+    k_ctx = 2 * max(int(kernel), int(kernel2 or 0)) + 2
+    rows_seen = np.flatnonzero(seen.any(axis=1))
+    r0, r1 = max(0, rows_seen[0] - k_ctx), min(seen.shape[0], rows_seen[-1] + 1 + k_ctx)
+    if r0 > 0 or r1 < seen.shape[0]:
+        out = np.zeros(valid.shape, np.uint8)
+        out[r0:r1] = blackhat_bev(bev[r0:r1], valid[r0:r1], kernel, min_diff, rel, kernel2, edge_fill)
+        return out
     fill = bev.copy()
     if edge_fill and not seen.all():
         _, lab = cv2.distanceTransformWithLabels((~seen).astype(np.uint8), cv2.DIST_L2, 3,
