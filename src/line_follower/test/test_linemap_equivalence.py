@@ -93,9 +93,10 @@ class ReferenceLineMap:
             cwin[seen] = np.where(obs[seen] > 100, cobs[seen], 0)
         self.last = (ox, oy, obs > 100, seen)       # for the debug image
 
-def test_update_matches_frozen_reference():
+def test_update_matches_frozen_reference(monkeypatch):
     rng = np.random.default_rng(67129)
     actual, reference = LineMap(), ReferenceLineMap()
+    monkeypatch.setattr(LineMap, "fast_warp", False)   # bit-for-bit only with the whole-patch warp
     shape = (vision.BH, vision.BW)
     frame = np.zeros((vision.H, vision.W), np.uint8)
     edge = (C0 - PATCH // 2) * RES
@@ -155,3 +156,23 @@ def test_update_matches_frozen_reference():
         if previous is not None:
             for left, right in zip(previous[2:], previous_masks):
                 assert np.array_equal(left, right), step
+
+
+def test_fast_warp_matches_whole_patch_up_to_rounding():
+    """The windowed warp (default) writes the same map up to OpenCV fixed-point rounding."""
+    rng = np.random.default_rng(7)
+    fast, slow = LineMap(), LineMap()
+    slow.fast_warp = False
+    for step in range(60):
+        line = np.zeros((vision.BH, vision.BW), np.uint8)
+        for _ in range(3):
+            a, b = rng.integers(0, vision.BW, 2), rng.integers(0, vision.BH, 2)
+            cv2.line(line, (int(a[0]), int(b[0])), (int(a[1]), int(b[1])), 255, 4)
+        _, valid = vision.bev_warp(np.zeros((vision.H, vision.W), np.uint8), 0.0)
+        line &= valid
+        pose = (0.02 * step, 0.01 * step, 0.03 * step)
+        fast.update(line, valid, pose)
+        slow.update(line, valid, pose)
+    for key in ('grid', 'seen', 'conf'):
+        diff = int((getattr(fast, key) != getattr(slow, key)).sum())
+        assert diff <= 0.001 * int((getattr(slow, key) > 0).sum()) + 5, (key, diff)

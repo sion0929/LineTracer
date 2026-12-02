@@ -66,7 +66,7 @@ class FrameSink:
     def freeze(self, x, y, radius):
         self.freeze_at = (x, y, radius)
 
-    def update(self, bev_mask, bev_valid, pose, add_only=None, far_mask=None):
+    def update(self, bev_mask, bev_valid, pose, add_only=None, far_mask=None, slope='flat', elev=0.0):
         self.update_args = (bev_mask, bev_valid, pose, add_only, far_mask)
 
 
@@ -132,7 +132,9 @@ def apply_frame(line_map, frame):
         r, c = frame['rows'], frame['cols']
         written = line_map.update(unpack_mask(frame['line'], r, c), unpack_mask(frame['valid'], r, c),
                                   (frame['x'], frame['y'], frame['yaw']), unpack_mask(frame['add_only'], r, c),
-                                  far_mask=unpack_mask(frame['far'], r, c))
+                                  far_mask=unpack_mask(frame['far'], r, c),
+                                  slope=SLOPE_NAMES.get(frame.get('slope', 0), 'flat'),
+                                  elev=frame.get('elev', 0.0))
         rect = union(rect, written)
     return rect
 
@@ -151,10 +153,11 @@ def make_patch(line_map, rect, full=False):
 
 
 def paste_patch(line_map, patch):
-    """planning node: copy a patch into the mirror map (allocating frozen / restored on first use)."""
+    """planning node: copy a patch into the mirror map (allocating frozen / restored on first use).
+    Returns the map window touched (the refined path tiles too when the map has a path layer)."""
     rows, cols = patch['rows'], patch['cols']
     if not rows or not cols:
-        return
+        return (0, 0, 0, 0)
     win = np.s_[patch['i0']:patch['i0'] + rows, patch['j0']:patch['j0'] + cols]
     for k in LAYERS:
         data = patch[k]
@@ -163,24 +166,53 @@ def paste_patch(line_map, patch):
         if getattr(line_map, k) is None:
             setattr(line_map, k, np.zeros((SIZE, SIZE), np.uint8))
         getattr(line_map, k)[win] = np.frombuffer(data, np.uint8).reshape(rows, cols)
+    rect = (patch['i0'], patch['j0'], rows, cols)
     if line_map.path is not None:         # map_path_map: the mirror rebuilds the path layer itself
-        line_map.update_path((patch['i0'], patch['j0'], rows, cols))
+        return line_map.update_path(rect)
+    return rect
 
 
-def occupancy(line_map, x, y, half=2.0, cell=0.01):
+def make_refined_patch(line_map, rect, full=False):
+    """LineMapPatch fields of the refined path map (path layer as grid, BRIDGE_CONF for bridges)."""
+    i0, j0, rows, cols = rect if rect is not None else (0, 0, 0, 0)
+    patch = dict(i0=int(i0), j0=int(j0), rows=int(rows), cols=int(cols), full=bool(full))
+    win = np.s_[i0:i0 + rows, j0:j0 + cols]
+    if rows and cols:
+        has_path = line_map.path is not None
+        src = line_map.path if has_path else line_map.grid
+        patch['grid'] = np.ascontiguousarray(src[win]).tobytes()
+        patch['seen'] = np.ascontiguousarray(line_map.seen[win]).tobytes()
+        if has_path:
+            c_arr = np.where(line_map.grid[win] > 0, line_map.conf[win],
+                             np.where(line_map.path[win] > 0, line_map.BRIDGE_CONF, 0)).astype(np.uint8)
+            patch['conf'] = np.ascontiguousarray(c_arr).tobytes()
+        else:
+            patch['conf'] = np.ascontiguousarray(line_map.conf[win]).tobytes()
+        for k in ('frozen', 'restored'):
+            layer = getattr(line_map, k)
+            patch[k] = np.ascontiguousarray(layer[win]).tobytes() if layer is not None else b''
+    else:
+        for k in LAYERS:
+            patch[k] = b''
+    return patch
+
+
+def occupancy(line_map, x, y, half=2.0, cell=0.01, layer=None):
     """rviz view of the map around (x, y): (int8 data rows x cols, origin x, origin y, n).
-    100 = line, 0 = seen without line, -1 = never seen. Rows run along +y, columns along +x."""
+    100 = line, 0 = seen without line, -1 = never seen. Rows run along +y, columns along +x.
+    layer (=None) replaces grid, e.g. line_map.path for the refined map."""
     k = max(1, int(round(cell / RES)))
     n = int(round(2 * half / cell))
     span = n * k
     i0 = int(round(y / RES)) + C0 - span // 2
     j0 = int(round(x / RES)) + C0 - span // 2
+    src = line_map.grid if layer is None else layer
     grid = np.zeros((span, span), np.uint8)
     seen = np.zeros((span, span), np.uint8)
     a0, b0 = max(0, i0), max(0, j0)
     a1, b1 = min(SIZE, i0 + span), min(SIZE, j0 + span)
     if a1 > a0 and b1 > b0:
-        grid[a0 - i0:a1 - i0, b0 - j0:b1 - j0] = line_map.grid[a0:a1, b0:b1]
+        grid[a0 - i0:a1 - i0, b0 - j0:b1 - j0] = src[a0:a1, b0:b1]
         seen[a0 - i0:a1 - i0, b0 - j0:b1 - j0] = line_map.seen[a0:a1, b0:b1]
     g = grid.reshape(n, k, n, k).max(axis=(1, 3)) > 0
     s = seen.reshape(n, k, n, k).max(axis=(1, 3)) > 0

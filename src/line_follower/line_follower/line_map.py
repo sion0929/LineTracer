@@ -44,19 +44,43 @@ class LineMap:
     near_erase = 0
     far_confirm = 0
     far_conf = 180
+    deck_far_confirm = 0
     miss_confirm = 0
+    miss = None
     edge_guard = 0
     far_miss_keep = 0
     # path layer (map_path_map): class defaults so a map without it has no extra attributes
     path = path_state = _path_in = None
     _pm = None
+    _path_dirty = None
+    # warp each frame only into the patch window its view covers (~3x faster update). The shifted
+    # output origin changes OpenCV's fixed-point rounding: a few cells per run differ from the
+    # whole-patch warp (test_linemap_equivalence checks the whole-patch path bit for bit)
+    fast_warp = True
+    _path_calls = 0
+    path_every = 1
+    path_tiles = 0
     _plan = None    # the layer hit / snap / trace / confidence read (None = grid)
+    # hill-line protection (map_hill_elev): class defaults so a map without it has no extra attributes
+    hill_line = None
+    _hill_mem = None
+    _climb_dist = 0.0
+    _last_pose = None
+    src = age = hits = None
+    _obs_tick = 0
+    _OBS_SOURCES = {'flat': 1, 'climb': 2, 'deck': 3, 'descent': 4}
+    _OBS_MAX_AGE = 127
+    _OBS_PERIOD = 2 * _OBS_MAX_AGE
+    _OBS_UNSET = 254
+    _OBS_EXPIRED = 255
 
     def __init__(self, *, map_mode='legacy', map_l_hit=0.85, map_l_miss=-0.4,
                  map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
                  map_near_margin=20, map_near_erase=0, map_far_confirm=0, map_far_conf=180,
                  map_miss_confirm=0, map_edge_guard=0, map_far_miss_keep=0,
-                 map_path_map=False, map_planning_layer='raw'):
+                 map_path_map=False, map_planning_layer='raw', map_hill_elev=False, map_path_every=1,
+                 map_path_tiles=0, map_deck_far_confirm=0, map_obs_layers=False,
+                 map_obs_pending_max_age=0):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -66,6 +90,14 @@ class LineMap:
         # Legacy confidence of every line cell (0-255, see confidence()):
         # near observations high, falling with distance; far-band cells lower; restored cells low
         self.conf = np.zeros((SIZE, SIZE), np.uint8)
+        if map_obs_layers:
+            max_age = int(map_obs_pending_max_age)
+            if not 0 <= max_age <= self._OBS_MAX_AGE:
+                raise ValueError('map_obs_pending_max_age must be in 0..127')
+            self._obs_pending_max_age = max_age or min(int(map_far_confirm), self._OBS_MAX_AGE)
+            self.src = np.zeros_like(self.grid)
+            self.age = np.full_like(self.grid, self._OBS_UNSET)
+            self.hits = np.zeros_like(self.grid)
         # near priority: the best (nearest) observation confidence that wrote each cell. A frame
         # may only rewrite a cell it sees from about as near or nearer, so a near view corrects a
         # far one, but a far miss cannot erase a line seen up close (wide view, docs/VERSIONS V7)
@@ -75,6 +107,7 @@ class LineMap:
             self.near_erase = int(map_near_erase)
             self.far_confirm = int(map_far_confirm)
             self.far_conf = int(map_far_conf)
+            self.deck_far_confirm = max(0, int(map_deck_far_confirm))
             if self.far_confirm > 1:
                 self.pend = np.zeros((SIZE, SIZE), np.uint8)
             # miss confirmation: a line cell is erased only after map_miss_confirm misses in a row
@@ -88,20 +121,28 @@ class LineMap:
             # quarter of the wide view finds only 31 % of the lines running across it (one pixel row
             # or less; docs/VERSIONS.md "먼 시야 재현율"), so its misses are weak evidence
             self.far_miss_keep = int(map_far_miss_keep)
-            if self.miss_confirm > 1:
+            if self.miss_confirm > 1 or map_hill_elev:
                 self.miss = np.zeros((SIZE, SIZE), np.uint8)
+        if map_hill_elev:
+            from .perception.slope import HillMemory
+            self.hill_line = np.zeros((SIZE, SIZE), np.uint8)
+            self._hill_mem = HillMemory()
         if map_planning_layer not in ('raw', 'path'):
             raise ValueError(f'Unknown map_planning_layer {map_planning_layer!r}')
         if map_planning_layer == 'path' and not map_path_map:
             raise ValueError("map_planning_layer 'path' needs map_path_map")
         # path layer (path_map.py): the raw grid cleaned and gap-bridged, kept up to date after every
         # update / patch.  path 0/255, path_state 0 unknown / 1 seen empty / 2 line / 3 bridged
+        if int(map_path_every) > 1:             # class defaults otherwise (no extra attributes)
+            self.path_every = int(map_path_every)
+        if int(map_path_tiles) > 0:
+            self.path_tiles = int(map_path_tiles)
         if map_path_map:
-            from . import path_map          # imported only when the layer is on
+            from . import path_map          # only when the layer is on
             self._pm = path_map
             self.path = np.zeros((SIZE, SIZE), np.uint8)
             self.path_state = np.zeros((SIZE, SIZE), np.uint8)
-            self._path_in = np.zeros((SIZE, SIZE), np.uint8)     # grid as of the last path rebuild
+            self._path_in = np.zeros((SIZE, SIZE), np.uint8)     # grid as of its last update_path call
             if map_planning_layer == 'path':
                 self._plan = self.path
         self.last = None
@@ -201,6 +242,84 @@ class LineMap:
             return self.RESTORED_CONF / 255.0
         return 0.0
 
+    def _obs_index(self, x, y):
+        if self.src is not None:
+            i = int(round(y / RES)) + C0
+            j = int(round(x / RES)) + C0
+            if 0 <= i < SIZE and 0 <= j < SIZE:
+                return i, j
+        return None
+
+    def source(self, x, y):
+        """Slope code of the latest accepted positive raw-map observation, or 0."""
+        idx = self._obs_index(x, y)
+        return 0 if idx is None else int(self.src[idx])
+
+    def _elapsed_observations(self, idx):
+        stamp = int(self.age[idx])
+        if stamp == self._OBS_EXPIRED:
+            return self._OBS_MAX_AGE
+        return min(self._OBS_MAX_AGE, (self._obs_tick - stamp) % self._OBS_PERIOD)
+
+    def observation_age(self, x, y):
+        """Map updates since the latest confirmation, capped at 127, or None."""
+        idx = self._obs_index(x, y)
+        if idx is None or self.hits[idx] == 0:
+            return None
+        return self._elapsed_observations(idx)
+
+    def observation_hits(self, x, y):
+        """Accepted positive observations since the last raw-line erasure, capped at 255."""
+        idx = self._obs_index(x, y)
+        return 0 if idx is None else int(self.hits[idx])
+
+    def certainty(self, x, y):
+        """Raw observation confidence weighted by repeated hits and recency."""
+        idx = self._obs_index(x, y)
+        if idx is None or self.hits[idx] == 0 or self.grid[idx] == 0:
+            return 0.0
+        if self.logodds is None:
+            base = self.conf[idx] / 255.0
+        else:
+            ev = float(self.logodds[idx])
+            base = 1.0 / (1.0 + math.exp(-ev)) if ev >= 0 else math.exp(ev) / (1.0 + math.exp(ev))
+        repeated = 0.5 + 0.5 * min(int(self.hits[idx]), 4) / 4
+        recent = 1.0 - 0.5 * self._elapsed_observations(idx) / self._OBS_MAX_AGE
+        return float(base * repeated * recent)
+
+    def pending(self, x, y):
+        """Current consecutive far sightings while the far-confirm gate is holding a cell."""
+        idx = self._obs_index(x, y)
+        if self._pending_age_at(idx) is None:
+            return 0
+        return int(self.pend[idx])
+
+    def pending_age(self, x, y):
+        """Updates since the latest still-pending observation, or None."""
+        return self._pending_age_at(self._obs_index(x, y))
+
+    def _pending_age_at(self, idx):
+        if idx is None or self.grid[idx] != 0 or self.age[idx] >= self._OBS_UNSET:
+            return None
+        elapsed = (self._obs_tick - int(self.age[idx])) % self._OBS_PERIOD
+        return elapsed if elapsed <= self._obs_pending_max_age else None
+
+    def _advance_obs_clock(self):
+        self._obs_tick = (self._obs_tick + 1) % self._OBS_PERIOD
+        # Expire the half-ring about to be reused. Its old stamps are already
+        # at least 127 updates old, so they cannot alias a fresh confirmation.
+        if self._obs_tick == 0:
+            self.age[self.age < self._OBS_MAX_AGE] = self._OBS_EXPIRED
+        elif self._obs_tick == self._OBS_MAX_AGE:
+            old = (self.age >= self._OBS_MAX_AGE) & (self.age < self._OBS_PERIOD)
+            self.age[old] = self._OBS_EXPIRED
+
+    def _record_obs(self, window, positive, source):
+        self.src[window][positive] = source
+        self.age[window][positive] = self._obs_tick
+        hits = self.hits[window]
+        np.add(hits, 1, out=hits, where=positive & (hits < 255))
+
     @staticmethod
     def _bev_conf(far_mask=None):
         """Per-BEV-pixel confidence: 1.0 up to 0.45 m ahead, falling linearly to 0.35 at 1.6 m;
@@ -210,7 +329,7 @@ class LineMap:
             return near.copy()
         return np.where(far_mask > 0, far, near)
 
-    def update(self, bev_mask, bev_valid, pose, add_only=None, far_mask=None):
+    def update(self, bev_mask, bev_valid, pose, add_only=None, far_mask=None, slope='flat', elev=0.0):
         """Update the part of the map currently seen by the camera.
 
         add_only (BEV mask, optional): there the observation is less trusted. It never
@@ -224,6 +343,9 @@ class LineMap:
         oy = int(round(py / RES)) + C0 - PATCH // 2
         if ox < 0 or oy < 0 or ox + PATCH > SIZE or oy + PATCH > SIZE:
             return
+        obs_layers = self.src is not None
+        if obs_layers:
+            self._advance_obs_clock()
         c, s = math.cos(th), math.sin(th)
         # BEV pixel (col,row) -> robot (x,y) -> odom -> patch pixel
         ax, ay = vision.X_FAR, vision.Y_HALF
@@ -233,11 +355,36 @@ class LineMap:
             [s, -c, (c * ax - s * ay) / RES + tx],
             [-c, -s, (s * ax + c * ay) / RES + ty],
         ])
-        warp_size = (PATCH, PATCH)
-        obs = cv2.warpAffine(bev_mask, m, warp_size, flags=cv2.INTER_LINEAR) > 100
+        # warp only into the patch window the seen BEV area covers (an integer shift of the output
+        # origin keeps OpenCV's sampling identical); ~5x fewer pixels than the whole patch
+        bx, by, bw_, bh_ = cv2.boundingRect(bev_valid)
+        if not self.fast_warp or bw_ == 0:
+            bx, by, bw_, bh_ = -10 ** 6, -10 ** 6, 3 * 10 ** 6, 3 * 10 ** 6     # whole patch
+        cx = np.float32([bx - 1, bx + bw_ + 1, bx - 1, bx + bw_ + 1])
+        cy = np.float32([by - 1, by - 1, by + bh_ + 1, by + bh_ + 1])
+        px_ = m[0, 0] * cx + m[0, 1] * cy + m[0, 2]
+        py_ = m[1, 0] * cx + m[1, 1] * cy + m[1, 2]
+        x0 = max(0, int(math.floor(px_.min())) - 2)
+        y0 = max(0, int(math.floor(py_.min())) - 2)
+        x1 = min(PATCH, int(math.ceil(px_.max())) + 3)
+        y1 = min(PATCH, int(math.ceil(py_.max())) + 3)
+        if x1 <= x0 or y1 <= y0:
+            x0, y0, x1, y1 = 0, 0, PATCH, PATCH
+        m[0, 2] -= x0
+        m[1, 2] -= y0
+        warp_size = (x1 - x0, y1 - y0)
+        obs_w = cv2.warpAffine(bev_mask, m, warp_size, flags=cv2.INTER_LINEAR) > 100
         val = cv2.warpAffine(bev_valid, m, warp_size, flags=cv2.INTER_NEAREST)
-        seen = val > 0
-        debug = (ox, oy, obs, seen)  # keep the full patch for the debug image
+        # the debug image keeps the full patch: the window arrays below are views into it, so the
+        # in-place narrowing of seen further down shows there as before
+        obs_full = np.zeros((PATCH, PATCH), bool)
+        seen_full = np.zeros((PATCH, PATCH), bool)
+        obs_full[y0:y1, x0:x1] = obs_w
+        seen_full[y0:y1, x0:x1] = val > 0
+        debug = (ox, oy, obs_full, seen_full)
+        obs, seen = obs_full[y0:y1, x0:x1], seen_full[y0:y1, x0:x1]
+        ox += x0
+        oy += y0
 
         # Crop after warping to preserve OpenCV's sampling at the original patch origin.
         cobs = cv2.warpAffine(self._bev_conf(far_mask), m, warp_size, flags=cv2.INTER_NEAREST)
@@ -251,13 +398,50 @@ class LineMap:
             self.restored[world][seen] = 0
         if self.frozen is not None:
             seen &= self.frozen[world] == 0
+        sl_name = slope if isinstance(slope, str) else {0: 'flat', 1: 'climb', 2: 'deck', 3: 'descent'}.get(int(slope), 'flat')
+        if obs_layers:
+            source = self._OBS_SOURCES.get(sl_name, 0)
+            age_win = self.age[world]
+        is_hill = self.hill_line is not None and ((sl_name != 'flat') or (float(elev) >= 0.015))
+        raw_seen = seen.copy() if self.hill_line is not None else None
 
         win = self.grid[world]
         cwin = self.conf[world]
         cobs = cobs[region]
         if self.near is not None:
             nwin = self.near[world]
-            seen &= cobs.astype(np.int16) + self.near_margin >= nwin
+            if self.near_margin == 0:
+                seen &= cobs >= nwin
+            else:
+                seen &= cobs.astype(np.int16) + self.near_margin >= nwin
+        if self.hill_line is not None and width:
+            # hill-line protection (map_hill_elev): on the hill / deck the ramp surface is trusted,
+            # and a line confirmed there is not erased by a flat frame's miss
+            hwin = self.hill_line[world]
+            if is_hill:
+                on_surf = raw_seen & (cobs >= 195)             # near / mid surface of the ramp or deck
+                hit_h = on_surf & obs
+                if hit_h.any():
+                    first_h = hit_h & (hwin == 0)
+                    seen |= first_h
+                    if self.near is not None:
+                        nwin[first_h] = 0
+                    if getattr(self, 'pend', None) is not None:
+                        self.pend[world][hit_h] = max(self.far_confirm, 3)
+                        if obs_layers:
+                            age_win[hit_h & (win == 0)] = self._OBS_UNSET
+                    hwin[hit_h] = 255
+                # near empty floor on the hill: a flat-frame false line there is erased
+                empty_h = raw_seen & (~obs) & (cobs >= 225) & (hwin == 0) & (win > 0)
+                if empty_h.any():
+                    seen |= empty_h
+                    if self.near is not None:
+                        nwin[empty_h] = 0
+            else:
+                # flat frame: a confirmed hill line is not erased by a flat miss
+                prot = (~obs) & (hwin > 0)
+                if prot.any():
+                    seen &= ~prot
         if add_only is not None:
             add = val if add_only is bev_valid else cv2.warpAffine(
                 add_only, m, warp_size, flags=cv2.INTER_NEAREST)
@@ -281,18 +465,33 @@ class LineMap:
                 if self.logodds is None:
                     win[box][new] = 255
                     cwin[box][new] = cobs[box][new]
+                    if obs_layers:
+                        add_world = np.s_[oy + y + by:oy + y + by + bh,
+                                          ox + x + bx:ox + x + bx + bw]
+                        self._record_obs(add_world, new, source)
                 else:
                     # Eligible add-only hits accumulate until they cross the line threshold.
                     seen[box] |= new
 
+        deck_far_add = self.deck_far_confirm > 0 and sl_name == 'deck'
         if width and self.near is not None and self.far_confirm > 1:
             # a line seen only from far away enters the map after far_confirm consecutive sightings
             # (shadows / glints flicker from frame to frame, a painted line does not)
+            req = min(self.far_confirm, 2) if (self.hill_line is not None and sl_name == 'deck') else self.far_confirm
+            if deck_far_add:
+                req = min(req, self.deck_far_confirm)
             pwin = self.pend[world]
             far_new = obs & seen & (win == 0) & (cobs < self.far_conf)
             np.add(pwin, far_new.astype(np.uint8), out=pwin, where=far_new)
             pwin[seen & ~obs] = 0
-            obs = obs & ~(far_new & (pwin < self.far_confirm))
+            held = far_new & (pwin < req)
+            if obs_layers:
+                age_win[seen & (win == 0) & (age_win != self._OBS_UNSET)] = self._OBS_UNSET
+                age_win[held] = self._obs_tick
+            obs = obs & ~held
+        if width and deck_far_add:
+            # A deck far miss cannot erase ink or raise the near-priority threshold.
+            seen &= obs | (cobs >= self.far_conf)
         if width and self.near is not None and self.edge_guard > 0:
             k = 2 * self.edge_guard + 1
             inner = cv2.erode((bev_valid > 0).astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0)
@@ -300,12 +499,15 @@ class LineMap:
             seen &= ~(~obs & (win > 0) & ~inner)                 # edge misses keep the line
         if width and self.near is not None and self.far_miss_keep > 0:
             seen &= ~(~obs & (win > 0) & (cobs < self.far_miss_keep))   # far misses keep the line
-        if width and self.near is not None and self.miss_confirm > 1:
+        miss_req = max(self.miss_confirm, 2) if (self.hill_line is not None and sl_name == 'deck') else self.miss_confirm
+        if width and self.near is not None and miss_req > 1:
             mwin = self.miss[world]
             missed = seen & ~obs & (win > 0)
             np.add(mwin, missed.astype(np.uint8), out=mwin, where=missed)
             mwin[seen & obs] = 0
-            seen &= ~(missed & (mwin < self.miss_confirm))      # keep the line until enough misses
+            seen &= ~(missed & (mwin < miss_req))      # keep the line until enough misses
+        elif width and self.miss is not None:
+            self.miss[world][seen] = 0
         if width and self.near is not None and self.near_erase:
             # a miss erases a line only when seen clearly nearer than whatever drew it: at the same
             # distance 'line' wins (a far line seen in 13 of 15 frames was erased by the last miss)
@@ -325,12 +527,70 @@ class LineMap:
                 cv2.copyTo(delta, seen_u8, evidence)
                 active = (delta > self._l_thresh).astype(np.uint8) * 255
                 cv2.copyTo(active, seen_u8, win)
-        if self.near is not None:
-            np.maximum(nwin, np.where(seen, cobs, 0).astype(np.uint8), out=nwin)
+            if obs_layers:
+                self._record_obs(world, seen & obs & (win > 0), source)
+                erased = seen & (win == 0) & (self.hits[world] > 0)
+                self.src[world][erased] = 0
+                age_win[erased] = self._OBS_UNSET
+                self.hits[world][erased] = 0
+        if self.near is not None and width:
+            observed = cv2.bitwise_and(cobs, cobs, mask=seen.view(np.uint8))
+            cv2.max(nwin, observed, dst=nwin)
         self.last = debug
         # every layer this call wrote lies in this window (map rows / cols): the split map node
         # sends it to planning (map.last's seen is narrowed in place above, so it can be smaller)
         rect = (oy + y, ox + x, height, width)
+        if self.hill_line is not None:
+            # ramp-side cleanup (map_hill_elev): the false lines on the ramp's sides (edges / shadow
+            # about 0.3 m to each side) that were written from flat ground are removed once the
+            # climb / deck is known; confirmed hill line and high-confidence real line stay
+            ds_step = (math.hypot(pose[0] - self._last_pose[0], pose[1] - self._last_pose[1])
+                       if self._last_pose is not None else 0.0)
+            self._last_pose = (float(pose[0]), float(pose[1]), float(pose[2]))
+            if sl_name == 'climb':
+                self._climb_dist = ((self._climb_dist + ds_step)
+                                    if self._hill_mem._prev == 'climb' else ds_step)
+            up_est = max(0.30, min(0.80, self._climb_dist)) if self._climb_dist > 0.05 else 0.44
+            self._hill_mem.update(sl_name, pose, up_len=up_est)
+            if sl_name in ('climb', 'deck') and self._hill_mem.hills:
+                x0, y0, h, length = self._hill_mem.hills[-1]
+                r_cells = int(math.ceil((length + 0.5) / RES))
+                ci, cj = int(round(y0 / RES)) + C0, int(round(x0 / RES)) + C0
+                a0, a1 = max(0, ci - r_cells), min(SIZE, ci + r_cells + 1)
+                b0, b1 = max(0, cj - r_cells), min(SIZE, cj + r_cells + 1)
+                sub_g = self.grid[a0:a1, b0:b1]
+                sub_h = self.hill_line[a0:a1, b0:b1]
+                sub_c = self.conf[a0:a1, b0:b1]
+                ii, jj = np.nonzero((sub_g > 0) & (sub_h == 0) & (sub_c < 235))
+                if len(ii):
+                    wx, wy = (jj + b0 - C0) * RES, (ii + a0 - C0) * RES
+                    ch, sh = math.cos(h), math.sin(h)
+                    along = (wx - x0) * ch + (wy - y0) * sh
+                    across = -(wx - x0) * sh + (wy - y0) * ch
+                    side = ((along > 0.10) & (along < length - 0.18)
+                            & (np.abs(across) >= 0.26) & (np.abs(across) <= 0.37))
+                    if side.any():
+                        si, sj = ii[side], jj[side]
+                        sub_g[si, sj] = 0
+                        sub_c[si, sj] = 0
+                        if self.near is not None:
+                            self.near[a0:a1, b0:b1][si, sj] = 0
+                        if getattr(self, 'pend', None) is not None:
+                            self.pend[a0:a1, b0:b1][si, sj] = 0
+                        if obs_layers:
+                            self.src[a0:a1, b0:b1][si, sj] = 0
+                            self.age[a0:a1, b0:b1][si, sj] = self._OBS_UNSET
+                            self.hits[a0:a1, b0:b1][si, sj] = 0
+                        # extend rect so update_path reflects the cleanup
+                        di0, dj0 = int(si.min()) + a0, int(sj.min()) + b0
+                        di1, dj1 = int(si.max()) + a0 + 1, int(sj.max()) + b0 + 1
+                        if rect[2] <= 0 or rect[3] <= 0:
+                            rect = (di0, dj0, di1 - di0, dj1 - dj0)
+                        else:
+                            ri0, rj0 = rect[0], rect[1]
+                            ri1, rj1 = ri0 + rect[2], rj0 + rect[3]
+                            rect = (min(ri0, di0), min(rj0, dj0),
+                                    max(ri1, di1) - min(ri0, di0), max(rj1, dj1) - min(rj0, dj0))
         if self.path is not None:
             self.update_path(rect)
         return rect
@@ -342,35 +602,58 @@ class LineMap:
 
     def update_path(self, rect):
         """Refresh path / path_state after the map window rect = (i0, j0, rows, cols) changed (grid /
-        seen).  The path layer is a function of the grid only: each PATH_TILE tile is rebuilt, from
-        the tile plus PATH_HALO cells of context, when a grid cell within reach changed since its last
-        build, so the result does not depend on which rects were passed (single node and planning
-        mirror give the same layer).  path_state is refreshed over rect and the rebuilt tiles."""
+        seen). A grid change marks each tile whose halo includes that cell for rebuilding.
+        Rebuilt tiles use the current grid and near-floor observations in their halo.
+        path_state is refreshed over rect and the rebuilt tiles.
+        Returns the bounding box of rect and the rebuilt tiles."""
         if self.path is None or rect is None or rect[2] <= 0 or rect[3] <= 0:
-            return
+            return rect
         i0, j0, rows, cols = rect
         win = np.s_[i0:i0 + rows, j0:j0 + cols]
         old = self._path_in[win]
-        changed = self.grid[win] != old
+        grid = self.grid[win]
+        changed = cv2.compare(grid, old, cv2.CMP_NE)
         regions = [rect]
-        if changed.any():
-            old[...] = self.grid[win]
-            ys, xs = np.nonzero(changed)
-            t, h = self.PATH_TILE, self.PATH_HALO
-            n = -(-SIZE // t)
-            flag = np.zeros((n, n), bool)
+        total = rect
+        t, h = self.PATH_TILE, self.PATH_HALO
+        n = -(-SIZE // t)
+        if self._path_dirty is None:
+            self._path_dirty = np.zeros((n, n), bool)
+        flag = self._path_dirty
+        self._path_calls += 1
+        points = cv2.findNonZero(changed)
+        if points is not None:
+            old[...] = grid
+            xs, ys = points[:, 0, :].T
             # a tile is affected by a changed cell within h of it (h < t: at most two tiles per axis)
             ylo, yhi = np.maximum(ys + i0 - h, 0) // t, np.minimum(ys + i0 + h, SIZE - 1) // t
             xlo, xhi = np.maximum(xs + j0 - h, 0) // t, np.minimum(xs + j0 + h, SIZE - 1) // t
             for yy in (ylo, yhi):
                 for xx in (xlo, xhi):
                     flag[yy, xx] = True
-            for ty, tx in np.argwhere(flag):
+        # map_path_every N: rebuild the tiles that changed since the last rebuild every N-th update
+        # (the layer lags the grid by < N frames; at 30 Hz and N = 5 that is 0.17 s, 4 cm at 0.25 m/s)
+        if flag.any() and self._path_calls % self.path_every == 0:
+            todo = np.argwhere(flag)
+            if self.path_tiles > 0 and len(todo) > self.path_tiles:
+                # a fixed budget per update keeps the worst frame short: nearest the view first
+                cy, cx = (i0 + rows / 2) / t, (j0 + cols / 2) / t
+                todo = todo[np.argsort((todo[:, 0] + 0.5 - cy) ** 2 + (todo[:, 1] + 0.5 - cx) ** 2)]
+                todo = todo[:self.path_tiles]
+            for ty, tx in todo:
                 a0, b0 = ty * t, tx * t
                 a1, b1 = min(SIZE, a0 + t), min(SIZE, b0 + t)
-                regions.append(self._build_tile(a0, b0, a1, b1, h))
+                tr = self._build_tile(a0, b0, a1, b1, h)
+                regions.append(tr)
+                ti0, tj0, trw, trc = total
+                ui0, uj0 = min(ti0, tr[0]), min(tj0, tr[1])
+                ui1 = max(ti0 + trw, tr[0] + tr[2])
+                uj1 = max(tj0 + trc, tr[1] + tr[3])
+                total = (ui0, uj0, ui1 - ui0, uj1 - uj0)
+                flag[ty, tx] = False
         for r in regions:
             self._refresh_state(r)
+        return total
 
     def _build_tile(self, a0, b0, a1, b1, h):
         c0, d0, c1, d1 = max(0, a0 - h), max(0, b0 - h), min(SIZE, a1 + h), min(SIZE, b1 + h)
@@ -378,27 +661,31 @@ class LineMap:
         inner = np.s_[a0 - c0:a1 - c0, b0 - d0:b1 - d0]
         out = self.path[a0:a1, b0:b1]
         sta = self.path_state[a0:a1, b0:b1]
-        if not raw.any():
-            out[...] = 0
-            sta[sta == 3] = 0
-            return (a0, b0, a1 - a0, b1 - b0)
-        r = self._pm.build(raw, open_edges=True)
-        # window borders that are the map's own edge are real; the others are cuts
-        out[...] = r.line[inner].astype(np.uint8) * 255
-        sta[...] = np.where(r.bridges[inner], 3, 0)          # _refresh_state keeps the bridges
+        use_floor = self.near is not None and self.conf[c0:c1, d0:d1].any()
+        clean, bridges = self._pm.build_tile(
+            raw, self.seen[c0:c1, d0:d1], self.near[c0:c1, d0:d1] if use_floor else None, inner)
+        if bridges is None:
+            out[...] = clean[inner].astype(np.uint8) * 255
+            sta[...] = 0
+        else:
+            out[...] = (clean[inner] | bridges[inner]).astype(np.uint8) * 255
+            sta[...] = bridges[inner].astype(np.uint8) * 3
         return (a0, b0, a1 - a0, b1 - b0)
 
     def _refresh_state(self, rect):
         i0, j0, rows, cols = rect
         win = np.s_[i0:i0 + rows, j0:j0 + cols]
-        grid = self.grid[win] > 0
-        path = self.path[win] > 0
+        grid = self.grid[win]
+        if not grid.size:
+            return
         st = self.path_state[win]
-        bridge = (st == 3) & path & ~grid
-        out = (self.seen[win] > 0).astype(np.uint8)
-        out[grid] = 2
-        out[bridge] = 3
-        st[...] = out
+        bridge = st == 3
+        observed = cv2.threshold(self.seen[win], 0, 1, cv2.THRESH_BINARY)[1]
+        line = cv2.threshold(grid, 0, 2, cv2.THRESH_BINARY)[1]
+        np.maximum(observed, line, out=st)
+        if bridge.any():
+            bridge &= (self.path[win] > 0) & (grid == 0)
+            np.copyto(st, 3, where=bridge)
 
     def _layer(self):
         return self._plan if self._plan is not None else self.grid
@@ -444,6 +731,40 @@ class LineMap:
             return self.trace(X, Y, h, length, step)
         finally:
             self._plan = saved
+
+    # obstacle layer (obstacle_detect): 255 where a box footprint was last seen, cleared where the
+    # camera later saw open ground. Allocated on first use.
+    obstacle = None
+
+    def update_obstacles(self, obst, valid, pose):
+        """Write this frame's BEV obstacle footprint (obst) and clear the open ground it saw."""
+        if self.obstacle is None:
+            self.obstacle = np.zeros((SIZE, SIZE), np.uint8)
+        px, py, th = pose
+        c, s = math.cos(th), math.sin(th)
+        bh, bw = valid.shape
+        if not hasattr(self, '_obs_xy') or self._obs_xy[0].shape != (bh, bw):
+            rows, cols = np.mgrid[0:bh, 0:bw]
+            self._obs_xy = vision.bev_to_robot(cols + 0.5, rows + 0.5)
+        xr, yr = self._obs_xy
+        free = valid > 0
+        box = obst > 0 if obst is not None else np.zeros_like(free)
+        free &= ~box
+        for sel, val in ((free, 0), (box, 255)):
+            x, y = xr[sel], yr[sel]
+            i = np.rint((py + s * x + c * y) / RES).astype(np.int64) + C0
+            j = np.rint((px + c * x - s * y) / RES).astype(np.int64) + C0
+            ok = (i >= 0) & (i < SIZE) & (j >= 0) & (j < SIZE)
+            self.obstacle[i[ok], j[ok]] = val
+
+    def obstacle_at(self, X, Y, radius=0.0):
+        """True if the obstacle layer has a box within radius [m] of (X, Y)."""
+        if self.obstacle is None:
+            return False
+        i, j = int(round(Y / RES)) + C0, int(round(X / RES)) + C0
+        r = int(math.ceil(radius / RES))
+        i0, i1, j0, j1 = max(0, i - r), min(SIZE, i + r + 1), max(0, j - r), min(SIZE, j + r + 1)
+        return bool(i0 < i1 and j0 < j1 and self.obstacle[i0:i1, j0:j1].any())
 
     def hit(self, X, Y):
         i = int(round(Y / RES)) + C0
