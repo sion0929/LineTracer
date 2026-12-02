@@ -183,7 +183,8 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
   const double alpha = std::atan2(tgt.y, tgt.x);
   const double s_raw = std::max(
     v_prev_ * std::abs(w_prev_) / std::max(1e-6, p_.stab_a_ref),
-    std::abs(alpha) / std::max(1e-6, p_.stab_alpha_ref_deg * kDeg));
+    std::abs(alpha) / std::max(1e-6, p_.stab_alpha_ref_deg * kDeg) *
+    std::min(1.0, v_prev_ / std::max(1e-6, p_.stab_heading_v_ref)));
   const double tau = std::max(
     1e-6, p_.stab_tau_low + (p_.stab_tau_high - p_.stab_tau_low) *
     std::clamp(v_prev_ / std::max(1e-6, p_.speed.v_straight), 0.0, 1.0));
@@ -201,6 +202,9 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
     v = std::max(floor_v, std::min(vt, v_prev_));
   } else {
     v = std::max(floor_v, std::min(vt, v_prev_ + a_eff * dt));
+  }
+  if (p_.stab_gate) {                              // free-speed band: slow motion is never gated
+    v = std::max(v, std::min({vt, v_prev_ + a_eff * dt, p_.stab_v_free}));
   }
   v = std::max(v, v_prev_ - p_.a_brake * dt);
 

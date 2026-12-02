@@ -61,6 +61,8 @@ TrackerParams declare_params(rclcpp::Node & n)
   p.stab_tau_low = d("stab_tau_low", p.stab_tau_low);
   p.stab_tau_high = d("stab_tau_high", p.stab_tau_high);
   p.stab_dec = d("stab_dec", p.stab_dec);
+  p.stab_heading_v_ref = d("stab_heading_v_ref", p.stab_heading_v_ref);
+  p.stab_v_free = d("stab_v_free", p.stab_v_free);
   p.len_speed = n.declare_parameter("len_speed", p.len_speed);
   p.len_L0 = d("len_L0", p.len_L0);
   p.len_T = d("len_T", p.len_T);
@@ -103,9 +105,11 @@ LocalPathControllerNode::LocalPathControllerNode(const rclcpp::NodeOptions & opt
     std::chrono::duration<double>(1.0 / std::max(1.0, rate)), [this]() {on_tick();});
   RCLCPP_INFO(
     get_logger(), "local_path_controller up (%.0f Hz, v_straight %.2f, a_dec %.2f, t_stale %.2f, "
-    "t_lost %.2f, yaw_acc_max %.2f, corner_ld_shrink %d, stab_gate %s, len_speed %s)%s", rate,
+    "t_lost %.2f, yaw_acc_max %.2f, corner_ld_shrink %d, stab_gate %s, stab_v_free %.2f, "
+    "stab_heading_v_ref %.2f, len_speed %s)%s", rate,
     params_.speed.v_straight, params_.speed.a_dec, params_.t_stale, params_.t_lost, params_.yaw_acc_max,
-    params_.corner_ld_shrink ? 1 : 0, params_.stab_gate ? "true" : "false",
+    params_.corner_ld_shrink ? 1 : 0, params_.stab_gate ? "true" : "false", params_.stab_v_free,
+    params_.stab_heading_v_ref,
     params_.len_speed ? "true" : "false", drop_period_ > 0.0 ? " STALL INJECTION ON" : "");
 }
 

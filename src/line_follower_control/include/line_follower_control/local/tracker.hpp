@@ -52,6 +52,8 @@ struct TrackerParams
   double stab_tau_low{0.2};         // decay time constant at standstill [s]
   double stab_tau_high{1.0};        // ... at v_straight [s]
   double stab_dec{0.3};             // deceleration while UNSTABLE [m/s^2]
+  double stab_heading_v_ref{0.3};   // heading term is weighted by min(1, v_prev / this) [m/s]
+  double stab_v_free{0.15};         // below this speed the gate never stops acceleration [m/s], 0 = off
   // path-length speed rules (comparison arm, off by default)
   bool len_speed{false};
   double len_L0{0.15};              // v <= (L - len_L0) / len_T

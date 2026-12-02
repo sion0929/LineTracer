@@ -274,6 +274,16 @@ TrackerParams gated()
   TrackerParams p;
   p.stab_gate = true;
   p.yaw_acc_max = 0.0;          // steering step reaches the output at once: S terms are predictable
+  p.stab_v_free = 0.0;          // Task 10 rules: no free-speed band,
+  p.stab_heading_v_ref = 1e-6;  // heading term not weighted by speed
+  return p;
+}
+TrackerParams banded()          // Task 11 rules (defaults) with predictable steering
+{
+  TrackerParams p;
+  p.stab_gate = true;
+  p.yaw_acc_max = 0.0;
+  p.speed.a_lat = 100.0;        // no curve cap on vt
   return p;
 }
 Command run(Rig & r, const std::vector<PathPoint> & path, int n)
@@ -296,7 +306,9 @@ TEST(LocalTrackerStability, GateAndLengthRulesAreOffByDefault)
   const TrackerParams p;
   EXPECT_FALSE(p.stab_gate);
   EXPECT_FALSE(p.len_speed);
-  Rig r;                                          // off: a heading error does not stop the speed-up
+  TrackerParams off;
+  off.stab_heading_v_ref = 1e-6;                  // heading term at full weight even at crawl speed
+  Rig r(off);                                     // off: a heading error does not stop the speed-up
   const auto ray25 = ray(25.0);
   Command c = r.step(&ray25);
   const double v1 = c.v;
@@ -379,6 +391,7 @@ TEST(LocalTrackerStability, ReleaseIsFasterAtLowSpeed)
       const auto line = line_ahead();
       const auto ray25 = ray(25.0);
       if (fast) {run(r, line, 60);}
+      r.step(&ray25);                              // (v_prev = 0 weighs the heading term to 0)
       r.step(&ray25);
       r.step(&line);                               // first straight tick: w_prev term may show
       Command c = r.step(&line);                   // w_prev = 0 now: pure decay from here
@@ -516,4 +529,75 @@ TEST(LocalTrackerLength, ScalesTheAccelerationByTheUsableLength)
   EXPECT_NEAR(accel(line_len(0.4), true), 0.6 * 0.4 / 0.8, 1e-6);         // L / len_acc_full
   on.len_acc_full = 2.0;                                            // L / full = 0.2 < min fraction
   EXPECT_NEAR(accel(line_len(0.4), true), 0.6 * 0.25, 1e-6);        // clamped at len_acc_min_frac
+}
+
+TEST(LocalTrackerStability, HeadingTermScalesWithSpeed)
+{
+  const auto line = line_ahead();
+  const auto ray25 = ray(25.0);
+  Rig slow(banded());
+  slow.step(&ray25);                               // v_prev = 0: factor 0
+  Command c = slow.step(&ray25);                   // v_prev = v_min = 0.06
+  EXPECT_NEAR(c.stability, 1.25 * 0.06 / 0.3, 0.01);
+  EXPECT_EQ(c.stab_state, StabState::Stable);
+  Rig fast(banded());
+  run(fast, line, 60);                             // v >= 0.3
+  c = fast.step(&ray25);
+  EXPECT_GE(c.stability, 1.25 - 1e-6);
+}
+
+TEST(LocalTrackerStability, FreeBandLetsItAccelerateUpToStabVFreeWhileUnstable)
+{
+  TrackerParams p = banded();
+  p.stab_heading_v_ref = 1e-6;                     // S = 1.25 as soon as it moves
+  Rig r(p);
+  const auto ray25 = ray(25.0);
+  r.step(&ray25);
+  Command c = r.step(&ray25);
+  double prev = c.v;
+  int rises = 0;
+  for (int i = 0; i < 60; ++i) {
+    c = r.step(&ray25);
+    EXPECT_GE(c.stability, 1.0);
+    EXPECT_EQ(c.stab_state, StabState::Unstable);
+    EXPECT_LE(c.v, 0.15 + 1e-12);
+    if (prev < 0.15 - 0.006) {
+      EXPECT_NEAR(c.v - prev, 0.6 * 0.01, 1e-9);
+      ++rises;
+    }
+    prev = c.v;
+  }
+  EXPECT_GT(rises, 10);
+  EXPECT_NEAR(c.v, 0.15, 1e-9);
+}
+
+TEST(LocalTrackerStability, UnstableFromAboveDeceleratesDownToStabVFree)
+{
+  TrackerParams p = banded();
+  p.stab_heading_v_ref = 1e-6;
+  Rig r(p);
+  const auto line = line_ahead();
+  const auto ray25 = ray(25.0);
+  Command c = run(r, line, 30);
+  double prev = c.v;
+  ASSERT_GT(prev, 0.2);
+  for (int i = 0; i < 200; ++i) {
+    c = r.step(&ray25);
+    if (prev > 0.15 + 0.003 + 1e-9) {EXPECT_NEAR(prev - c.v, 0.3 * 0.01, 1e-9);}
+    EXPECT_GE(c.v, 0.15 - 1e-9);
+    prev = c.v;
+  }
+  EXPECT_NEAR(c.v, 0.15, 1e-9);
+}
+
+TEST(LocalTrackerStability, ZeroStabVFreeRestoresTheUnweightedFloorBehaviour)
+{
+  TrackerParams p = gated();                       // stab_v_free 0
+  Rig r(p);
+  const auto line = line_ahead();
+  const auto ray25 = ray(25.0);
+  run(r, line, 30);
+  Command c;
+  for (int i = 0; i < 200; ++i) {c = r.step(&ray25);}
+  EXPECT_NEAR(c.v, 0.06, 1e-9);                    // down to v_min, not stopped at a free band
 }
