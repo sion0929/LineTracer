@@ -307,29 +307,40 @@ TEST(LocalTrackerStability, GateAndLengthRulesAreOffByDefault)
 
 TEST(LocalTrackerStability, SettlingBlocksAcceleration)
 {
-  Rig r(gated());
   const auto line = line_ahead();
   const auto ray12 = ray(12.0);                   // |alpha|/20 deg = 0.6: settling
-  Command c = run(r, line, 100);
-  EXPECT_EQ(c.stab_state, StabState::Stable);
-  double prev = c.v;
+  auto drive = [&](bool gate, int * settled, int * held) {
+      TrackerParams p = gated();
+      p.stab_gate = gate;
+      Rig r(p);
+      Command c = run(r, line, 10);               // v ~ 0.12, far below the envelope
+      EXPECT_EQ(c.stab_state, StabState::Stable);
+      const double v0 = c.v;
+      double prev = v0;
+      for (int i = 0; i < 15; ++i) {
+        c = r.step(&ray12);
+        if (gate && c.stability >= 0.5 && c.stability < 1.0) {
+          EXPECT_EQ(c.stab_state, StabState::Settling);
+          EXPECT_LE(c.v, prev + 1e-12);
+          ++*settled;
+        }
+        if (gate && c.stability >= 0.5) {
+          EXPECT_LE(c.v, prev + 1e-12);
+          ++*held;
+        }
+        prev = c.v;
+      }
+      return c.v - v0;
+    };
   int settled = 0;
   int held = 0;
-  for (int i = 0; i < 15; ++i) {
-    c = r.step(&ray12);
-    if (c.stability >= 0.5 && c.stability < 1.0) {
-      EXPECT_EQ(c.stab_state, StabState::Settling);
-      EXPECT_LE(c.v, prev + 1e-12);
-      ++settled;
-    }
-    if (c.stability >= 0.5) {
-      EXPECT_LE(c.v, prev + 1e-12);
-      ++held;
-    }
-    prev = c.v;
-  }
+  int unused = 0;
+  const double dv_on = drive(true, &settled, &held);
+  const double dv_off = drive(false, &unused, &unused);
   EXPECT_GE(settled, 1);
   EXPECT_GT(held, 3);
+  EXPECT_LE(dv_on, 0.0);
+  EXPECT_GT(dv_off, 0.02);                        // without the gate the same sequence speeds up
 }
 
 TEST(LocalTrackerStability, UnstableDeceleratesByStabDecPerTick)
@@ -356,26 +367,29 @@ TEST(LocalTrackerStability, ReleaseIsFasterAtLowSpeed)
 {
   struct Result
   {
-    int ticks;
-    double ratio;
-    double tau;
+    int ticks;          // ticks from the reference tick until S < stab_lo
+    double expected;    // tau * ln(S_ref / stab_lo) / dt, tau from the brief's formula at the held v
   };
+  // v is held during the decay: no a_lat cap, no unstable deceleration
   auto release = [](bool fast) {
-      Rig r(gated());
+      TrackerParams p = gated();
+      p.stab_dec = 0.0;
+      p.speed.a_lat = 100.0;
+      Rig r(p);
       const auto line = line_ahead();
       const auto ray25 = ray(25.0);
-      if (fast) {run(r, line, 100);}
-      Command c = r.step(&ray25);                 // S >= 1.25
-      c = r.step(&line);                          // heading term gone; first decay tick
-      Result res{1, 0.0, 0.0};
-      double s = c.stability;
-      double v = c.v;
-      c = r.step(&line);
-      res.ratio = c.stability / s;                // one decay step
-      res.tau = -0.01 / std::log(res.ratio);
-      (void)v;
-      while (c.stability >= 0.5 && res.ticks < 2000) {
+      if (fast) {run(r, line, 60);}
+      r.step(&ray25);
+      r.step(&line);                               // first straight tick: w_prev term may show
+      Command c = r.step(&line);                   // w_prev = 0 now: pure decay from here
+      const double v = c.v;
+      const double s_ref = c.stability;
+      const double tau = p.stab_tau_low +
+        (p.stab_tau_high - p.stab_tau_low) * std::clamp(v / p.speed.v_straight, 0.0, 1.0);
+      Result res{0, tau * std::log(s_ref / p.stab_lo) / 0.01};
+      while (c.stability >= p.stab_lo && res.ticks < 5000) {
         c = r.step(&line);
+        if (c.stability >= p.stab_lo) {EXPECT_NEAR(c.v, v, 1e-12);}   // held until released
         ++res.ticks;
       }
       return res;
@@ -383,38 +397,80 @@ TEST(LocalTrackerStability, ReleaseIsFasterAtLowSpeed)
   const Result lo = release(false);
   const Result hi = release(true);
   EXPECT_LT(lo.ticks, hi.ticks);
-  const TrackerParams p;
-  // tau = tau_low + (tau_high - tau_low) * v_prev / v_straight, v_prev ~ v_min for the slow case
-  EXPECT_NEAR(lo.tau, p.stab_tau_low + (p.stab_tau_high - p.stab_tau_low) * 0.06 / 0.6, 0.02);
-  EXPECT_GT(hi.tau, 0.5);
-  EXPECT_LE(hi.tau, p.stab_tau_high + 1e-6);
+  EXPECT_LE(std::abs(lo.ticks - std::ceil(lo.expected)), 1.0);
+  EXPECT_LE(std::abs(hi.ticks - std::ceil(hi.expected)), 1.0);
+  EXPECT_NEAR(
+    static_cast<double>(hi.ticks) / lo.ticks, hi.expected / lo.expected,
+    0.1 * hi.expected / lo.expected);
 }
 
 TEST(LocalTrackerStability, HeadingErrorBelowThePivotThresholdBlocksAcceleration)
 {
-  Rig r(gated());
   const auto line = line_ahead();
-  Command c = run(r, line, 100);
-  const double v0 = c.v;
   const auto ray25 = ray(25.0);
-  for (int i = 0; i < 5; ++i) {
-    c = r.step(&ray25);
-    EXPECT_FALSE(c.spinning);
-    EXPECT_GE(c.stability, 25.0 / 20.0 - 1e-6);
-    EXPECT_LE(c.v, v0 + 1e-12);
-  }
+  auto drive = [&](bool gate) {
+      TrackerParams p = gated();
+      p.stab_gate = gate;
+      Rig r(p);
+      Command c = run(r, line, 10);
+      const double v0 = c.v;
+      for (int i = 0; i < 5; ++i) {
+        c = r.step(&ray25);
+        EXPECT_FALSE(c.spinning);
+        EXPECT_GE(c.stability, 25.0 / 20.0 - 1e-6);
+        if (gate) {EXPECT_LE(c.v, v0 + 1e-12);}
+      }
+      return c.v - v0;
+    };
+  EXPECT_LE(drive(true), 0.0);
+  EXPECT_GT(drive(false), 0.01);                  // contrast: no gate, it speeds up
+}
+
+TEST(LocalTrackerStability, CurveTermAloneSettlesAndBlocksAcceleration)
+{
+  const auto line = line_ahead();
+  const auto ray8 = ray(8.0);                     // heading term 0.4 < stab_lo
+  auto drive = [&](bool gate) {
+      TrackerParams p = gated();
+      p.stab_gate = gate;
+      Rig r(p);
+      Command prev = run(r, line, 60);            // v ~ 0.4
+      for (int i = 0; i < 3; ++i) {
+        prev = r.step(&ray8);
+        EXPECT_LT(std::atan2(prev.target.y, prev.target.x) / (20.0 * M_PI / 180.0), 0.5);
+      }
+      const double raw = prev.v * std::abs(prev.w) / 0.25;    // v_prev*|w_prev|/stab_a_ref
+      EXPECT_GE(raw, 0.5);
+      EXPECT_LT(raw, 1.0);
+      Command c = r.step(&line);                  // straight: the new w is 0, S must still use w_prev
+      EXPECT_NEAR(c.w, 0.0, 1e-12);
+      EXPECT_GE(c.stability, raw - 1e-9);
+      if (gate) {
+        EXPECT_GE(c.stability, 0.5);
+        EXPECT_LT(c.stability, 1.0);
+        EXPECT_EQ(c.stab_state, StabState::Settling);
+        EXPECT_LE(c.v, prev.v + 1e-12);
+      }
+      return c.v - prev.v;
+    };
+  EXPECT_LE(drive(true), 0.0);
+  EXPECT_GT(drive(false), 0.0);
 }
 
 TEST(LocalTrackerStability, HaltResetsTheState)
 {
   Rig r(gated());
   const auto ray25 = ray(25.0);
+  const auto line = line_ahead();
   Command c = run(r, ray25, 5);
   EXPECT_GT(c.stability, 1.0);
-  r.b.set_line_path(r.now, {{0.02, 0.0}, {0.04, 0.0}, {0.06, 0.0}}, EndState::T, Pt{0.0, 0.05});
+  r.b = PathBuffer{};                              // path gone: WAIT is a stop output through halt()
   c = r.step(nullptr);
-  EXPECT_EQ(c.state, State::Done);
+  EXPECT_EQ(c.state, State::Wait);
   EXPECT_EQ(c.stability, 0.0);
+  c = r.step(&line);                               // resumed: the first S is the raw value, not a decayed copy
+  EXPECT_EQ(c.state, State::Track);
+  EXPECT_NEAR(c.stability, 0.0, 1e-12);
   EXPECT_EQ(c.stab_state, StabState::Stable);
 }
 

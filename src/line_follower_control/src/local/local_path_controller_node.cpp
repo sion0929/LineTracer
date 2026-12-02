@@ -103,8 +103,8 @@ LocalPathControllerNode::LocalPathControllerNode(const rclcpp::NodeOptions & opt
     std::chrono::duration<double>(1.0 / std::max(1.0, rate)), [this]() {on_tick();});
   RCLCPP_INFO(
     get_logger(), "local_path_controller up (%.0f Hz, v_straight %.2f, a_dec %.2f, t_stale %.2f, "
-    "t_lost %.2f, yaw_acc_max %.2f, corner_ld_shrink %d, stab_gate %s, len_speed %s)%s", rate, params_.speed.v_straight,
-    params_.speed.a_dec, params_.t_stale, params_.t_lost, params_.yaw_acc_max,
+    "t_lost %.2f, yaw_acc_max %.2f, corner_ld_shrink %d, stab_gate %s, len_speed %s)%s", rate,
+    params_.speed.v_straight, params_.speed.a_dec, params_.t_stale, params_.t_lost, params_.yaw_acc_max,
     params_.corner_ld_shrink ? 1 : 0, params_.stab_gate ? "true" : "false",
     params_.len_speed ? "true" : "false", drop_period_ > 0.0 ? " STALL INJECTION ON" : "");
 }
@@ -209,7 +209,8 @@ void LocalPathControllerNode::on_tick()
     char text[256];
     std::snprintf(
       text, sizeof(text),
-      "state=%s v=%.3f w=%.3f env=%.3f vertex=%.3f plan=%.3f age=%.3f usable=%.2f conf=%.2f spin=%d stab=%.2f(%s)",
+      "state=%s v=%.3f w=%.3f env=%.3f vertex=%.3f plan=%.3f age=%.3f usable=%.2f conf=%.2f spin=%d "
+      "stab=%.2f(%s)",
       state_name(c.state), c.v, c.w, c.v_env, c.v_vertex, c.planner_limit, c.age, c.usable_len,
       c.conf_target, c.spinning ? 1 : 0, c.stability, stab_state_name(c.stab_state));
     std_msgs::msg::String s;

@@ -175,21 +175,25 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
   if (std::abs(w_prev_) > 0.1) {
     vt = std::min(vt, std::max(p_.speed.v_min, p_.speed.a_lat / std::abs(w_prev_)));
   }
-  if (p_.len_speed) {vt = std::min(vt, std::max(p_.speed.v_min, (usable_len - p_.len_L0) / p_.len_T));}
+  if (p_.len_speed) {
+    vt = std::min(vt, std::max(p_.speed.v_min, (usable_len - p_.len_L0) / std::max(1e-6, p_.len_T)));
+  }
 
   // stability S: rises at once, decays with a speed-dependent time constant (spec 7)
   const double alpha = std::atan2(tgt.y, tgt.x);
   const double s_raw = std::max(
-    v_prev_ * std::abs(w_prev_) / p_.stab_a_ref, std::abs(alpha) / (p_.stab_alpha_ref_deg * kDeg));
-  const double tau = p_.stab_tau_low + (p_.stab_tau_high - p_.stab_tau_low) *
-    std::clamp(v_prev_ / p_.speed.v_straight, 0.0, 1.0);
+    v_prev_ * std::abs(w_prev_) / std::max(1e-6, p_.stab_a_ref),
+    std::abs(alpha) / std::max(1e-6, p_.stab_alpha_ref_deg * kDeg));
+  const double tau = std::max(
+    1e-6, p_.stab_tau_low + (p_.stab_tau_high - p_.stab_tau_low) *
+    std::clamp(v_prev_ / std::max(1e-6, p_.speed.v_straight), 0.0, 1.0));
   stab_ = std::max(s_raw, stab_ * std::exp(-dt / tau));
   const StabState ss = stab_ >= p_.stab_hi ? StabState::Unstable :
     stab_ >= p_.stab_lo ? StabState::Settling : StabState::Stable;
 
   const double floor_v = std::min(p_.speed.v_min, vt);
   const double a_eff = p_.len_speed ?
-    p_.a_acc * std::clamp(usable_len / p_.len_acc_full, p_.len_acc_min_frac, 1.0) : p_.a_acc;
+    p_.a_acc * std::clamp(usable_len / std::max(1e-6, p_.len_acc_full), p_.len_acc_min_frac, 1.0) : p_.a_acc;
   double v;
   if (p_.stab_gate && ss == StabState::Unstable) {
     v = std::max(floor_v, std::min(vt, v_prev_ - p_.stab_dec * dt));
