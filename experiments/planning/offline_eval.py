@@ -75,6 +75,8 @@ class FakeNode:
         from line_follower import node_core
         self.params = {}
         node_core.rng = lambda *a, **k: None          # ParameterDescriptor needs ROS
+        if node_core.ParameterDescriptor is None:      # no rcl_interfaces here
+            node_core.ParameterDescriptor = lambda *a, **k: None
         node_core.declare_follower_parameters(self)
         for k, v in (overrides or {}).items():
             self.params[k] = v

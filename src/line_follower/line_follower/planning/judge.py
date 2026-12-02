@@ -63,6 +63,14 @@ class JudgePlanner(RulePlanner):
     COAST_ON = False        # experimental: 'judge:coast' (open-loop grader counts it as wrong at corners)
     COAST_MIN = 0.15        # path shorter than this, ending in unseen ground ...
     COAST_LEN = 0.15        # ... is extended straight this far
+    LINK_UNSEEN = True      # the path stops at ground never seen (blind zone, hill crest, outside the
+                            # view) and a mapped line resumes beyond it along the same direction:
+                            # join them ('judge:nolink' to switch off)
+    LINK_REACH = 0.50       # look this far past the path end [m]
+    LINK_FAN = math.radians(30)     # within +-this of the path end heading
+    LINK_SEEN_MAX = 0.03    # seen-but-empty ground allowed on the way (a real gap is seen empty) [m]
+    LINK_ALIGN = math.radians(35)   # the line found runs on roughly the same way
+    LINK_MIN_TRACE = 0.15   # and goes on at least this far (or ends in a T)
     BLIND_ON = True
     DEAD_MAX_LEN = 1.0      # only short dead-end paths are doubted
     DEAD_BEND = math.radians(45)    # ... that turn off the robot's heading (side branch)
@@ -105,7 +113,7 @@ class JudgePlanner(RulePlanner):
                 raise ValueError(f'judge: unknown setting {key}')
             setattr(self, key, type(getattr(type(self), key))(float(val)))
         off = {o for o in opts if '=' not in o}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge'}
+        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge', 'nolink'}
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -115,14 +123,16 @@ class JudgePlanner(RulePlanner):
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
         self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
+        self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('LINK_UNSEEN', 'LINK_REACH', 'LINK_FAN', 'LINK_SEEN_MAX', 'LINK_ALIGN', 'LINK_MIN_TRACE', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
         self._lp_pub = self._make_local_path_publisher()
         self.last_local = None      # last local path (dict from local_path.build), also offline
         self.n_blind = 0
+        self.n_link = 0
         self.n_coast = 0
         self.n_bridge = 0
         self.n_corner = 0
@@ -549,6 +559,66 @@ class JudgePlanner(RulePlanner):
         node.path_end = end
         self.n_bridge += 1
 
+    # ---- path stops at ground never seen, the line resumes beyond: join -----------------------
+    def link_unseen(self):
+        """The path ends ('open') where the camera has not looked (map seen = 0: the blind zone,
+        past a hill crest, outside the view) and a mapped line resumes beyond that ground in the
+        same direction. Walk a +-LINK_FAN fan from the path end: every step must be unseen
+        ground (at most LINK_SEEN_MAX seen-but-empty, which would be a real gap or end) until a
+        line cell; that line must run on the same way (LINK_ALIGN) for LINK_MIN_TRACE, and not
+        be our own path. Join with a curve tangent to both. Returns True when it joined."""
+        node = self.node
+        pts = node.path
+        ex, ey = pts[-1]
+        k = max(0, len(pts) - 5)
+        h = math.atan2(ey - pts[k][1], ex - pts[k][0])
+        own = np.asarray(pts, float)
+        # all rays at once: angle-major grid of points 3 .. LINK_REACH m past the end
+        das = np.array(sorted(np.radians(np.arange(-30, 31, 6)), key=abs))
+        das = das[np.abs(das) <= self.LINK_FAN + 1e-9]
+        ds = np.arange(0.03, self.LINK_REACH + 1e-9, 0.01)
+        X = ex + ds[None, :] * np.cos(h + das)[:, None]
+        Y = ey + ds[None, :] * np.sin(h + das)[:, None]
+        near = np.asarray(self._near_line(np.column_stack((X.ravel(), Y.ravel())), 0.015)).reshape(X.shape)
+        i = np.rint(Y / RES).astype(np.int64) + C0
+        j = np.rint(X / RES).astype(np.int64) + C0
+        ok = (i >= 0) & (i < SIZE) & (j >= 0) & (j < SIZE)
+        seen = np.zeros(X.shape, bool)
+        seen[ok] = node.map.seen[i[ok], j[ok]] > 0
+        seen_empty = np.cumsum(seen & ~near, axis=1) * 0.01      # seen-but-empty so far along the ray
+        for r in range(len(das)):
+            first = np.nonzero(near[r])[0]
+            if not len(first):
+                continue
+            q = int(first[0])
+            if ds[q] < 0.05 or (q > 0 and seen_empty[r, q - 1] > self.LINK_SEEN_MAX):
+                continue                            # too close, or looked there and saw no line
+            found = node.map.snap(X[r, q], Y[r, q], 0.02) or (X[r, q], Y[r, q])
+            if np.min(np.hypot(own[:, 0] - found[0], own[:, 1] - found[1])) < 0.05:
+                continue                            # our own path again
+            a = node.map.snap(found[0], found[1], 0.02)
+            if a is None:
+                continue
+            ext, end = node.map.trace(a[0], a[1], h)
+            if len(ext) < 3 or (end != 't' and path_len(ext) < self.LINK_MIN_TRACE):
+                continue
+            k2 = min(len(ext) - 1, 5)
+            h2 = math.atan2(ext[k2][1] - ext[0][1], ext[k2][0] - ext[0][0])
+            if abs(_wrap(h2 - h)) > self.LINK_ALIGN:
+                continue                            # a side line, not the continuation
+            dist = math.hypot(a[0] - ex, a[1] - ey)
+            c1 = (ex + 0.5 * dist * math.cos(h), ey + 0.5 * dist * math.sin(h))
+            c2 = (a[0] - 0.5 * dist * math.cos(h2), a[1] - 0.5 * dist * math.sin(h2))
+            ctrl = ((c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2)
+            m = max(2, int(dist / 0.02))
+            link = [((1 - u) ** 2 * ex + 2 * u * (1 - u) * ctrl[0] + u * u * a[0],
+                     (1 - u) ** 2 * ey + 2 * u * (1 - u) * ctrl[1] + u * u * a[1])
+                    for u in (i / m for i in range(1, m))]
+            node.path = list(pts) + link + list(ext)
+            node.path_end = end
+            return True
+        return False
+
     # ---- path runs out into ground not seen yet: keep going -------------------------------
     def coast(self):
         """The path ends after < COAST_MIN where the camera has not looked yet (map state 0,
@@ -790,6 +860,9 @@ class JudgePlanner(RulePlanner):
             if alt is not None:
                 node.path, node.path_end = alt
                 self.n_blind += 1
+        if self.LINK_UNSEEN and node.path_end == 'open' and len(node.path) >= 3:
+            if self.link_unseen():
+                self.n_link += 1
         if not self.FINISH_SHAPE:
             return
         if self.BRIDGE_ON and node.path_end == 'open' and len(node.path) >= 3:
