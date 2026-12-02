@@ -52,3 +52,17 @@ float32[] speed    # points[i]에서의 목표 속도 상한 [m/s], points와 �
 ## 7. 제어 팀: `/lf/local_path` (2026-12-01)
 
 판단이 `/lf/path`와 같은 경로를 `LocalPath`(로봇 기준)로도 낸다: 점마다 `source`(본 선 / 기억·예측), `confidence`(1.0 본 선, 0.6 기억·연결, 0.4→0.1 안 본 곳 예측), `target_point`(0.25 m 앞), `speed_limit`, `mode`(VISION_TRACKING / MEMORY_TRACKING). 정보 없는 길·끊긴 길(신뢰도 낮은 구간, MEMORY 모드)에서는 천천히, 코너 앞에서는 `speed_limit`을 지키면 5장(점마다 목표 속도) 제안을 계약 변경 없이 쓸 수 있다. 자세한 표: `README.md` 5장.
+
+## 8. 맵 생성기 담당께: 좌우 반전 맵(`_m`)의 언덕에서 선이 바닥 아래에 묻힘 (2026-12-02)
+
+- **증상:** `official_like50`의 반전 맵에서 더미·judge 모두 출발 0.4–0.6 m에서 이탈(7개 맵). 출발 약 1초 뒤 카메라의 선 픽셀이 0이 되고, 로봇은 선을 잃어 제자리에서 돌아선다.
+- **원인:** 선 메시(`.stl`)의 높이가 반전 전 언덕 위치를 따른다. 예: `normal_5001_m`의 언덕은 x 2.74→2.30 오르막, 2.30→1.86 꼭대기, 1.86→1.42 내리막인데, 선은 2.2–2.8에서 바닥 높이(0.001 m, 오르막 아래에 묻힘)이고 1.4–1.7에서는 0.052 m(내리막 위 허공)다. 반전 맵 25개 모두 언덕 구간 선의 절반 이상이 바닥 아래, 반전 안 한 맵은 0이다.
+- **코드:** `experiments/worlds/gen_world.py` `generate()`의 `if mirror:` 블록(463–467행). `height()`는 바깥 변수 `ramps`를 읽는 내부 함수인데, 블록에서 `ramps`를 이미 반전한 목록으로 바꾼 뒤 `height = lambda x, y: flat_height(width - x, y)`로 x를 **한 번 더** 반전한다. 그래서 선 높이는 반전 전 위치에 계산된다(경사로 상자는 반전된 `ramps`로 놓여 제자리).
+- **고치는 법:** 아래 두 줄을 지운다(반전된 `ramps`를 읽는 원래 `height()`가 이미 맞다).
+  ```python
+          flat_height = height                                   # 삭제
+          height = lambda x, y: flat_height(width - x, y)  # noqa: E731   # 삭제
+  ```
+  임시 사본으로 확인: `generate(5001, 'normal', 0, ..., hills=2, mirror=True)` 언덕 위 선이 바닥 아래인 점 202/262 → 0/262, 반전 안 한 맵은 그대로 0/262.
+- **다시 만들어야 하는 맵:** 반전 맵이 있는 세트 — `official_like50`(27개), `obstacles20`(10개, 저장소에 있음), 생성해서 쓰는 `general200`(104), `hills60`(30), `obstacles100`(47), `stress50`(17). 이 세트로 낸 기존 결과(특히 언덕 평가 `hills60`)는 반전 맵을 빼고 다시 보거나 재생성 후 다시 돌려야 한다.
+- 버그는 `cb6f3f2`(2026-11-24, World generator: official-style features)부터 있다.
