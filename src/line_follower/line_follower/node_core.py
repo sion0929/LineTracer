@@ -157,6 +157,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('hybrid.gate_px', 2)          # cells from the depth line that gate a rule component
     node.declare_parameter('controller', 'rule')    # rule | learned
     node.declare_parameter('planner', 'rule')       # rule
+    node.declare_parameter('control_external', False)   # True: the C++ local_path_controller drives; this node publishes /lf/pose + /lf/path and no /cmd_vel
     # control (role 3): pure pursuit + PID trim on the cross-track error (0 = plain PP)
     node.declare_parameter('pid_kp', 0.0, rng(0.0, 50.0, 'steering per metre of cross-track error [rad/s/m]'))
     node.declare_parameter('pid_ki', 0.0, rng(0.0, 50.0, 'integral gain [rad/s/(m s)]'))
@@ -452,6 +453,12 @@ class ControlLoop:
         self.cmd_pub.publish(Twist())
 
     def control(self):
+        if self.get_parameter('control_external').value:
+            # the C++ local_path_controller drives (external_control.py): keep the path pruned
+            # for planning, publish nothing on /cmd_vel
+            if self.pose is not None and self.path:
+                self.prune()
+            return
         if self.pose is None:
             return
         if self.done:
