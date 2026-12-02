@@ -66,6 +66,8 @@ def main():
     ap.add_argument('--stride', type=int, default=2, help='draw every n-th camera frame')
     ap.add_argument('--fps', type=int, default=15)
     ap.add_argument('--window', type=float, default=0.9, help='half width of the map view [m]')
+    ap.add_argument('--camera', action='store_true',
+                    help='add the robot camera (<run>/camera/, run_judge_cam.py) with the local path drawn on it')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
 
@@ -90,6 +92,12 @@ def main():
     pl = node.planner
 
     t_log = d['t'] - d['t'][0]
+    cam = None
+    if a.camera:
+        from line_follower import vision
+        import cv2
+        rows = [ln.split() for ln in (run / 'camera/stamps.txt').read_text().splitlines() if ln.strip()]
+        cam = (np.array([float(r[1]) for r in rows]), [run / 'camera' / r[0] for r in rows])
     hist_t, hist_v, hist_m = [], [], []
     with tempfile.TemporaryDirectory() as td:
         fd = Path(td)
@@ -113,10 +121,44 @@ def main():
             if not (a.t0 <= tt <= a.t1) or kk % a.stride:
                 continue
 
-            fig = plt.figure(figsize=(13.6, 6.6), dpi=100)
-            ax = fig.add_axes([0.03, 0.06, 0.50, 0.84])
-            ax2 = fig.add_axes([0.60, 0.50, 0.37, 0.36])
-            ax3 = fig.add_axes([0.60, 0.07, 0.37, 0.30])
+            if cam is None:
+                fig = plt.figure(figsize=(13.6, 6.6), dpi=100)
+                ax = fig.add_axes([0.03, 0.06, 0.50, 0.84])
+                ax2 = fig.add_axes([0.60, 0.50, 0.37, 0.36])
+                ax3 = fig.add_axes([0.60, 0.07, 0.37, 0.30])
+            else:
+                fig = plt.figure(figsize=(19.2, 7.2), dpi=100)
+                axc = fig.add_axes([0.005, 0.13, 0.335, 0.745])
+                ax = fig.add_axes([0.35, 0.06, 0.30, 0.80])
+                ax2 = fig.add_axes([0.70, 0.52, 0.285, 0.34])
+                ax3 = fig.add_axes([0.70, 0.10, 0.285, 0.28])
+                k = int(np.searchsorted(cam[0], float(d['t'][i]), side='right')) - 1
+                frame = cv2.imread(str(cam[1][max(0, k)]))
+                frame = cv2.resize(frame, (640, 480))[:, :, ::-1].copy()
+                th = float(d['pitch'][i]) if np.isfinite(d['pitch'][i]) else 0.0
+                uv, cf = [], []
+                for x, y, _, c in pts:
+                    rx, ry = node.to_robot(x, y)
+                    if rx < vision.CAM_X + 0.12:
+                        continue
+                    u, v = vision.ground_to_image(rx, ry, th)
+                    if -50 < u < 690 and -50 < v < 530:
+                        uv.append((u * 640 / vision.W, v * 480 / vision.H))
+                        cf.append(c)
+                axc.imshow(frame)
+                if uv:
+                    U = np.array(uv)
+                    axc.plot(U[:, 0], U[:, 1], color='#8e44ad', lw=2.5, alpha=0.9, zorder=3)
+                    axc.scatter(U[:, 0], U[:, 1], s=[14 + 30 * c for c in cf], c='#8e44ad',
+                                alpha=[max(0.25, min(1.0, c)) for c in cf], edgecolors='white',
+                                linewidths=0.4, zorder=4)
+                axc.set_xlim(0, 640)
+                axc.set_ylim(480, 0)
+                axc.set_xticks([])
+                axc.set_yticks([])
+                axc.set_title('주행 카메라 + local path (보라, 진할수록 신뢰도 높음)', fontsize=12)
+                fig.text(0.01, 0.06, '카메라 0.31 m 안은 사각지대라 경로가 화면 아래로 사라짐 · '
+                         '평면 투영이라 언덕에서는 위치가 약간 어긋남', fontsize=9, color='0.3')
             w = a.window
             cx, cy = pose[0], pose[1]
             ci, cj = int(round(cy / RES)) + C0, int(round(cx / RES)) + C0
