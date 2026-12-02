@@ -10,6 +10,9 @@ namespace line_follower_control::local
 enum class State {Wait, Track, Hold, Predict, Lost, Done};
 const char * state_name(State s);
 
+enum class StabState {Stable, Settling, Unstable};
+const char * stab_state_name(StabState s);
+
 struct TrackerParams
 {
   SpeedParams speed;
@@ -40,6 +43,21 @@ struct TrackerParams
   double finish_radius{0.15};
   double search_w{0.8};
   double search_creep{0.0};
+  // stability state gate (spec 7): no acceleration while the robot is still swinging / not aligned
+  bool stab_gate{false};
+  double stab_a_ref{0.25};          // v*|w| scale for S = 1 [m/s^2]
+  double stab_alpha_ref_deg{20.0};  // target bearing for S = 1
+  double stab_lo{0.5};              // S below: STABLE
+  double stab_hi{1.0};              // S from: UNSTABLE (decelerate)
+  double stab_tau_low{0.2};         // decay time constant at standstill [s]
+  double stab_tau_high{1.0};        // ... at v_straight [s]
+  double stab_dec{0.3};             // deceleration while UNSTABLE [m/s^2]
+  // path-length speed rules (comparison arm, off by default)
+  bool len_speed{false};
+  double len_L0{0.15};              // v <= (L - len_L0) / len_T
+  double len_T{1.0};
+  double len_acc_full{0.8};         // a_eff = a_acc * clamp(L / len_acc_full, len_acc_min_frac, 1)
+  double len_acc_min_frac{0.25};
 };
 
 struct TickInput
@@ -61,6 +79,8 @@ struct Command
   double planner_limit{0.0};
   double conf_target{0.0};
   double usable_len{0.0};
+  double stability{0.0};          // S (always computed; only used for the speed when stab_gate is on)
+  StabState stab_state{StabState::Stable};
   bool spinning{false};
   bool finished_now{false};       // true only on the tick DONE starts
   Pt target;                      // pure pursuit target, robot frame
@@ -85,6 +105,7 @@ private:
   std::optional<double> last_now_;
   double v_prev_{0.0};
   double w_prev_{0.0};
+  double stab_{0.0};
   double v_prev_track_{0.0};
   double predict_dist_{0.0};
   double blind_{0.0};

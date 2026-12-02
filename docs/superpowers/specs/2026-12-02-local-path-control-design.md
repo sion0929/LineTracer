@@ -147,6 +147,21 @@ Python `RuleController`와 같은 규칙을 옮기고(corner_ld는 선택, 기�
   - 정지 출력(결승 DONE, 입력 끊김으로 LOST에 들어간 뒤의 정지, 시작 대기 WAIT, 종료 시 0 Twist)은 곧바로 0이고 ω_prev를 0으로 되돌린다.
   - 근거(1.2장): 차체 yaw rate는 약 2.2 rad/s²로만 바뀌어, 제한 없는 선회 명령은 방향을 약 90° 지나친다. Python 명령에 같은 제한을 걸면 완벽 경로 5/12 → 9/12(A = 1.5).
 
+### 안정도 상태 (`stab_gate`, 기본 끔)
+
+Gazebo에서 코너를 나오며 가속할 때 오버슈트가 보였다. 기존 상한 `v ≤ a_lat/|ω_prev|`는 조향이 줄자마자 풀려, 아직 흔들리거나 정렬되지 않았는데 속도를 올린다. 그래서 틱마다 불안정도 S를 두고 가속을 막는다(조향 목표 `tgt`를 구한 직후, 가속 제한 전에 계산).
+
+- 순간값 `S_raw = max(v_prev·|ω_prev| / stab_a_ref, |α| / stab_alpha_ref_deg)`, α = 조향 목표 방위.
+- 필터: 오를 때는 즉시, 내릴 때는 속도에 따른 시정수. `τ = stab_tau_low + (stab_tau_high − stab_tau_low)·clamp(v_prev/v_straight, 0, 1)`, `S = max(S_raw, S_prev·exp(−dt/τ))`. 느리면 빨리 안정으로 돌아오고, 빠르면 천천히 돌아온다.
+- 상태와 속도 규칙(`stab_gate`가 참일 때만; 바닥 `min(v_min, vt)`과 `v ≥ v_prev − a_brake·dt`는 그대로):
+  - STABLE `S < stab_lo`: 그대로(`a_acc`로 가속).
+  - SETTLING `stab_lo ≤ S < stab_hi`: 가속 없음, `v = max(min(v_min, vt), min(vt, v_prev))`.
+  - UNSTABLE `S ≥ stab_hi`: 감속, `v = max(min(v_min, vt), min(vt, v_prev − stab_dec·dt))`.
+- TRACK/HOLD/PREDICT 주행에만 적용. 제자리 선회(`v = corner_pivot_v`)와 정지 출력은 그대로이고, `halt()`(WAIT/DONE)는 S를 0으로 되돌린다.
+- S와 상태는 게이트가 꺼져 있어도 계산해 `Command`와 `/lf/control/status`(` stab=0.62(settling)`)에 낸다.
+
+**경로 길이 속도 규칙(`len_speed`, 기본 끔, 비교군 ③):** L = 사용 길이(`usable_len`). 속도 상한 `vt = min(vt, max(v_min, (L − len_L0)/len_T))`, 가속 `a_eff = a_acc·clamp(L/len_acc_full, len_acc_min_frac, 1)`.
+
 ## 8. 시작 · 결승 · 탐색
 
 - **시작:** launch의 20초 지연(R3)은 그대로다. 노드 안에서 첫 `/odom` 뒤 `start_hold_s` 동안 0을 낸다.
@@ -205,6 +220,13 @@ Python `RuleController`와 같은 규칙을 옮기고(corner_ld는 선택, 기�
 | `v_hill`, `rock_v_cap` | 0.30, 0.0 | |
 | `start_hold_s`, `finish_radius` | 0.0, 0.15 | |
 | `search_w`, `search_creep` | 0.8, 0.0 | |
+| `stab_gate` | false | 안정도 상태로 가속 제한(7장), 벤치에서 켜고 끄며 비교 |
+| `stab_a_ref`, `stab_alpha_ref_deg` | 0.25, 20 | S = 1 기준: v·\|ω\| [m/s²], 목표 방위 [°] |
+| `stab_lo`, `stab_hi` | 0.5, 1.0 | STABLE / SETTLING / UNSTABLE 경계 |
+| `stab_tau_low`, `stab_tau_high` | 0.2, 1.0 | S가 내려가는 시정수 [s]: 정지 / `v_straight` |
+| `stab_dec` | 0.3 | UNSTABLE 감속 [m/s²] |
+| `len_speed` | false | 경로 길이 속도 규칙(비교군 ③) |
+| `len_L0`, `len_T`, `len_acc_full`, `len_acc_min_frac` | 0.15, 1.0, 0.8, 0.25 | 속도 상한 `(L−L0)/T`, 가속 배율 `L/len_acc_full`(최소 비율) |
 | `test_drop_period_s`, `test_drop_len_s` | 0, 0 | 멈춤 주입(시험 전용): 주기마다 길이만큼 `/lf/local_path`, `/lf/path`, `/lf/pose`를 버린다 |
 
 ## 12. 시험
@@ -212,7 +234,7 @@ Python `RuleController`와 같은 규칙을 옮기고(corner_ld는 선택, 기�
 **단위(gtest, 먼저 작성):**
 - path_buffer: DeadReckoner — 방향은 IMU, 위치는 odom 전진 속도 적분(미끄러지는 odom 자세·방향은 무시), 첫 메시지가 원점, 첫 IMU 전에는 odom yaw, IMU가 늦게 와도 O가 끊기지 않음, 시각이 뒤로 가면 다시 시작, IMU가 0.5 s 넘게 끊기면 odom angular.z 적분 → IMU가 돌아오면 끊김 없이 IMU 방향. 0.2 s 늦은 LocalPath가 그 시각 자세로 O에 정확히 고정(오차 < 1 mm). T_PO로 t_point 변환. prune. 사용·예측 길이.
 - speed_planner: 0.45 m 직선 'open' → `sqrt(v_min² + 2·0.3·0.35)` ±1 %. 0.8 m 직선 'len' → v_straight. 0.3 m 앞 직각 꼭짓점 → 꼭짓점에서 ≤ corner_approach_v가 되도록 감속. 원호 r 0.22 → sqrt(0.25·0.22). 판단 상한 적용. 가속·감속 제한.
-- tracker: 가짜 시계로 WAIT→TRACK→HOLD→LOST, TRACK→PREDICT→LOST, 복귀. HOLD 감속 곡선. 선회 히스테리시스. 결승 정지. 탐색 방향. 각속도 제한: 목표 방향이 계단으로 바뀌어도 틱마다 `|ω − ω_prev| ≤ yaw_acc_max·dt`, 주어진 α에서 제동 상한 `sqrt(2·yaw_acc_max·|α|)`, 정지 출력(LOST 진입, DONE)은 곧바로 0이고 그 뒤 탐색 회전은 0부터 변화율 제한, `yaw_acc_max` 0이면 예전 출력. `corner_ld_shrink`: 켜면(기본) 꼭짓점까지 줄고, 끄면 줄지 않는다.
+- tracker: 가짜 시계로 WAIT→TRACK→HOLD→LOST, TRACK→PREDICT→LOST, 복귀. HOLD 감속 곡선. 선회 히스테리시스. 결승 정지. 탐색 방향. 각속도 제한: 목표 방향이 계단으로 바뀌어도 틱마다 `|ω − ω_prev| ≤ yaw_acc_max·dt`, 주어진 α에서 제동 상한 `sqrt(2·yaw_acc_max·|α|)`, 정지 출력(LOST 진입, DONE)은 곧바로 0이고 그 뒤 탐색 회전은 0부터 변화율 제한, `yaw_acc_max` 0이면 예전 출력. `corner_ld_shrink`: 켜면(기본) 꼭짓점까지 줄고, 끄면 줄지 않는다. 안정도 상태: 기본 꺼짐, SETTLING은 가속 없음, UNSTABLE은 `stab_dec·dt`씩 감속(바닥 `min(v_min, vt)`), 같은 S에서 시정수가 속도에 따라 달라 느릴수록 빨리 풀림, 25° 방위 오차(선회 임계 아래)는 S ≥ 1.25로 가속 없음, `halt()`가 S를 0으로. 길이 규칙: 상한 `(L−L0)/T`와 가속 `L/len_acc_full`(최소 비율)은 `len_speed`가 켜졌을 때만.
 
 **Python(pytest):** `control_external`이면 `/cmd_vel`을 내지 않고, `/lf/path`·`/lf/pose`를 내며, 받은 `/cmd_vel`로 `v_cmd`가 바뀌고, `prune()`은 계속 돈다. external false면 지금과 같다.
 

@@ -48,5 +48,18 @@ local_path_controller:
     finish_radius: 0.15
     search_w: 0.8
     search_creep: 0.0
+    stab_gate: false          # stability state gate (spec 7); the bench compares on/off
+    stab_a_ref: 0.25
+    stab_alpha_ref_deg: 20.0
+    stab_lo: 0.5
+    stab_hi: 1.0
+    stab_tau_low: 0.2
+    stab_tau_high: 1.0
+    stab_dec: 0.3
+    len_speed: false          # path-length speed rules (comparison arm)
+    len_L0: 0.15
+    len_T: 1.0
+    len_acc_full: 0.8
+    len_acc_min_frac: 0.25
     test_drop_period_s: 0.0
     test_drop_len_s: 0.0
