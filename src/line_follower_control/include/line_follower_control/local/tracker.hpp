@@ -94,5 +94,6 @@ private:
   bool pivoting_{false};
   bool braking_{false};
   bool done_{false};
+  bool started_{false};           // has been in TRACK/HOLD/PREDICT once: only then may it be LOST
 };
 }  // namespace line_follower_control::local

@@ -102,6 +102,9 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
   if (state_ == State::Lost && !(fresh && usable)) {next = State::Lost;}   // leave LOST only on a fresh path
   if (next == State::Track || next == State::Hold) {predict_dist_ = 0.0;}
 
+  if (next == State::Lost && !started_) {return halt(State::Wait);}   // no search before the first path
+  if (next != State::Lost) {started_ = true;}
+
   Command c;
   c.age = age;
   c.usable_len = usable_len;

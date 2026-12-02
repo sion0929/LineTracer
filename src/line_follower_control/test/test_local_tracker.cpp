@@ -61,6 +61,28 @@ TEST(LocalTracker, WaitsForAPathAndTheStartHold)
   EXPECT_GT(c.v, 0.0);
 }
 
+TEST(LocalTracker, StaysInWaitUntilTheFirstTrackablePath)
+{
+  TrackerParams p;
+  p.start_hold_s = 0.2;
+  p.search_creep = 0.05;
+  Rig r(p);
+  const std::vector<PathPoint> stub{{{0.05, 0.0}, 1.0}};          // a path, but one point: not trackable
+  Command c;
+  for (int i = 0; i < 60; ++i) {                                  // past the start hold
+    c = r.step(&stub);
+    EXPECT_EQ(c.state, State::Wait);
+    EXPECT_EQ(c.v, 0.0);
+    EXPECT_EQ(c.w, 0.0);
+  }
+  const auto line = line_ahead();
+  c = r.step(&line);
+  EXPECT_EQ(c.state, State::Track);
+  EXPECT_GT(c.v, 0.0);
+  for (int i = 0; i < 150; ++i) {c = r.step(nullptr);}            // path older than t_lost, once tracked
+  EXPECT_EQ(c.state, State::Lost);
+}
+
 TEST(LocalTracker, AcceleratesToTheEnvelopeOnAFreshStraight)
 {
   Rig r;
