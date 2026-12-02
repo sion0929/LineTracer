@@ -56,6 +56,7 @@ class JudgePlanner(RulePlanner):
     LOCAL_PATH_TOPIC = '/lf/local_path'        # line_follower_interfaces/LocalPath, robot frame
     LOCAL_TARGET = 0.25     # target_point this far along the local path [m]
     PREDICT_LEN = 0.25      # predicted continuation past an 'open' path end [m]
+    LOCAL_VALID = 0.3       # LocalPath.valid_until = stamp + this [s] (replanned every frame, 30 Hz)
     BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
                             # (joins other parts of the track); 'judge:bridge' to try
     BRIDGE_SHORT = 0.25
@@ -178,7 +179,10 @@ class JudgePlanner(RulePlanner):
         from line_follower_interfaces.msg import LocalPath, PathPoint
         msg = LocalPath()
         try:
-            msg.header.stamp = node.get_clock().now().to_msg()
+            from rclpy.duration import Duration
+            now = node.get_clock().now()
+            msg.header.stamp = now.to_msg()
+            msg.valid_until = (now + Duration(seconds=self.LOCAL_VALID)).to_msg()   # stale after this
         except Exception:
             pass
         msg.header.frame_id = 'base_link'
