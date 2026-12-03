@@ -3,7 +3,7 @@ import math
 from collections import deque
 import time
 from pathlib import Path
-from PyQt5.QtCore import Qt, QPointF, QRectF, pyqtSignal
+from PyQt5.QtCore import Qt, QPointF, QRectF, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF, QImage, QFontDatabase
 from PyQt5.QtWidgets import (QWidget, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel,
                              QPushButton, QCheckBox, QSlider, QListWidget, QFileDialog)
@@ -22,6 +22,7 @@ class MapPanel(QWidget):
         self.show_trail = True
         self.show_history = True
         self.layer_counts = {}
+        self.grid = None            # {'image': QImage, 'extent': (x0, y0, x1, y1)} in odom
         self.setMinimumSize(300, 250)
 
     def wheelEvent(self, event):
@@ -36,6 +37,10 @@ class MapPanel(QWidget):
         cx, cy = pose[:2] if self.follow and pose else (0., 0.)
         def point(x, y):
             return QPointF(self.width()/2 + (x-cx)*self.scale, self.height()/2 - (y-cy)*self.scale)
+        if self.grid is not None:
+            x0, y0, x1, y1 = self.grid['extent']
+            top_left, bottom_right = point(x0, y1), point(x1, y0)
+            p.drawImage(QRectF(top_left, bottom_right), self.grid['image'])
         p.setPen(QPen(QColor('#22334a'), 1))
         extent = max(self.width(), self.height())/self.scale
         step = .1 if self.scale > 150 else .5
@@ -153,8 +158,11 @@ class GcsWindow(QWidget):
     bag_requested = pyqtSignal(str)
     seek_requested = pyqtSignal(float)
 
-    def __init__(self):
+    MISSION_BUTTONS = ('start', 'stop', 'kill')
+
+    def __init__(self, mission_commands=True):
         super().__init__()
+        self.mission_commands = mission_commands
         QFontDatabase.addApplicationFont(str(Path(__file__).parent / 'fonts/NotoSansCJK-UI.otf'))
         self.setWindowTitle('Line Follower · Development Ground Station')
         self.resize(1600, 1000)
@@ -165,6 +173,9 @@ class GcsWindow(QWidget):
         self._archive_events = []
         self.snapshot_count = self.camera_count = 0
         self.first_snapshot = self.first_camera = None
+        self.map_times = deque(maxlen=10)
+        self.map_stale_sec = 2.
+        self._link_base = None
         self.setStyleSheet('''
             QWidget { background: #0c1421; color: #dce7f7; font-family: "Noto Sans CJK KR", sans-serif; font-size: 13px; }
             QLabel { background: transparent; }
@@ -174,6 +185,9 @@ class GcsWindow(QWidget):
             QListWidget { background: #111d2d; border: 0; padding: 5px; }
             QCheckBox { padding: 5px; }
         ''')
+        self.map_timer = QTimer(self)
+        self.map_timer.timeout.connect(self.refresh_map)
+        self.map_timer.start(500)
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(16, 16, 16, 16)
         self.grid.setSpacing(12)
@@ -190,6 +204,7 @@ class GcsWindow(QWidget):
         self.state_label.setWordWrap(True)
         panel.addWidget(self.state_label)
         self.link_label = QLabel('LINK  LOST  /  no snapshots')
+        self.link_label.setWordWrap(True)
         panel.addWidget(self.link_label)
         self.recording_label = QLabel('BAG / IDLE')
         self.recording_label.setWordWrap(True)
@@ -203,6 +218,12 @@ class GcsWindow(QWidget):
                 button.setStyleSheet('background: #773044; border: 1px solid #e1667e; font-weight: bold;')
             panel.addWidget(button)
             self.buttons[command] = button
+        if not mission_commands:
+            self.mission_note = QLabel('이 실행은 미션 명령을 받지 않습니다 (보기·기록 전용)')
+            self.mission_note.setWordWrap(True)
+            self.mission_note.setStyleSheet('color: #f4cf63;')
+            panel.addWidget(self.mission_note)
+        self.set_buttons_enabled(True)
         note = QLabel('KILL requires a working link.\nSoftware stop only — not a physical E-STOP.')
         note.setStyleSheet('color: #98a8bd; font-size: 11px;')
         panel.addWidget(note)
@@ -251,6 +272,11 @@ class GcsWindow(QWidget):
         self.grid.addWidget(self.camera_panel, 2, 3, 1, 1)
         self.grid.addWidget(self.timeline_panel, 3, 0, 1, 4)
 
+    def set_buttons_enabled(self, enabled):
+        # Bag buttons follow `enabled`; mission buttons never come back when the run takes no commands.
+        for command, button in self.buttons.items():
+            button.setEnabled(enabled and (self.mission_commands or command not in self.MISSION_BUTTONS))
+
     def set_follow(self, value):
         self.map_panel.follow = value
         self.map_panel.update()
@@ -289,10 +315,38 @@ class GcsWindow(QWidget):
         self.map_panel.update()
         self.update_events()
 
+    def on_map(self, data):
+        if self.replay_mode:
+            return
+        self.map_times.append(time.monotonic())
+        self.map_panel.grid = data
+        self.map_panel.update()
+
+    def refresh_map(self):
+        """Clear a map that stopped arriving (it would otherwise stay drawn as if current)."""
+        if self.replay_mode:
+            return
+        if self.map_times and time.monotonic()-self.map_times[-1] > self.map_stale_sec:
+            if self.map_panel.grid is not None:
+                self.map_panel.grid = None
+                self.map_panel.update()
+        if self._link_base is not None:
+            self.link_label.setText(self._link_base + self.map_text())
+
+    def map_text(self):
+        if not self.map_times:
+            return ''
+        if self.map_panel.grid is None and not self.replay_mode:
+            return f'\nMAP  LOST  /  age {time.monotonic()-self.map_times[-1]:.1f}s'
+        span = self.map_times[-1] - self.map_times[0]
+        rate = (len(self.map_times)-1)/span if span > 0 else 0.
+        return f'\nMAP  {rate:.1f} Hz  /  age {time.monotonic()-self.map_times[-1]:.1f}s'
+
     def on_link(self, data):
         if self.replay_mode:
             return
-        self.link_label.setText(f'LINK  {data["state"]}  /  {data["rate"]:.2f} Hz  /  age {data["age"]:.1f}s')
+        self._link_base = f'LINK  {data["state"]}  /  {data["rate"]:.2f} Hz  /  age {data["age"]:.1f}s'
+        self.refresh_map()
         self.link_label.setStyleSheet('color: ' + ('#5ade9b' if data['state'] == 'OK' else '#ef6b7d' if data['state'] == 'LOST' else '#f4cf63'))
 
     def on_camera(self, image, replay=False):
@@ -322,8 +376,8 @@ class GcsWindow(QWidget):
 
     def begin_replay(self):
         self.replay_mode = True
-        for button in self.buttons.values():
-            button.setEnabled(False)
+        self.map_panel.grid = None
+        self.set_buttons_enabled(False)
         self.link_label.setText('REPLAY / offline display · commands disabled')
         self.link_label.setStyleSheet('color: #6499ff')
 
@@ -386,8 +440,7 @@ class GcsWindow(QWidget):
         self.slider.setRange(0, 1000)
         self.slider.setValue(1000)
         self.time_label.setText('LIVE')
-        for button in self.buttons.values():
-            button.setEnabled(True)
+        self.set_buttons_enabled(True)
         if self._live_snapshot:
             self.on_snapshot(self._live_snapshot)
         if self._live_image is not None:

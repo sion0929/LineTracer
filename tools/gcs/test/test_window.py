@@ -72,3 +72,36 @@ def test_replay_switch_scrub_and_live_isolation():
     assert window.model.current['mission']['run_id'] == 'live'
     assert not window.slider.isEnabled()
     window.close()
+
+
+def test_mission_commands_off_disables_mission_buttons_only():
+    app = QApplication.instance() or QApplication([])
+    window = GcsWindow(mission_commands=False)
+    window.show()
+    assert not window.buttons['start'].isEnabled() and not window.buttons['kill'].isEnabled()
+    assert window.buttons['bag_start'].isEnabled() and window.buttons['bag_stop'].isEnabled()
+    assert '미션 명령을 받지 않습니다' in window.mission_note.text()
+    window.begin_replay()
+    assert not window.buttons['bag_start'].isEnabled()
+    window.resume_live()                       # live again: bag buttons back, mission buttons stay off
+    assert window.buttons['bag_start'].isEnabled() and not window.buttons['start'].isEnabled()
+    sent = []
+    window.command_requested.connect(sent.append)
+    for command in ('start', 'bag_start', 'bag_stop', 'kill'):
+        window.buttons[command].click()
+    assert sent == ['bag_start', 'bag_stop']
+    window.close()
+    default = GcsWindow()
+    assert all(b.isEnabled() for b in default.buttons.values()) and not hasattr(default, 'mission_note')
+
+
+def test_bundled_font_covers_every_label():
+    """The window must not depend on a system CJK font (the bundled one is a glyph subset)."""
+    from pathlib import Path
+    from PyQt5.QtGui import QRawFont
+    app = QApplication.instance() or QApplication([])
+    font = QRawFont(str(Path(__file__).parents[1]/'line_follower_gcs/fonts/NotoSansCJK-UI.otf'), 13)
+    window = GcsWindow(mission_commands=False)
+    texts = [b.text() for b in window.buttons.values()] + [window.mission_note.text()]
+    missing = [ch for text in texts for ch in text if ch.strip() and not font.supportsCharacter(ord(ch))]
+    assert not missing, missing

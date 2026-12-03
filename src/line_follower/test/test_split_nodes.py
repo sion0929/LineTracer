@@ -248,3 +248,19 @@ def test_fast_world_sdf_scales_update_rate_and_leaves_original_untouched(tmp_pat
     after = open(sdf_path, 'rb').read()
     assert after == before
     assert hashlib.sha256(after).hexdigest() == digest
+
+
+@pytest.mark.parametrize('args,period', [([], 0.5), (['-p', 'grid_hz:=3.0'], 1 / 3.0)])
+def test_map_node_grid_timer_follows_grid_hz(args, period):
+    rclpy = pytest.importorskip('rclpy')
+    from line_follower.split.map_node import MapNode
+    rclpy.init(args=['--ros-args', *args])
+    node = None
+    try:
+        node = MapNode()
+        periods = sorted(t.timer_period_ns / 1e9 for t in node.timers)
+        assert min(periods) == pytest.approx(period, abs=1e-3)
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.shutdown()

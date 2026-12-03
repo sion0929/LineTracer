@@ -1,0 +1,19 @@
+[
+  "/camera/image_raw",
+  "/clock",
+  "/imu",
+  "/odom",
+  "/cmd_vel",
+  "/lf/pose",
+  "/lf/path",
+  "/lf/local_path",
+  "/lf/map",
+  "/lf/map/patch",
+  "/lf/perception/frame",
+  "/lf/control/status",
+  "/line_follower/debug",
+  "/mission/state",
+  "/mission/gcs_snapshot",
+  "/gcs/command_events",
+  "/gcs/recording_status"
+]

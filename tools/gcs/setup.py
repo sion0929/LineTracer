@@ -10,6 +10,8 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/config', ['config/lf_record_topics.json']),
+        ('share/' + package_name + '/launch', ['launch/lf_gcs.launch.py']),
     ],
     install_requires=['setuptools'],
     extras_require={'test': ['pytest']},
@@ -24,6 +26,7 @@ setup(
             'gcs_bridge = line_follower_gcs.gcs_bridge:main',
             'gcs_command = line_follower_gcs.gcs_command:main',
             'gcs_mission_manager = line_follower_gcs.gcs_mission_manager:main',
+            'lf_gcs_adapter = line_follower_gcs.lf_adapter:main',
         ],
     },
 )

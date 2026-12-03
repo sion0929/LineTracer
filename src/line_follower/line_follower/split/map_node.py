@@ -3,7 +3,8 @@
 Applies each frame with the same LineMap.freeze / update calls follower_node makes and publishes
 the window that changed (one patch per frame, empty when nothing changed, so planning replans
 once per camera frame as in follower_node). Once a second the whole written extent goes out as a
-full patch (full = true) for late joiners; /lf/map is a 4 m x 4 m, 1 cm OccupancyGrid at 2 Hz.
+full patch (full = true) for late joiners; /lf/map is a 4 m x 4 m, 1 cm OccupancyGrid at `grid_hz`
+(default 2 Hz).
 """
 import rclpy
 from line_follower_interfaces.msg import LfPose, LineMapPatch, PerceptionFrame
@@ -23,6 +24,7 @@ class MapNode(Node):
     def __init__(self):
         super().__init__('map_node')
         setup(self)
+        self.grid_hz = float(self.declare_parameter('grid_hz', 2.0).value)
         self.map = PerceptionStage.make_map(self)
         self.extent = None              # union of every window written so far
         self.pose = None
@@ -40,7 +42,7 @@ class MapNode(Node):
         self.create_subscription(PerceptionFrame, TOPIC_FRAME, t('frame', self.on_frame), RELIABLE)
         self.create_subscription(LfPose, TOPIC_POSE, self.on_pose, POSE_QOS)
         self.create_timer(1.0, t('full_patch', self.publish_full))
-        self.create_timer(0.5, t('occupancy', self.publish_grid))
+        self.create_timer(1.0 / max(self.grid_hz, 0.1), t('occupancy', self.publish_grid))
         self.get_logger().info(f"map node started (map_mode={self.get_parameter('map_mode').value})")
 
     def on_pose(self, msg):
