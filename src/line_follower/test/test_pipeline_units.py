@@ -79,10 +79,7 @@ def _controller(kp=0.0, ki=0.0, kd=0.0):
     from line_follower.control.rule import RuleController
     params = dict(v_max=0.25, v_min=0.06, a_lat=0.25, a_dec=0.3, a_acc=0.6, omega_max=3.0,
                   speed_profile=[0.0], v_hill=0.25, lookahead_min=0.10, lookahead_gain=0.30,
-                  pid_kp=kp, pid_ki=ki, pid_kd=kd, sharp_turn_v=0.0,
-                  stab_gate=False, stab_a_ref=0.25, stab_alpha_ref_deg=20.0, stab_lo=0.5, stab_hi=1.0,
-                  stab_tau_low=0.2, stab_tau_high=1.0, stab_dec=0.3, stab_heading_v_ref=0.2,
-                  stab_v_free=0.10)
+                  pid_kp=kp, pid_ki=ki, pid_kd=kd)
     node = SimpleNamespace(travel=1.0, pitch_f=0.0, t_point=None, path_end='len', v_cmd=0.2, w_cmd=0.0,
                            get_parameter=lambda k: SimpleNamespace(value=params[k]))
     return RuleController(node)
