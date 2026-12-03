@@ -111,6 +111,13 @@ class PerceptionStage:
         if (node_name not in ('planning_node', 'path_map_node')
                 and hasattr(node, 'has_parameter') and node.has_parameter('map_p_line')):
             kw['map_p_line'] = node.get_parameter('map_p_line').value
+        # map_noline layers are writer-only as well; the split mirror keeps no such fields and its
+        # accessors return NaN (the patch message is unchanged).
+        if (node_name not in ('planning_node', 'path_map_node')
+                and hasattr(node, 'has_parameter') and node.has_parameter('map_noline')):
+            kw['map_noline'] = node.get_parameter('map_noline').value
+            if node.has_parameter('map_noline_weak_keep'):
+                kw['map_noline_weak_keep'] = node.get_parameter('map_noline_weak_keep').value
         if use_pm_node and node_name in ('map_node', 'planning_node'):
             kw['map_path_map'] = False
             kw['map_planning_layer'] = 'raw'

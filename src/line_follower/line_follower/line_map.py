@@ -10,7 +10,7 @@ import numpy as np
 import cv2
 
 from . import vision
-from .perception import p_line_lut
+from .perception import noline_lut, p_line_lut
 
 RES = vision.RES
 SIZE = 2400                  # 12 m x 12 m
@@ -66,6 +66,13 @@ class LineMap:
     # calibrated per-cell line probability layer (map_p_line): uint8 = probability * 255
     p_line = None
     _p_line_own_hits = False
+    # no-line confidence layers (map_noline): raw empty-observation evidence per seen cell.
+    # All are None when the option is off, so a map without it allocates nothing extra.
+    n_empty = None              # saturating count of empty observations
+    nl_band = None              # nearest empty observation: noline_lut.NEAR / MID / FAR / NONE
+    nl_hill = None              # 1 = no empty observation on a flat frame yet (hill-only candidate)
+    nl_line = None              # 1 = seen as a line at least once (persists across erasure)
+    weak_erased = None          # map_noline_weak_keep: 1 = line erased by a weak observation
     # warp each frame only into the patch window its view covers (~3x faster update). The shifted
     # output origin changes OpenCV's fixed-point rounding: a few cells per run differ from the
     # whole-patch warp (test_linemap_equivalence checks the whole-patch path bit for bit)
@@ -93,7 +100,8 @@ class LineMap:
                  map_miss_confirm=0, map_edge_guard=0, map_far_miss_keep=0,
                  map_path_map=False, map_planning_layer='raw', map_hill_elev=False, map_path_every=1,
                  map_path_tiles=0, map_deck_far_confirm=0, map_obs_layers=False,
-                 map_obs_pending_max_age=0, map_p_line=False):
+                 map_obs_pending_max_age=0, map_p_line=False,
+                 map_noline=False, map_noline_weak_keep=False):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -120,6 +128,19 @@ class LineMap:
             if self.hits is None:
                 self.hits = np.zeros_like(self.grid)
                 self._p_line_own_hits = True
+        # no-line confidence (map_noline): raw empty observations per seen cell, so the reader can
+        # estimate P(truly empty | n_empty, nearest band, hill-only, ever-line, d_line). The layers
+        # below are only read by the new accessors; grid / seen / conf / restored / frozen are not
+        # changed by this option that is off by default.
+        if map_noline_weak_keep and not map_noline:
+            raise ValueError('map_noline_weak_keep needs map_noline')
+        if map_noline:
+            self.n_empty = np.zeros_like(self.grid)
+            self.nl_band = np.full_like(self.grid, noline_lut.NONE)
+            self.nl_hill = np.ones_like(self.grid)
+            self.nl_line = np.zeros_like(self.grid)
+            if map_noline_weak_keep:
+                self.weak_erased = np.zeros_like(self.grid)
         # near priority: the best (nearest) observation confidence that wrote each cell. A frame
         # may only rewrite a cell it sees from about as near or nearer, so a near view corrects a
         # far one, but a far miss cannot erase a line seen up close (wide view, docs/VERSIONS V7)
@@ -280,6 +301,97 @@ class LineMap:
             return 0.0
         return float(self.p_line[i, j]) / 255.0
 
+    def _noline_line_distance(self, X, Y, cap=0.105):
+        """Distance [m] from the cell centre to the nearest grid line, capped at ``cap``.
+
+        The LUT's last d_line bin is everything above 10 cm, so a 10.5 cm window gives the same bin as
+        the offline 0.30 m cap at about a quarter of the cost (the judge may read hundreds of cells).
+
+        Computed from ``grid`` when read (the distance is not stored). A 0.30 m window is all the
+        LUT's last bin needs; a cell with no line inside it returns the cap.
+        """
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        r = int(math.ceil(cap / RES))
+        i0, i1 = max(0, i - r), min(SIZE, i + r + 1)
+        j0, j1 = max(0, j - r), min(SIZE, j + r + 1)
+        rows, cols = np.nonzero(self.grid[i0:i1, j0:j1])
+        if rows.size == 0:
+            return float(cap)
+        d = np.hypot(rows + i0 - i, cols + j0 - j) * RES
+        return float(min(float(d.min()), cap))
+
+    def empty_probability(self, X, Y):
+        """Calibrated P(truly empty: GT ink > 3 cm) for a seen non-line cell.
+
+        NaN when ``map_noline`` is off (the split mirror has no such layers either) or the cell is
+        unseen. 0.0 on a line cell. ``map_noline_weak_keep`` cells still get their LUT value here;
+        only ``line_state`` makes them uncertain.
+        """
+        if self.n_empty is None:
+            return float('nan')
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        if not (0 <= i < SIZE and 0 <= j < SIZE) or self.seen[i, j] == 0:
+            return float('nan')
+        if self.grid[i, j] > 0:
+            return 0.0
+        ne = int(self.n_empty[i, j])
+        band = int(self.nl_band[i, j]) if ne > 0 else noline_lut.NONE
+        # LUT hill axis: 0 = hill-only (no flat empty observation), 1 = flat / n_empty == 0.
+        hill = 0 if (ne > 0 and self.nl_hill[i, j] > 0) else 1
+        nlb = int(self.nl_line[i, j] > 0 or (self.hits is not None and self.hits[i, j] > 0))
+        d = self._noline_line_distance(X, Y)
+        return noline_lut.empty_probability(noline_lut.d_line_bin(d), noline_lut.ne_bin(ne),
+                                            band, hill, nlb)
+
+    def line_state(self, X, Y):
+        """Three-state map read: 1 sure line, -1 sure empty, 0 uncertain, NaN unseen / no layers.
+
+        A sure line needs ``grid > 0`` and the calibrated ``p_line`` layer >= 0.95. With
+        ``map_p_line`` off there is no calibrated line probability, so this never returns 1: a
+        line cell is 0 (uncertain). A sure empty cell is seen, not a line, and
+        ``empty_probability >= 0.998``. A cell erased by a weak observation
+        (``map_noline_weak_keep``) stays 0 until a near (< 0.6 m) empty observation clears it.
+        Without ``map_noline`` every cell is NaN.
+        """
+        if self.n_empty is None:
+            return float('nan')
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        if not (0 <= i < SIZE and 0 <= j < SIZE) or self.seen[i, j] == 0:
+            return float('nan')
+        if self.grid[i, j] > 0:
+            if self.p_line is None:
+                return 0
+            return 1 if float(self.p_line[i, j]) / 255.0 >= noline_lut.SURE_LINE else 0
+        if self.weak_erased is not None and self.weak_erased[i, j] > 0:
+            return 0
+        return -1 if self.empty_probability(X, Y) >= noline_lut.SURE_EMPTY else 0
+
+    def _update_noline(self, world, foot, raw_obs, band, sl_name):
+        """Accumulate the raw empty-observation features and the ever-line flag.
+
+        ``foot`` is the raw warped valid footprint (before near-priority / frozen narrowing) and
+        ``raw_obs`` the raw warped line mask > 100, matching the definition used to fit the LUT.
+        """
+        empty = foot & ~raw_obs
+        if empty.any():
+            ne = self.n_empty[world]
+            np.add(ne, 1, out=ne, where=empty & (ne < 255))
+            if band is not None:
+                b = self.nl_band[world]
+                np.minimum(b, band, out=b, where=empty)
+                if self.weak_erased is not None:
+                    near_empty = empty & (band == noline_lut.NEAR)
+                    if near_empty.any():
+                        self.weak_erased[world][near_empty] = 0
+            if sl_name == 'flat':
+                self.nl_hill[world][empty] = 0
+        line_obs = foot & raw_obs
+        if line_obs.any():
+            self.nl_line[world][line_obs] = 1
+
     def _update_p_line(self, world, positive, band, hill):
         """Write p_line for accepted positive observations (and bump the hit counter when this map
         owns it); call after any _record_obs so the LUT sees the new hit count."""
@@ -439,7 +551,7 @@ class LineMap:
         # Crop after warping to preserve OpenCV's sampling at the original patch origin.
         cobs = cv2.warpAffine(self._bev_conf(far_mask), m, warp_size, flags=cv2.INTER_NEAREST)
         band_w = None
-        if self.p_line is not None:
+        if self.p_line is not None or self.n_empty is not None:
             band_w = cv2.warpAffine(_bev_band_table(vision.X_FAR, vision.BH, vision.BW, RES),
                                     m, warp_size, flags=cv2.INTER_NEAREST)
         x, y, width, height = cv2.boundingRect(seen.view(np.uint8))
@@ -448,6 +560,10 @@ class LineMap:
         obs = obs[region]
         seen = seen[region]
         self.seen[world][seen] = 255
+        # map_noline: the raw valid footprint and raw line mask of this used frame, before frozen /
+        # near-priority / add-only / far-confirm narrowing (the definition used to fit the LUT).
+        noline_foot = seen.copy() if self.n_empty is not None else None
+        noline_line = obs.copy() if self.n_empty is not None else None
         if self.restored is not None:
             self.restored[world][seen] = 0
         if self.frozen is not None:
@@ -464,6 +580,17 @@ class LineMap:
         cobs = cobs[region]
         if band_w is not None:
             band_w = band_w[region]
+        band_nl = None
+        if self.n_empty is not None:
+            # Band of each destination cell from its exact robot-frame x, matching the offline
+            # extraction (noline_extract.py). The warped BEV band table can flip cells within half a
+            # BEV pixel (2.5 mm) of the 0.6 / 1.0 m boundaries; the LUT was fitted on this exact x.
+            rr = (np.arange(world[0].start, world[0].stop) - C0) * RES - py
+            cc = (np.arange(world[1].start, world[1].stop) - C0) * RES - px
+            xr_nl = s * rr[:, None] + c * cc[None, :]
+            band_nl = np.where(xr_nl < 0.6, noline_lut.NEAR,
+                               np.where(xr_nl <= 1.0, noline_lut.MID, noline_lut.FAR)).astype(np.uint8)
+            self._update_noline(world, noline_foot, noline_line, band_nl, sl_name)
         p_line_hill = sl_name != 'flat'
         if self.near is not None:
             nwin = self.near[world]
@@ -572,6 +699,7 @@ class LineMap:
             # distance 'line' wins (a far line seen in 13 of 15 frames was erased by the last miss)
             seen &= ~((~obs) & (win > 0) & (cobs.astype(np.int16) < nwin.astype(np.int16) + self.near_erase))
         if width:
+            was_line = (win > 0).copy() if self.weak_erased is not None else None
             seen_u8 = seen.view(np.uint8)
             if self.logodds is None:
                 line = cv2.compare(obs.view(np.uint8), 0, cv2.CMP_GT)
@@ -586,6 +714,17 @@ class LineMap:
                 cv2.copyTo(delta, seen_u8, evidence)
                 active = (delta > self._l_thresh).astype(np.uint8) * 255
                 cv2.copyTo(active, seen_u8, win)
+            if self.weak_erased is not None:
+                # A line erased by a weak observation stays erased in the grid (bit-identical), but
+                # is flagged uncertain. Weak = this frame's empty observation came from the far band
+                # (> 1.0 m) or from a non-flat (deck / hill) frame. A near empty observation clears it
+                # in _update_noline above.
+                erased = was_line & (win == 0) & ~obs
+                if erased.any():
+                    weak = (band_nl == noline_lut.FAR) | (sl_name != 'flat')
+                    flag = erased & weak
+                    if flag.any():
+                        self.weak_erased[world][flag] = 1
             written = seen & obs & (win > 0)
             if obs_layers:
                 self._record_obs(world, written, source)

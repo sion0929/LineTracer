@@ -294,3 +294,18 @@ IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. �
 - 분리 모드: `map_node`가 N 프레임마다 방금 적용한 프레임의 자세로 계산해 `/lf/perception/local_path`(`nav_msgs/msg/Path`, frame_id `odom`, stamp = 프레임)와 `/lf/perception/local_end`(`std_msgs/msg/String`, 예: `unseen 1.84` = kind + 길이 m)를 낸다.
 - 파라미터 `local_endpoint_every` 기본 0 = 꺼짐(동작·시간 변화 없음). 켤 때 5를 권한다(검증 지도 재생에서 호출당 평균 5.4 ms, 최대 18 ms).
 - 주의(2026-12-01, Isaac 이탈 48건 재생): U턴 직후 다음 호가 시야에 한 번도 안 들어온 경우(유형 A)에도 대부분 `ends`로 나오고 `unseen`은 드물다. 정상 주행 중에도 `unseen`이 자주 나온다. `kind`만으로 곡선 예측을 켜지 말 것.
+
+## 11. 선택 확장 `map_noline` (선 없음 신뢰도, 기본 꺼짐)
+
+`map_noline: true`인 raw `LineMap`(작성자: 단일 노드, `map_node`, `path_map_node`)에서 아래를 읽는다.
+분리 모드의 공유 메시지 `LineMapPatch`는 **바꾸지 않았다**. 그래서 `planning_node`의 거울 지도에는 이 층이 없고
+`empty_probability`, `line_state`는 `NaN`을 돌려준다.
+
+| 함수 | 반환값 |
+|---|---|
+| `empty_probability(x, y)` | 본 적 있는 비선 칸의 보정된 P(진짜 빈 칸, GT 잉크 > 3 cm). 선 칸은 0.0, 못 본 칸이나 옵션이 꺼진 지도는 `NaN` |
+| `line_state(x, y)` | 1 확실한 선, -1 확실한 빈 칸, 0 불확실, `NaN` 못 봄/층 없음. `map_p_line`이 꺼져 있으면 선 칸도 1이 아니라 0이다 |
+
+- 층(작성자만, uint8): `n_empty`(포화 빈 관측 횟수), `nl_band`(가장 가까운 빈 관측 띠: 0 near < 0.6 m, 1 mid 0.6–1.0 m, 2 far > 1.0 m, 3 none), `nl_hill`(평지 빈 관측이 아직 없음 = 1), `nl_line`(선으로 본 적 있음, 지워져도 유지).
+- `map_noline_weak_keep: true`(map_noline 필요): 먼 띠(> 1.0 m)나 데크/언덕 프레임의 약한 관측으로 선이 지워질 때 `grid`는 예전처럼 **지운다**. 대신 `weak_erased` 층에 표시하고 `line_state`는 0(불확실)을 돌려준다. 가까운(< 0.6 m) 빈 관측이 오면 표시를 지운다.
+- 나중에 분리 모드로 보내려면 `LineMapPatch`에 `n_empty`, `nl_band`, `nl_hill`, `nl_line`(그리고 weak keep을 쓰면 `weak_erased`) 바이트 필드를 더해야 한다. 지금은 메시지를 바꾸지 않는다. LUT와 임계는 `line_follower/perception/noline_lut.py`, 측정 배경은 `experiments/noline_layer/NOLINE_REPORT.md`, 구현 보고는 `experiments/noline_layer/REPORT.md`.
