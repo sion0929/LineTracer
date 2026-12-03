@@ -10,6 +10,7 @@ import numpy as np
 import cv2
 
 from . import vision
+from .perception import p_line_lut
 
 RES = vision.RES
 SIZE = 2400                  # 12 m x 12 m
@@ -37,6 +38,15 @@ def _bev_conf_tables(x_far, height, width, scale):
     return near, far
 
 
+@lru_cache(maxsize=1)
+def _bev_band_table(x_far, height, width, res):
+    """Write band of every BEV pixel: 0 near (< 0.6 m), 1 mid (0.6-1.0 m), 2 far (> 1.0 m)."""
+    x = x_far - (np.arange(height) + 0.5) * res
+    band = np.where(x < p_line_lut.BAND_EDGES[0], p_line_lut.NEAR,
+                    np.where(x <= p_line_lut.BAND_EDGES[1], p_line_lut.MID, p_line_lut.FAR)).astype(np.uint8)
+    return np.repeat(band[:, None], width, axis=1)
+
+
 class LineMap:
     logodds = None  # Only logodds maps allocate an evidence layer.
     near = None     # Only near-priority maps allocate the nearest-observation layer.
@@ -53,6 +63,9 @@ class LineMap:
     path = path_state = _path_in = None
     _pm = None
     _path_dirty = None
+    # calibrated per-cell line probability layer (map_p_line): uint8 = probability * 255
+    p_line = None
+    _p_line_own_hits = False
     # warp each frame only into the patch window its view covers (~3x faster update). The shifted
     # output origin changes OpenCV's fixed-point rounding: a few cells per run differ from the
     # whole-patch warp (test_linemap_equivalence checks the whole-patch path bit for bit)
@@ -80,7 +93,7 @@ class LineMap:
                  map_miss_confirm=0, map_edge_guard=0, map_far_miss_keep=0,
                  map_path_map=False, map_planning_layer='raw', map_hill_elev=False, map_path_every=1,
                  map_path_tiles=0, map_deck_far_confirm=0, map_obs_layers=False,
-                 map_obs_pending_max_age=0):
+                 map_obs_pending_max_age=0, map_p_line=False):
         if map_mode not in ('legacy', 'logodds'):
             raise ValueError(f'Unknown map_mode {map_mode!r}')
         self.grid = np.zeros((SIZE, SIZE), np.uint8)
@@ -98,6 +111,15 @@ class LineMap:
             self.src = np.zeros_like(self.grid)
             self.age = np.full_like(self.grid, self._OBS_UNSET)
             self.hits = np.zeros_like(self.grid)
+        # calibrated line probability (map_p_line). It needs a hit counter and the write band /
+        # slope of each accepted positive observation; the band is known from the BEV row, so the
+        # only extra state is hits (reused when map_obs_layers already allocates it). The existing
+        # grid / seen / conf / obs layers are not altered by this option.
+        if map_p_line:
+            self.p_line = np.zeros_like(self.grid)
+            if self.hits is None:
+                self.hits = np.zeros_like(self.grid)
+                self._p_line_own_hits = True
         # near priority: the best (nearest) observation confidence that wrote each cell. A frame
         # may only rewrite a cell it sees from about as near or nearer, so a near view corrects a
         # far one, but a far miss cannot erase a line seen up close (wide view, docs/VERSIONS V7)
@@ -241,6 +263,29 @@ class LineMap:
         if self.restored is not None and self.restored[i, j] > 0:
             return self.RESTORED_CONF / 255.0
         return 0.0
+
+    def line_probability(self, X, Y):
+        """Calibrated probability in [0, 1] of a line cell (0 without map_p_line, off the line
+        or outside the map). Add-only line cells carry their write probability too."""
+        if self.p_line is None:
+            return 0.0
+        i = int(round(Y / RES)) + C0
+        j = int(round(X / RES)) + C0
+        if not (0 <= i < SIZE and 0 <= j < SIZE) or self.grid[i, j] == 0:
+            return 0.0
+        return float(self.p_line[i, j]) / 255.0
+
+    def _update_p_line(self, world, positive, band, hill):
+        """Write p_line for accepted positive observations (and bump the hit counter when this map
+        owns it); call after any _record_obs so the LUT sees the new hit count."""
+        if self.p_line is None or not positive.any():
+            return None
+        hits = self.hits[world]
+        if self._p_line_own_hits:
+            np.add(hits, 1, out=hits, where=positive & (hits < 255))
+        self.p_line[world][positive] = p_line_lut.probabilities_u8(
+            hits[positive], band[positive], hill)
+        return None
 
     def _obs_index(self, x, y):
         if self.src is not None:
@@ -388,6 +433,10 @@ class LineMap:
 
         # Crop after warping to preserve OpenCV's sampling at the original patch origin.
         cobs = cv2.warpAffine(self._bev_conf(far_mask), m, warp_size, flags=cv2.INTER_NEAREST)
+        band_w = None
+        if self.p_line is not None:
+            band_w = cv2.warpAffine(_bev_band_table(vision.X_FAR, vision.BH, vision.BW, RES),
+                                    m, warp_size, flags=cv2.INTER_NEAREST)
         x, y, width, height = cv2.boundingRect(seen.view(np.uint8))
         region = np.s_[y:y + height, x:x + width]
         world = np.s_[oy + y:oy + y + height, ox + x:ox + x + width]
@@ -408,6 +457,9 @@ class LineMap:
         win = self.grid[world]
         cwin = self.conf[world]
         cobs = cobs[region]
+        if band_w is not None:
+            band_w = band_w[region]
+        p_line_hill = sl_name != 'flat'
         if self.near is not None:
             nwin = self.near[world]
             if self.near_margin == 0:
@@ -465,10 +517,12 @@ class LineMap:
                 if self.logodds is None:
                     win[box][new] = 255
                     cwin[box][new] = cobs[box][new]
+                    add_world = np.s_[oy + y + by:oy + y + by + bh,
+                                      ox + x + bx:ox + x + bx + bw]
                     if obs_layers:
-                        add_world = np.s_[oy + y + by:oy + y + by + bh,
-                                          ox + x + bx:ox + x + bx + bw]
                         self._record_obs(add_world, new, source)
+                    if self.p_line is not None:
+                        self._update_p_line(add_world, new, band_w[box], p_line_hill)
                 else:
                     # Eligible add-only hits accumulate until they cross the line threshold.
                     seen[box] |= new
@@ -527,12 +581,18 @@ class LineMap:
                 cv2.copyTo(delta, seen_u8, evidence)
                 active = (delta > self._l_thresh).astype(np.uint8) * 255
                 cv2.copyTo(active, seen_u8, win)
+            written = seen & obs & (win > 0)
             if obs_layers:
-                self._record_obs(world, seen & obs & (win > 0), source)
+                self._record_obs(world, written, source)
                 erased = seen & (win == 0) & (self.hits[world] > 0)
                 self.src[world][erased] = 0
                 age_win[erased] = self._OBS_UNSET
                 self.hits[world][erased] = 0
+            if self.p_line is not None:
+                self._update_p_line(world, written, band_w, p_line_hill)
+                self.p_line[world][win == 0] = 0          # erased / never a line
+                if self._p_line_own_hits:
+                    self.hits[world][win == 0] = 0
         if self.near is not None and width:
             observed = cv2.bitwise_and(cobs, cobs, mask=seen.view(np.uint8))
             cv2.max(nwin, observed, dst=nwin)
@@ -581,6 +641,10 @@ class LineMap:
                             self.src[a0:a1, b0:b1][si, sj] = 0
                             self.age[a0:a1, b0:b1][si, sj] = self._OBS_UNSET
                             self.hits[a0:a1, b0:b1][si, sj] = 0
+                        if self.p_line is not None:
+                            self.p_line[a0:a1, b0:b1][si, sj] = 0
+                            if self._p_line_own_hits:
+                                self.hits[a0:a1, b0:b1][si, sj] = 0
                         # extend rect so update_path reflects the cleanup
                         di0, dj0 = int(si.min()) + a0, int(sj.min()) + b0
                         di1, dj1 = int(si.max()) + a0 + 1, int(sj.max()) + b0 + 1

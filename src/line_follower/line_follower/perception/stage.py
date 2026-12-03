@@ -107,6 +107,10 @@ class PerceptionStage:
             kw['map_obs_layers'] = node.get_parameter('map_obs_layers').value
             if node.has_parameter('map_obs_pending_max_age'):
                 kw['map_obs_pending_max_age'] = node.get_parameter('map_obs_pending_max_age').value
+        # p_line is built on the writer too: the split patch has no field for it (see REPORT.md)
+        if (node_name not in ('planning_node', 'path_map_node')
+                and hasattr(node, 'has_parameter') and node.has_parameter('map_p_line')):
+            kw['map_p_line'] = node.get_parameter('map_p_line').value
         if use_pm_node and node_name in ('map_node', 'planning_node'):
             kw['map_path_map'] = False
             kw['map_planning_layer'] = 'raw'
