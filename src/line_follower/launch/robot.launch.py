@@ -13,7 +13,8 @@
 - base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
                 /odom, /imu, /cmd_vel over the OpenCR) when the package is installed; otherwise a
                 warning and the base must be started by hand.
-- mode:=split   runs the four split nodes (docs/NODE_DEV_GUIDE.md) instead of follower_node.
+- mode:=split   runs the split nodes (4 nodes, or 5 with use_path_map_node true; docs/NODE_DEV_GUIDE.md)
+                instead of follower_node.
 - dds_profile: a Fast DDS profile with a 16 MB shared-memory segment (config/fastdds_shm.xml) is set
                 for every node unless FASTRTPS_DEFAULT_PROFILES_FILE is already set; '' turns it off.
                 Without it the four-node mode lost a third of the camera frames on the Jetson.
@@ -62,9 +63,9 @@ def _nodes(context):
     # estimator measures the IMU rest pitch while the robot stands still.
     delay, after = float(lc('start_delay')), float(lc('start_after'))
     if lc('mode') == 'split':
-        from line_follower.split.params import SPLIT_NODES, write_all_nodes
+        from line_follower.split.params import split_nodes, write_all_nodes
         split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
-        for n in SPLIT_NODES:
+        for n in split_nodes(paths=[params, *extras]):
             moves = n in ('planning_node', 'control_node')          # control publishes /cmd_vel
             node = Node(package='line_follower', executable=n, name=n, output='screen',
                         parameters=[*split_params, *([{'start_hold_s': 0.0}] if moves else []), common])
