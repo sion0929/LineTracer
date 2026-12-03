@@ -8,8 +8,9 @@ from rclpy.signals import SignalHandlerOptions
 from rclpy.clock import Clock, ClockType
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from nav_msgs.msg import OccupancyGrid
 from line_follower_interfaces.msg import GcsSnapshot, GcsLinkStatus
-from .model import LinkMonitor
+from .model import LinkMonitor, RateGate
 
 
 class GcsBridge(Node):
@@ -25,11 +26,22 @@ class GcsBridge(Node):
         self.create_subscription(GcsSnapshot, '/mission/gcs_snapshot', self.snapshot, 10)
         self.create_subscription(Image, self.declare_parameter('camera_topic', '/camera/image_raw').value,
                                  self.camera, qos_profile_sensor_data)
+        # Optional perception map relay (split mode /lf/map); '' keeps the old pipeline unchanged.
+        map_topic = self.declare_parameter('map_topic', '').value
+        self.map_gate = RateGate(self.declare_parameter('map_rate_hz', 3.).value)
+        self.map_pub = None
+        if map_topic:
+            self.map_pub = self.create_publisher(OccupancyGrid, '/gcs/map', 1)
+            self.create_subscription(OccupancyGrid, map_topic, self.map, 1)
         self.create_timer(.1, self.health, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def snapshot(self, msg):
         self.monitor.receive(time.monotonic())
         self.snapshot_pub.publish(msg)
+
+    def map(self, msg):
+        if self.map_gate.allow(time.monotonic()):
+            self.map_pub.publish(msg)
 
     def camera(self, msg):
         now = time.monotonic()

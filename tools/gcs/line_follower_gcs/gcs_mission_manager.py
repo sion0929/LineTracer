@@ -13,9 +13,11 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.signals import SignalHandlerOptions
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from nav_msgs.msg import OccupancyGrid
 from cv_bridge import CvBridge
 from line_follower_interfaces.msg import GcsSnapshot, GcsLinkStatus, GcsCommandEvent, GcsCommandRequest, RecordingStatus
 from .adapter import display_snapshot
+from .map_image import grid_extent, grid_to_rgba
 from .window import GcsWindow
 from .replay_worker import ReplayWorker
 
@@ -31,6 +33,7 @@ class Signals(QObject):
     snapshot = pyqtSignal(object)
     camera = pyqtSignal(object)
     link = pyqtSignal(object)
+    map = pyqtSignal(object)
     command = pyqtSignal(object)
 
 
@@ -43,6 +46,7 @@ class GcsMissionManager(Node):
         self.create_subscription(RecordingStatus, '/gcs/recording_status', self.recording, 10)
         self.create_subscription(GcsSnapshot, '/gcs/snapshot', self.snapshot, 10)
         self.create_subscription(Image, '/gcs/camera', self.camera, qos_profile_sensor_data)
+        self.create_subscription(OccupancyGrid, '/gcs/map', self.map, 1)
         self.create_subscription(GcsLinkStatus, '/gcs/link', self.link, 10)
         self.create_subscription(GcsCommandEvent, '/gcs/command_events', self.command, 20)
         self.snapshots = self.frames = 0
@@ -65,6 +69,16 @@ class GcsMissionManager(Node):
             self.signals.camera.emit(image)
         except Exception as exc:
             self.get_logger().warning(f'camera conversion: {exc}', throttle_duration_sec=5.)
+
+    def map(self, msg):
+        # One numpy -> QImage conversion per message; painting only draws the cached image.
+        try:
+            info = msg.info
+            rgba = grid_to_rgba(msg.data, info.width, info.height)
+            image = QImage(rgba.data, info.width, info.height, rgba.strides[0], QImage.Format_RGBA8888).copy()
+            self.signals.map.emit({'image': image, 'extent': grid_extent(info)})
+        except Exception as exc:
+            self.get_logger().warning(f'map conversion: {exc}', throttle_duration_sec=5.)
 
     def link(self, msg):
         self.signals.link.emit({'state': msg.state, 'rate': msg.snapshot_rate_hz, 'age': msg.last_received_age})
@@ -105,6 +119,7 @@ def main():
     signals.snapshot.connect(rendered_snapshot)
     signals.camera.connect(window.on_camera)
     signals.link.connect(window.on_link)
+    signals.map.connect(window.on_map)
     signals.command.connect(window.on_command)
     signals.recording.connect(window.on_recording)
     def send(command):

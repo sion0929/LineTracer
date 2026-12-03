@@ -93,3 +93,15 @@ def test_mission_commands_off_disables_mission_buttons_only():
     window.close()
     default = GcsWindow()
     assert all(b.isEnabled() for b in default.buttons.values()) and not hasattr(default, 'mission_note')
+
+
+def test_bundled_font_covers_every_label():
+    """The window must not depend on a system CJK font (the bundled one is a glyph subset)."""
+    from pathlib import Path
+    from PyQt5.QtGui import QRawFont
+    app = QApplication.instance() or QApplication([])
+    font = QRawFont(str(Path(__file__).parents[1]/'line_follower_gcs/fonts/NotoSansCJK-UI.otf'), 13)
+    window = GcsWindow(mission_commands=False)
+    texts = [b.text() for b in window.buttons.values()] + [window.mission_note.text()]
+    missing = [ch for text in texts for ch in text if ch.strip() and not font.supportsCharacter(ord(ch))]
+    assert not missing, missing

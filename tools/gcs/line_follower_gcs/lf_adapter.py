@@ -2,7 +2,7 @@
 
 main's `ros2 launch line_follower line_follower.launch.py` runs no mission_manager, so the GCS
 window and recorder would see nothing. This node listens to what that runtime publishes
-(/lf/pose or /odom, /lf/path, /lf/local_path, /cmd_vel, /lf/control/status) and publishes the
+(/lf/pose, or /odom when odom_fallback is set, /lf/path, /lf/local_path, /cmd_vel, /lf/control/status) and publishes the
 two messages the existing GCS pipeline expects. It never publishes /cmd_vel or any command and
 never calls a service. Path status, candidates, safety and perception status are not measured by
 this runtime: they are listed in `stale_sources` so the window shows them as unavailable.
@@ -20,6 +20,10 @@ STATUS_STATE = re.compile(r'\bstate=(\S+)')
 ROBOT_FRAMES = ('base_link',)
 # Nothing in this runtime measures these; display_snapshot() shows 'STALE: <name>'.
 NOT_AVAILABLE = ('candidates', 'safety_status', 'perception_status')
+
+
+def tick_period(rate_hz):
+    return 1./max(.1, float(rate_hz))
 
 
 def yaw_to_quaternion(yaw):
@@ -40,8 +44,9 @@ def base_to_odom(points, pose):
 class AdapterCore:
     """All state and decisions, with an explicit `now` (steady seconds) so tests need no ROS."""
 
-    def __init__(self, start, stale_sec=1., move_eps=.005, stop_sec=5., utc_now=None):
+    def __init__(self, start, stale_sec=1., move_eps=.005, stop_sec=5., utc_now=None, odom_fallback=False):
         self.start, self.stale_sec = start, stale_sec
+        self.odom_fallback = odom_fallback
         self.move_eps, self.stop_sec = move_eps, stop_sec
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))
         self.lf_pose = self.odom_pose = None      # (t, (x, y, yaw))
@@ -92,10 +97,10 @@ class AdapterCore:
         return item is not None and now - item[0] <= self.stale_sec
 
     def pose(self, now):
-        """(pose, source): /lf/pose while fresh, else a fresh /odom pose, else (None, None)."""
+        """(pose, source): /lf/pose while fresh; a fresh /odom pose only with odom_fallback; else (None, None)."""
         if self.fresh(self.lf_pose, now):
             return self.lf_pose[1], 'lf_pose'
-        if self.fresh(self.odom_pose, now):
+        if self.odom_fallback and self.fresh(self.odom_pose, now):
             return self.odom_pose[1], 'odom'
         return None, None
 
@@ -244,16 +249,19 @@ def main():
             super().__init__('lf_gcs_adapter')
             self.core = AdapterCore(time.monotonic(), self.declare_parameter('stale_sec', 1.).value,
                                     self.declare_parameter('move_eps', .005).value,
-                                    self.declare_parameter('stop_sec', 5.).value)
+                                    self.declare_parameter('stop_sec', 5.).value,
+                                    odom_fallback=self.declare_parameter('odom_fallback', False).value)
+            period = tick_period(self.declare_parameter('rate_hz', 3.).value)
             self.snapshot_pub = self.create_publisher(GcsSnapshot, '/mission/gcs_snapshot', 10)
             self.state_pub = self.create_publisher(MissionState, '/mission/state', 10)
             self.create_subscription(LfPose, '/lf/pose', self.on_lf_pose, best_effort)
-            self.create_subscription(Odometry, '/odom', self.on_odom, qos_profile_sensor_data)
+            if self.core.odom_fallback:
+                self.create_subscription(Odometry, '/odom', self.on_odom, qos_profile_sensor_data)
             self.create_subscription(LinePath, '/lf/path', self.on_lf_path, best_effort)
             self.create_subscription(LocalPath, '/lf/local_path', self.on_local_path, best_effort)
             self.create_subscription(Twist, '/cmd_vel', self.on_cmd, best_effort)
             self.create_subscription(String, '/lf/control/status', self.on_status, best_effort)
-            self.create_timer(.5, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
+            self.create_timer(period, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
         def on_lf_pose(self, m):
             self.core.on_lf_pose(m.x, m.y, m.yaw, time.monotonic())

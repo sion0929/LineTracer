@@ -22,6 +22,7 @@ class MapPanel(QWidget):
         self.show_trail = True
         self.show_history = True
         self.layer_counts = {}
+        self.grid = None            # {'image': QImage, 'extent': (x0, y0, x1, y1)} in odom
         self.setMinimumSize(300, 250)
 
     def wheelEvent(self, event):
@@ -36,6 +37,10 @@ class MapPanel(QWidget):
         cx, cy = pose[:2] if self.follow and pose else (0., 0.)
         def point(x, y):
             return QPointF(self.width()/2 + (x-cx)*self.scale, self.height()/2 - (y-cy)*self.scale)
+        if self.grid is not None:
+            x0, y0, x1, y1 = self.grid['extent']
+            top_left, bottom_right = point(x0, y1), point(x1, y0)
+            p.drawImage(QRectF(top_left, bottom_right), self.grid['image'])
         p.setPen(QPen(QColor('#22334a'), 1))
         extent = max(self.width(), self.height())/self.scale
         step = .1 if self.scale > 150 else .5
@@ -168,6 +173,7 @@ class GcsWindow(QWidget):
         self._archive_events = []
         self.snapshot_count = self.camera_count = 0
         self.first_snapshot = self.first_camera = None
+        self.map_times = deque(maxlen=10)
         self.setStyleSheet('''
             QWidget { background: #0c1421; color: #dce7f7; font-family: "Noto Sans CJK KR", sans-serif; font-size: 13px; }
             QLabel { background: transparent; }
@@ -193,6 +199,7 @@ class GcsWindow(QWidget):
         self.state_label.setWordWrap(True)
         panel.addWidget(self.state_label)
         self.link_label = QLabel('LINK  LOST  /  no snapshots')
+        self.link_label.setWordWrap(True)
         panel.addWidget(self.link_label)
         self.recording_label = QLabel('BAG / IDLE')
         self.recording_label.setWordWrap(True)
@@ -303,10 +310,24 @@ class GcsWindow(QWidget):
         self.map_panel.update()
         self.update_events()
 
+    def on_map(self, data):
+        if self.replay_mode:
+            return
+        self.map_times.append(time.monotonic())
+        self.map_panel.grid = data
+        self.map_panel.update()
+
+    def map_text(self):
+        if not self.map_times:
+            return ''
+        span = self.map_times[-1] - self.map_times[0]
+        rate = (len(self.map_times)-1)/span if span > 0 else 0.
+        return f'\nMAP  {rate:.1f} Hz  /  age {time.monotonic()-self.map_times[-1]:.1f}s'
+
     def on_link(self, data):
         if self.replay_mode:
             return
-        self.link_label.setText(f'LINK  {data["state"]}  /  {data["rate"]:.2f} Hz  /  age {data["age"]:.1f}s')
+        self.link_label.setText(f'LINK  {data["state"]}  /  {data["rate"]:.2f} Hz  /  age {data["age"]:.1f}s' + self.map_text())
         self.link_label.setStyleSheet('color: ' + ('#5ade9b' if data['state'] == 'OK' else '#ef6b7d' if data['state'] == 'LOST' else '#f4cf63'))
 
     def on_camera(self, image, replay=False):
@@ -336,6 +357,7 @@ class GcsWindow(QWidget):
 
     def begin_replay(self):
         self.replay_mode = True
+        self.map_panel.grid = None
         self.set_buttons_enabled(False)
         self.link_label.setText('REPLAY / offline display · commands disabled')
         self.link_label.setStyleSheet('color: #6499ff')

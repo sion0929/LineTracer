@@ -25,6 +25,19 @@ class LinkMonitor:
                 age, rate)
 
 
+class RateGate:
+    """allow(now) is true at most once per 1/hz seconds (hz <= 0: always)."""
+    def __init__(self, hz):
+        self.period = 1./hz if hz > 0 else 0.
+        self.last = None
+
+    def allow(self, now):
+        if self.last is None or now - self.last >= self.period*.9:
+            self.last = now
+            return True
+        return False
+
+
 class DisplayModel:
     """Live layers + a run map of CONFIRMED path (display only, never sent to the rover — §10.2).
 

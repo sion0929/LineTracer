@@ -67,7 +67,7 @@ def test_unavailable_statuses_are_marked_not_ok():
 
 
 def test_odom_fallback_and_staleness():
-    c = core(stale_sec=1.)
+    c = core(stale_sec=1., odom_fallback=True)
     c.on_odom(3., 4., .5, 1.)
     msg = build_snapshot(c, 1.5, stamp())
     data = display_snapshot(msg)
@@ -140,3 +140,18 @@ def test_window_renders_adapter_snapshot():
     assert 'RUNNING' in window.state_label.text() and 'lf-' in window.state_label.text()
     assert window.map_panel.layer_counts['observed'] == 1 and window.map_panel.layer_counts['planned'] >= 1
     window.close()
+
+
+def test_odom_is_ignored_without_odom_fallback():
+    c = core()
+    c.on_odom(3., 4., .5, 1.)
+    msg = build_snapshot(c, 1.2, stamp())
+    assert not msg.pose_valid and 'pose' in msg.stale_sources
+    assert display_snapshot(msg)['pose'] is None
+    c.on_lf_pose(1., 1., 0., 1.3)
+    assert c.pose(1.4) == ((1., 1., 0.), 'lf_pose')
+
+
+def test_publish_rate_default_is_three_hz():
+    from line_follower_gcs.lf_adapter import tick_period
+    assert tick_period(3.) == pytest.approx(1/3.) and tick_period(0.) == pytest.approx(10.)
