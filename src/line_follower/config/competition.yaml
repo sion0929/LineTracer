@@ -1,0 +1,14 @@
+# Competition combo V?(P1,J1,C0), opt-in overlay (owner decision 2026-12-03). Defaults stay unchanged.
+#   perception V10 (rule.yaml/robot.yaml defaults) + judge planner + Python control with PD, 0.25 m/s.
+# Use:  ros2 launch line_follower robot.launch.py extra_params:=$(ros2 pkg prefix line_follower)/share/line_follower/config/competition.yaml
+#       (Python control only: the C++ controller of PR #17 is not part of this PR)
+# Every value is a float: an integer here raises InvalidParameterTypeException against the declared double.
+# Note: robot.yaml keeps v_max 0.12 for first real runs; this overlay raises it to 0.25.
+follower_node:
+  ros__parameters:
+    planner: judge
+    v_max: 0.25
+    speed_profile: [0.0]
+    pid_ki: 0.0
+    pid_kp: 6.0
+    pid_kd: 4.0
