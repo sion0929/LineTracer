@@ -21,12 +21,32 @@ BASE = 'fc4063af'
 ROOT = Path(__file__).resolve().parents[3]
 
 SCENARIO = r'''
-import hashlib, json, math, sys
+import hashlib, json, math, sys, types
+from types import SimpleNamespace
 import numpy as np
 from line_follower import vision
 from line_follower.line_map import LineMap, C0, RES
 from line_follower.node_core import Frames
 from line_follower.planning import make_planner
+
+# fake line_follower_interfaces so publish_local_path can be observed offline (no ROS here)
+_pkg = types.ModuleType('line_follower_interfaces')
+_msg = types.ModuleType('line_follower_interfaces.msg')
+class PathPoint:
+    def __init__(self):
+        self.x = self.y = 0.0; self.source = 0; self.confidence = self.uncertainty = 0.0
+class LocalPath:
+    def __init__(self):
+        self.header = SimpleNamespace(frame_id='', stamp=None); self.valid_until = None
+        self.points = []; self.target_point = SimpleNamespace(x=0.0, y=0.0)
+        self.target_heading = 0.0; self.speed_limit = 0.0; self.mode = SimpleNamespace(value=0)
+_msg.PathPoint = PathPoint; _msg.LocalPath = LocalPath; _pkg.msg = _msg
+sys.modules['line_follower_interfaces'] = _pkg
+sys.modules['line_follower_interfaces.msg'] = _msg
+
+class Pub:
+    def __init__(self): self.msgs = []
+    def publish(self, m): self.msgs.append(m)
 
 def masks(segs):
     rows, cols = np.arange(vision.BH), np.arange(vision.BW)
@@ -65,11 +85,18 @@ class Node(Frames):
         self.controller = None
         self.last_observation = None
         self.params = {'restore_replace': False, 'relink_radius': 0.0, 'restore_mode': 'path',
-                       'finish_min_dist': 10.0}
+                       'finish_min_dist': 10.0, 'v_max': 0.25, 'v_min': 0.06,
+                       'a_lat': 0.25, 'a_dec': 0.3}
+        self.pub = Pub()
     def has_parameter(self, n): return False
     def get_parameter(self, n):
         class P: pass
         p = P(); p.value = self.params[n]; return p
+    def create_publisher(self, *a, **k): return self.pub
+    def to_robot(self, x, y):
+        px, py, yaw = self.pose; c, s = math.cos(yaw), math.sin(yaw)
+        dx, dy = x - px, y - py
+        return (dx * c + dy * s, -dx * s + dy * c)
 
 for name in ('judge', 'judge:noround', 'rule'):
     node = Node()
@@ -84,6 +111,27 @@ for name in ('judge', 'judge:noround', 'rule'):
         rec.append([[[round(float(a), 6), round(float(b), 6)] for a, b in node.path], node.path_end])
     out['plan:' + name] = hashlib.sha256(json.dumps(rec).encode()).hexdigest()
     out['len:' + name] = sum(len(r[0]) for r in rec)
+
+# (d) publication parity: with HOLD_LAST_PATH_S off, fewer than 2 path points must publish
+# nothing (the 0.21 bundle note claimed main built and sent an empty local path there).
+pn = Node()
+pl = make_planner('judge', pn)
+pubrec = []
+for L in (0, 1, 2, 3, 5):
+    pn.pub.msgs = []
+    pn.path = [(0.31 + 0.02 * i, 0.0) for i in range(L)]
+    pl.publish_local_path()
+    pubrec.append({'L': L, 'nmsg': len(pn.pub.msgs),
+                   'msgs': [[[round(q.x, 6), round(q.y, 6), int(q.source), round(q.confidence, 6)]
+                             for q in msg.points]
+                            + [round(msg.target_point.x, 6), round(msg.target_point.y, 6),
+                               round(msg.target_heading, 6), round(msg.speed_limit, 6),
+                               int(msg.mode.value)]
+                            for msg in pn.pub.msgs]})
+pn.pub.msgs = []; pn.pose = None; pn.path = [(0.31, 0.0), (0.33, 0.0)]
+pl.publish_local_path()
+pubrec.append({'L': 'pose_none', 'nmsg': len(pn.pub.msgs), 'msgs': []})
+out['publish'] = pubrec
 print(json.dumps(out, sort_keys=True))
 '''
 
@@ -138,3 +186,15 @@ def test_off_matches_fc4063af(base_src, tmp_path):
     for k in ('judge', 'judge:noround', 'rule'):
         assert cur['len:' + k] > 0, f'scenario produced no path for {k}'
         assert cur['plan:' + k] == base['plan:' + k], f'planner {k} differs from {BASE}'
+
+
+def test_publish_count_matches_fc4063af(base_src, tmp_path):
+    cur = _run(ROOT / 'src' / 'line_follower', tmp_path)
+    base = _run(base_src, tmp_path)
+    assert cur['publish'] == base['publish'], \
+        f'local path publication differs from {BASE} with options off'
+    for rec in cur['publish']:
+        if isinstance(rec['L'], int) and rec['L'] >= 2:
+            assert rec['nmsg'] == 1, f"{rec['L']} points should publish exactly one path"
+        else:
+            assert rec['nmsg'] == 0, f"{rec['L']} should publish nothing"
