@@ -21,9 +21,12 @@ from line_follower_interfaces.srv import BagCommand
 from .bag_logic import RequestCache
 
 
-def record_topics():
-    share = Path(get_package_share_directory('line_follower_bringup'))
-    return json.loads((share/'config/record_topics.json').read_text())
+def default_topics_file():
+    return Path(get_package_share_directory('line_follower_bringup'))/'config/record_topics.json'
+
+
+def record_topics(path=None):
+    return json.loads(Path(path or default_topics_file()).read_text())
 
 
 def fingerprint(root, params):
@@ -46,6 +49,8 @@ class GcsRecorder(Node):
         self.max_sec = self.declare_parameter('max_record_sec', 300.).value
         self.max_bytes = self.declare_parameter('max_record_bytes', 1024*1024*1024).value
         self.auto = self.declare_parameter('record_on_start', False).value
+        # Empty = the bringup record_topics.json (baseline pipeline).
+        self.topics_file = self.declare_parameter('topics_file', '').value or str(default_topics_file())
         self.run_id = ''
         self.child = self.log = None
         self.bag = None
@@ -79,7 +84,7 @@ class GcsRecorder(Node):
         params = Path(get_package_share_directory('line_follower_bringup'))/'config/competition.yaml'
         self.metadata = {'schema_version': 1, 'run_id': self.run_id,
             'use_sim_time': self.get_parameter('use_sim_time').value, 'start': self.stamp(),
-            'recorder_requests': [], 'stop': None, 'closed_cleanly': False, 'topics': record_topics(),
+            'recorder_requests': [], 'stop': None, 'closed_cleanly': False, 'topics': record_topics(self.topics_file), 'topics_file': self.topics_file,
             'code_config_sha256': fingerprint(self.source, params), 'params_file': str(params),
             'environment': {'ros_distro': os.getenv('ROS_DISTRO'), 'ros_domain_id': os.getenv('ROS_DOMAIN_ID'),
                 'gz_partition': os.getenv('GZ_PARTITION'), 'platform': platform.platform(),
@@ -87,7 +92,7 @@ class GcsRecorder(Node):
         self.started = time.monotonic()
         self.child = subprocess.Popen(['ros2','bag','record','--output',str(self.bag),
             '--storage','mcap','--storage-preset-profile','zstd_fast', '--disable-keyboard-controls',
-            '--use-sim-time', '--max-cache-size','20000000', '--topics']+record_topics(),
+            '--use-sim-time', '--max-cache-size','20000000', '--topics']+record_topics(self.topics_file),
             stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
         self.state, self.reason = 'STARTING', 'recorder process started'
 

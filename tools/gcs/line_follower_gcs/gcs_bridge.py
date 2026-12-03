@@ -23,7 +23,8 @@ class GcsBridge(Node):
         self.link_pub = self.create_publisher(GcsLinkStatus, '/gcs/link', 10)
         self.camera_pub = self.create_publisher(Image, '/gcs/camera', qos_profile_sensor_data)
         self.create_subscription(GcsSnapshot, '/mission/gcs_snapshot', self.snapshot, 10)
-        self.create_subscription(Image, '/camera/image_raw', self.camera, qos_profile_sensor_data)
+        self.create_subscription(Image, self.declare_parameter('camera_topic', '/camera/image_raw').value,
+                                 self.camera, qos_profile_sensor_data)
         self.create_timer(.1, self.health, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def snapshot(self, msg):

@@ -20,6 +20,9 @@ from .window import GcsWindow
 from .replay_worker import ReplayWorker
 
 
+MISSION_COMMANDS = ('start', 'stop', 'kill')
+
+
 class Signals(QObject):
     recording = pyqtSignal(object)
     archive = pyqtSignal(object)
@@ -83,7 +86,8 @@ def main():
     app.setApplicationName('Line Follower GCS')
     signals = Signals()
     node = GcsMissionManager(signals)
-    window = GcsWindow()
+    mission_commands = node.declare_parameter('mission_commands', True).value
+    window = GcsWindow(mission_commands=mission_commands)
     def convert_image(msg):
         rgb = CvBridge().imgmsg_to_cv2(msg, desired_encoding='rgb8')
         return QImage(rgb.data, rgb.shape[1], rgb.shape[0], rgb.strides[0], QImage.Format_RGB888).copy()
@@ -104,7 +108,7 @@ def main():
     signals.command.connect(window.on_command)
     signals.recording.connect(window.on_recording)
     def send(command):
-        if window.replay_mode:
+        if window.replay_mode or (not mission_commands and command in MISSION_COMMANDS):
             return
         msg = GcsCommandRequest()
         msg.header.stamp = node.get_clock().now().to_msg()

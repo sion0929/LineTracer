@@ -153,8 +153,11 @@ class GcsWindow(QWidget):
     bag_requested = pyqtSignal(str)
     seek_requested = pyqtSignal(float)
 
-    def __init__(self):
+    MISSION_BUTTONS = ('start', 'stop', 'kill')
+
+    def __init__(self, mission_commands=True):
         super().__init__()
+        self.mission_commands = mission_commands
         QFontDatabase.addApplicationFont(str(Path(__file__).parent / 'fonts/NotoSansCJK-UI.otf'))
         self.setWindowTitle('Line Follower · Development Ground Station')
         self.resize(1600, 1000)
@@ -203,6 +206,12 @@ class GcsWindow(QWidget):
                 button.setStyleSheet('background: #773044; border: 1px solid #e1667e; font-weight: bold;')
             panel.addWidget(button)
             self.buttons[command] = button
+        if not mission_commands:
+            self.mission_note = QLabel('이 실행은 미션 명령을 받지 않습니다 (보기·기록 전용)')
+            self.mission_note.setWordWrap(True)
+            self.mission_note.setStyleSheet('color: #f4cf63;')
+            panel.addWidget(self.mission_note)
+        self.set_buttons_enabled(True)
         note = QLabel('KILL requires a working link.\nSoftware stop only — not a physical E-STOP.')
         note.setStyleSheet('color: #98a8bd; font-size: 11px;')
         panel.addWidget(note)
@@ -250,6 +259,11 @@ class GcsWindow(QWidget):
         self.grid.addWidget(self.command_panel, 0, 3, 2, 1)
         self.grid.addWidget(self.camera_panel, 2, 3, 1, 1)
         self.grid.addWidget(self.timeline_panel, 3, 0, 1, 4)
+
+    def set_buttons_enabled(self, enabled):
+        # Bag buttons follow `enabled`; mission buttons never come back when the run takes no commands.
+        for command, button in self.buttons.items():
+            button.setEnabled(enabled and (self.mission_commands or command not in self.MISSION_BUTTONS))
 
     def set_follow(self, value):
         self.map_panel.follow = value
@@ -322,8 +336,7 @@ class GcsWindow(QWidget):
 
     def begin_replay(self):
         self.replay_mode = True
-        for button in self.buttons.values():
-            button.setEnabled(False)
+        self.set_buttons_enabled(False)
         self.link_label.setText('REPLAY / offline display · commands disabled')
         self.link_label.setStyleSheet('color: #6499ff')
 
@@ -386,8 +399,7 @@ class GcsWindow(QWidget):
         self.slider.setRange(0, 1000)
         self.slider.setValue(1000)
         self.time_label.setText('LIVE')
-        for button in self.buttons.values():
-            button.setEnabled(True)
+        self.set_buttons_enabled(True)
         if self._live_snapshot:
             self.on_snapshot(self._live_snapshot)
         if self._live_image is not None:
