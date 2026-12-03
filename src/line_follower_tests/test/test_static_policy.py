@@ -33,13 +33,16 @@ def test_no_forbidden_gazebo_interfaces():
     assert not hits, 'forbidden Gazebo interfaces used:\n' + '\n'.join(hits)
 
 
-def test_only_safety_guard_publishes_cmd_vel():
+def test_cmd_vel_cpp_publishers_are_known():
+    # C++ nodes allowed to publish /cmd_vel: the old pipeline's safety_guard and the local path
+    # controller (docs/superpowers/specs/2026-12-02-local-path-control-design.md). The Python
+    # follower_node publishes /cmd_vel itself in control:=python mode (only .cpp is scanned here).
     publishers = [
         p.relative_to(WS) for p in _files()
         if p.suffix == '.cpp' and re.search(r'create_publisher<[^>]*Twist>\(\s*"/cmd_vel"',
                                             p.read_text())
     ]
-    assert [p.name for p in publishers] == ['safety_guard_node.cpp']
+    assert sorted(p.name for p in publishers) == ['local_path_controller_node.cpp', 'safety_guard_node.cpp']
 
 
 def test_capture_harness_stays_out_of_runtime():

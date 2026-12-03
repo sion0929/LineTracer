@@ -1,0 +1,355 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "line_follower_control/local/tracker.hpp"
+
+using namespace line_follower_control::local;
+
+namespace
+{
+std::vector<PathPoint> line_ahead()        // 0.02 .. 0.46 m straight ahead, all seen
+{
+  std::vector<PathPoint> v;
+  for (int i = 0; i <= 22; ++i) {v.push_back({{0.02 + 0.02 * i, 0.0}, 1.0});}
+  return v;
+}
+std::vector<PathPoint> ray(double deg)     // 0.02 .. 0.40 m along a direction
+{
+  std::vector<PathPoint> v;
+  const double h = deg * M_PI / 180.0;
+  for (int i = 1; i <= 20; ++i) {v.push_back({{0.02 * i * std::cos(h), 0.02 * i * std::sin(h)}, 1.0});}
+  return v;
+}
+std::vector<PathPoint> left_corner()       // 0.02 .. 0.08 m ahead, then 90 deg left (2.5 cm points)
+{
+  std::vector<PathPoint> v;
+  for (int i = 1; i <= 4; ++i) {v.push_back({{0.02 * i, 0.0}, 1.0});}
+  for (int k = 1; k <= 8; ++k) {v.push_back({{0.08, 0.025 * k}, 1.0});}
+  return v;
+}
+struct Rig
+{
+  TrackerParams p;
+  Tracker t;
+  PathBuffer b;
+  double now{0.0};
+  explicit Rig(TrackerParams params = TrackerParams{})
+  : p(params), t(params) {}
+  Command step(const std::vector<PathPoint> * feed)     // nullptr: no new path this tick (10 ms)
+  {
+    now += 0.01;
+    if (feed) {b.set_local(now, Pose2{}, *feed, 0.0);}
+    return t.tick({now, Pose2{}, 0.0, false}, b);
+  }
+};
+}  // namespace
+
+TEST(LocalTracker, WaitsForAPathAndTheStartHold)
+{
+  TrackerParams p;
+  p.start_hold_s = 0.5;
+  Rig r(p);
+  EXPECT_EQ(r.step(nullptr).state, State::Wait);
+  const auto line = line_ahead();
+  for (int i = 0; i < 40; ++i) {EXPECT_EQ(r.step(&line).state, State::Wait);}
+  Command c;
+  for (int i = 0; i < 20; ++i) {c = r.step(&line);}
+  EXPECT_EQ(c.state, State::Track);
+  EXPECT_GT(c.v, 0.0);
+}
+
+TEST(LocalTracker, StaysInWaitUntilTheFirstTrackablePath)
+{
+  TrackerParams p;
+  p.start_hold_s = 0.2;
+  p.search_creep = 0.05;
+  Rig r(p);
+  const std::vector<PathPoint> stub{{{0.05, 0.0}, 1.0}};          // a path, but one point: not trackable
+  Command c;
+  for (int i = 0; i < 60; ++i) {                                  // past the start hold
+    c = r.step(&stub);
+    EXPECT_EQ(c.state, State::Wait);
+    EXPECT_EQ(c.v, 0.0);
+    EXPECT_EQ(c.w, 0.0);
+  }
+  const auto line = line_ahead();
+  c = r.step(&line);
+  EXPECT_EQ(c.state, State::Track);
+  EXPECT_GT(c.v, 0.0);
+  for (int i = 0; i < 150; ++i) {c = r.step(nullptr);}            // path older than t_lost, once tracked
+  EXPECT_EQ(c.state, State::Lost);
+}
+
+TEST(LocalTracker, AcceleratesToTheEnvelopeOnAFreshStraight)
+{
+  Rig r;
+  const auto line = line_ahead();
+  Command c = r.step(&line);
+  EXPECT_EQ(c.state, State::Track);
+  EXPECT_NEAR(c.v, 0.06, 1e-9);                                  // first tick: straight to v_min
+  for (int i = 0; i < 200; ++i) {c = r.step(&line);}
+  EXPECT_NEAR(c.v, std::sqrt(0.06 * 0.06 + 2 * 0.3 * 0.36), 2e-3);   // open end 0.46 m ahead
+  EXPECT_NEAR(c.w, 0.0, 1e-9);
+}
+
+TEST(LocalTracker, HoldsThenStopsAndSearchesWhenInputsStop)
+{
+  Rig r;
+  const auto line = line_ahead();
+  Command c;
+  for (int i = 0; i < 200; ++i) {c = r.step(&line);}
+  const double v_track = c.v;
+  for (int i = 0; i < 20; ++i) {c = r.step(nullptr);}           // 0.2 s without a path
+  EXPECT_EQ(c.state, State::Hold);
+  EXPECT_LT(c.v, v_track);
+  EXPECT_GE(c.v, v_track - 0.8 * 0.2 - 1e-9);                    // braking limited by a_brake
+  for (int i = 0; i < 30; ++i) {c = r.step(nullptr);}           // age 0.5 s
+  EXPECT_NEAR(c.v, v_track * (1.0 - 0.5 / 1.0), 0.01);           // HOLD cap v_track (1 - age / t_lost)
+  for (int i = 0; i < 300; ++i) {c = r.step(nullptr);}          // past t_lost, braked to 0
+  EXPECT_EQ(c.state, State::Lost);
+  EXPECT_NEAR(c.v, 0.0, 1e-12);
+  EXPECT_NEAR(c.w, 0.8, 1e-12);                                  // no turn yet: search to the left
+}
+
+TEST(LocalTracker, PredictsSlowlyGivesUpAndRecovers)
+{
+  TrackerParams p;
+  p.predict_max_dist = 0.01;
+  Rig r(p);
+  std::vector<PathPoint> path{{{0.02, 0.0}, 1.0}, {{0.04, 0.0}, 1.0}};   // 4 cm seen, then predicted
+  for (int i = 0; i < 10; ++i) {path.push_back({{0.06 + 0.02 * i, 0.0}, 0.4 - 0.03 * i});}
+  Command c = r.step(&path);
+  EXPECT_EQ(c.state, State::Predict);
+  EXPECT_LE(c.v, 0.10 + 1e-12);
+  for (int i = 0; i < 50; ++i) {c = r.step(&path);}
+  EXPECT_EQ(c.state, State::Lost);
+  const auto line = line_ahead();
+  c = r.step(&line);
+  EXPECT_EQ(c.state, State::Track);
+}
+
+TEST(LocalTracker, PivotsOnTargetsBesideTheRobotWithHysteresis)
+{
+  TrackerParams p;
+  p.yaw_acc_max = 0.0;                                           // the unlimited (old) outputs
+  Rig r(p);
+  const auto left90 = ray(90.0), left40 = ray(40.0), left10 = ray(10.0);
+  Command c = r.step(&left90);
+  EXPECT_TRUE(c.spinning);
+  EXPECT_NEAR(c.v, 0.0, 1e-12);
+  EXPECT_NEAR(c.w, 1.0, 1e-12);                                  // 2.5 * 90 deg capped at corner_pivot_w
+  c = r.step(&left40);
+  EXPECT_TRUE(c.spinning);                                       // still above corner_align_deg
+  c = r.step(&left10);
+  EXPECT_FALSE(c.spinning);
+  EXPECT_GT(c.w, 0.0);
+}
+
+TEST(LocalTracker, StopsForGoodAtTheFinish)
+{
+  Rig r;
+  r.b.set_line_path(0.0, {{0.02, 0.0}, {0.04, 0.0}, {0.06, 0.0}}, EndState::T, Pt{0.0, 0.05});
+  Command c = r.step(nullptr);
+  EXPECT_EQ(c.state, State::Done);
+  EXPECT_TRUE(c.finished_now);
+  c = r.step(nullptr);
+  EXPECT_EQ(c.state, State::Done);
+  EXPECT_FALSE(c.finished_now);
+  EXPECT_NEAR(c.v, 0.0, 1e-12);
+}
+
+TEST(LocalTracker, SearchesTowardTheLastTurn)
+{
+  Rig r;
+  const auto right = ray(-40.0);
+  Command c;
+  for (int i = 0; i < 5; ++i) {c = r.step(&right);}
+  EXPECT_LT(c.w, -0.05);
+  for (int i = 0; i < 400; ++i) {c = r.step(nullptr);}
+  EXPECT_EQ(c.state, State::Lost);
+  EXPECT_NEAR(c.w, -0.8, 1e-12);
+}
+
+TEST(LocalTracker, YawRateSlewBoundsAStepOfTheTarget)
+{
+  Rig r;                                                         // yaw_acc_max 1.5 (default)
+  const auto line = line_ahead(), left = ray(40.0);
+  Command c;
+  for (int i = 0; i < 50; ++i) {c = r.step(&line);}
+  EXPECT_NEAR(c.w, 0.0, 1e-9);
+  double w_prev = c.w;
+  for (int i = 0; i < 30; ++i) {
+    c = r.step(&left);
+    EXPECT_LE(std::abs(c.w - w_prev), 1.5 * 0.01 + 1e-12);       // |w - w_prev| <= yaw_acc_max * dt
+    w_prev = c.w;
+  }
+  EXPECT_NEAR(c.w, 30 * 1.5 * 0.01, 1e-9);                       // still ramping up after 0.3 s
+  TrackerParams p;
+  p.yaw_acc_max = 0.0;
+  Rig old(p);
+  for (int i = 0; i < 50; ++i) {old.step(&line);}
+  EXPECT_GT(old.step(&left).w, 1.0);                             // unlimited: jumps at once
+}
+
+TEST(LocalTracker, YawRateBrakingCapAtTheTargetBearing)
+{
+  TrackerParams p;
+  p.yaw_acc_max = 0.3;
+  Rig r(p);
+  const auto left70 = ray(70.0);
+  Command c;
+  for (int i = 0; i < 400; ++i) {c = r.step(&left70);}           // the slew alone would allow 1.2
+  EXPECT_TRUE(c.spinning);
+  EXPECT_NEAR(c.v, 0.0, 1e-12);
+  EXPECT_NEAR(c.w, std::sqrt(2.0 * 0.3 * 70.0 * M_PI / 180.0), 1e-9);   // 0.856 < corner_pivot_w 1.0
+}
+
+TEST(LocalTracker, StopOutputsAreImmediateZeroAndRestartTheSlew)
+{
+  Rig r;
+  const auto left = ray(40.0);
+  Command c;
+  for (int i = 0; i < 100; ++i) {c = r.step(&left);}
+  EXPECT_GT(c.w, 0.5);
+  bool zeroed = false;
+  double w_prev = c.w;
+  for (int i = 0; i < 400; ++i) {
+    c = r.step(nullptr);
+    if (c.state == State::Lost && !zeroed) {
+      EXPECT_NEAR(c.w, 0.0, 1e-12);                              // input lost: zero at once
+      zeroed = true;
+    } else if (zeroed) {
+      EXPECT_LE(std::abs(c.w - w_prev), 1.5 * 0.01 + 1e-12);     // search turn: slew from 0
+    }
+    w_prev = c.w;
+  }
+  EXPECT_TRUE(zeroed);
+  EXPECT_NEAR(c.w, 0.8, 1e-12);
+  r.b.set_line_path(r.now, {}, EndState::T, Pt{0.0, 0.05});
+  c = r.step(nullptr);
+  EXPECT_EQ(c.state, State::Done);
+  EXPECT_NEAR(c.w, 0.0, 1e-12);                                  // finish: zero at once
+}
+
+TEST(LocalTracker, YawAccMaxZeroGivesTheUnlimitedPursuit)
+{
+  TrackerParams p;
+  p.yaw_acc_max = 0.0;
+  Rig r(p);
+  const auto left = ray(40.0);
+  const Command c = r.step(&left);
+  const double d2 = c.target.x * c.target.x + c.target.y * c.target.y;
+  EXPECT_NEAR(c.w, 2.0 * c.v * c.target.y / d2, 1e-12);          // w = 2 v y / d^2, no limit
+  EXPECT_GT(c.w, 0.5);
+  Rig lim;
+  EXPECT_NEAR(lim.step(&left).w, 1.5 * 0.01, 1e-12);             // default: one slew step
+}
+
+TEST(LocalTracker, CornerLookaheadShrinkIsOptional)
+{
+  const auto path = left_corner();
+  TrackerParams off_p;
+  off_p.corner_ld_shrink = false;                                // explicitly off (the default is on)
+  Rig off(off_p);
+  Command c = off.step(&path);
+  EXPECT_EQ(c.state, State::Track);
+  EXPECT_GE(norm(c.target), 0.10 - 1e-12);                       // ld = lookahead_min: not shrunk
+  EXPECT_NEAR(c.target.x, 0.08, 1e-12);
+  EXPECT_NEAR(c.target.y, 0.075, 1e-12);                         // past the vertex, on the new leg
+  TrackerParams p;
+  EXPECT_TRUE(p.corner_ld_shrink);                               // on by default
+  Rig on(p);
+  c = on.step(&path);
+  EXPECT_NEAR(c.target.x, 0.08, 1e-12);                          // ld = max(corner_ld_min, d_v) = 0.08:
+  EXPECT_NEAR(c.target.y, 0.0, 1e-12);                           // the vertex itself
+}
+
+namespace
+{
+Command run(Rig & r, const std::vector<PathPoint> & path, int n)
+{
+  Command c;
+  for (int i = 0; i < n; ++i) {c = r.step(&path);}
+  return c;
+}
+std::vector<PathPoint> line_len(double len)    // straight 0.02 .. len m, all seen
+{
+  std::vector<PathPoint> v;
+  for (double x = 0.02; x <= len - 0.02 + 1e-9; x += 0.02) {v.push_back({{x, 0.0}, 1.0});}
+  v.push_back({{len, 0.0}, 1.0});
+  return v;
+}
+}  // namespace
+
+TEST(LocalTrackerLength, LengthRulesAreOffByDefault)
+{
+  const TrackerParams p;
+  EXPECT_FALSE(p.len_speed);
+}
+
+TEST(LocalTrackerLength, CapsTheSpeedByTheUsableLengthOnlyWhenOn)
+{
+  const auto path = line_len(0.45);
+  TrackerParams on;
+  on.len_speed = true;
+  Rig a(on);
+  Rig b;                                          // off
+  Command ca = run(a, path, 300);
+  Command cb = run(b, path, 300);
+  EXPECT_NEAR(ca.v, 0.30, 5e-3);                  // (0.45 - 0.15) / 1.0
+  EXPECT_GT(cb.v, 0.35);                          // envelope sqrt(v_min^2 + 2 a_dec 0.35)
+}
+
+TEST(LocalTrackerLength, ScalesTheAccelerationByTheUsableLength)
+{
+  TrackerParams on;
+  on.len_speed = true;
+  on.speed.v_straight = 0.3;                      // keep the caps out of the way
+  on.len_L0 = -10.0;
+  auto accel = [&](const std::vector<PathPoint> & path, bool enabled) {
+      TrackerParams p = on;
+      p.len_speed = enabled;
+      Rig r(p);
+      Command c = run(r, path, 20);               // past the v_min floor, still far below the cap
+      const double v0 = c.v;
+      c = r.step(&path);
+      return (c.v - v0) / 0.01;
+    };
+  EXPECT_NEAR(accel(line_len(1.0), true), 0.6, 1e-6);                   // L = 1.0 >= len_acc_full
+  EXPECT_NEAR(accel(line_len(0.4), false), 0.6, 1e-6);
+  EXPECT_NEAR(accel(line_len(0.4), true), 0.6 * 0.4 / 0.8, 1e-6);         // L / len_acc_full
+  on.len_acc_full = 2.0;                                            // L / full = 0.2 < min fraction
+  EXPECT_NEAR(accel(line_len(0.4), true), 0.6 * 0.25, 1e-6);        // clamped at len_acc_min_frac
+}
+
+TEST(LocalTrackerTopSpeed, NeverExceedsTheHardwareTopSpeed)
+{
+  const auto straight = line_len(3.0);
+  for (const bool len : {false, true}) {
+    TrackerParams p;
+    p.speed.v_straight = 0.26;
+    p.use_planner_limit = false;
+    p.len_speed = len;
+    SCOPED_TRACE(::testing::Message() << "len_speed " << len);
+    {
+      Rig r(p);                                  // (a) long straight for 5 s
+      double vmax = 0.0;
+      for (int i = 0; i < 500; ++i) {
+        const Command c = r.step(&straight);
+        EXPECT_LE(c.v, 0.26 + 1e-12);
+        vmax = std::max(vmax, c.v);
+      }
+      EXPECT_NEAR(vmax, 0.26, 1e-3);               // the cap is reached, not just undershot
+    }
+    {
+      Rig r(p);                                  // (b) corner, then straight out of it
+      const auto corner = left_corner();
+      for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
+      for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&corner).v, 0.26 + 1e-12);}
+      for (int i = 0; i < 300; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
+    }
+  }
+}
