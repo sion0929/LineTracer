@@ -181,7 +181,7 @@ class JudgePlanner(RulePlanner):
         # 'bridge' alone keeps its old meaning (whole-path bridge); with 'conf' it is (나).
         conf_on = {'conf', 'cone', 'branch', 'freeze', 'local'}
         conf_off = {'noconf', 'nocone', 'nobranch', 'nofreeze', 'nolocal'}
-        conf_ctx = bool(off & (conf_on | conf_off | {'bridge', 'nobridge', 'kink', 'nokink'}))
+        conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink'}))
         legacy = {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
                   'bridge', 'nobridge', 'nolink', 'seencut'}
         unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink'})

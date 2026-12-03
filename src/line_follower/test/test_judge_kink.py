@@ -174,3 +174,5 @@ def test_planner_flag_string_switches_conf_sub_options():
     _, all_on = planner_node('judge:conf,freeze,cone,branch,bridge,local')
     assert all(getattr(all_on, n) for n in ('CONF_FREEZE', 'CONF_CONE', 'CONF_BRANCH',
                                             'CONF_BRIDGE', 'CONF_LOCAL'))
+    _, legacy = planner_node('judge:bridge')          # old whole-path bridge, not 2.6 (나)
+    assert legacy.USE_CONF is False and legacy.BRIDGE_ON is True
