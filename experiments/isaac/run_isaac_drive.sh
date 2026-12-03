@@ -154,6 +154,8 @@ if [[ $1 == map_dump ]]; then
     relay_args+=(--map-dump)
     setsid python3 experiments/isaac/run_map_dump.py $FOLLOWER_ARGS &
 elif [[ $1 == run_user ]]; then
+    # control_external (C++ local_path_controller, LinePath/LfPose messages) needs /ws/install
+    [[ -f install/setup.bash ]] && source install/setup.bash
     setsid python3 experiments/user_base/run_user.py $FOLLOWER_ARGS &
 elif [[ $1 == run_split ]]; then
     # the split nodes talk over line_follower_interfaces messages (built in /ws/install)
