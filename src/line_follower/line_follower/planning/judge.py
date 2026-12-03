@@ -353,6 +353,68 @@ class JudgePlanner(RulePlanner):
             self._fz_frames = 0
             self._fz_travel = float(self.node.travel)
 
+    # ---- 2.6 seam guard ------------------------------------------------------------------
+    def _clean_join(self, pts, appended, h):
+        """Drop link / trace points that would join the path end sideways or backwards.
+
+        Walking the appended sequence from the joint, a point closer than JOIN_DUP to the last
+        kept point is dropped (near duplicate) and so is one whose direction from it deviates
+        more than 90 deg from the direction used so far (which starts at the path-end heading h).
+        This removes the (2.978, 0.713) -> (2.986, 0.707) sideways seam a cone/bridge link left
+        in PP_official_r3. Returns the filtered list (possibly empty)."""
+        if not (self.USE_CONF and self.KINK_GUARD):
+            return list(appended)
+        ex, ey = pts[-1]
+        cur = (ex, ey)
+        ux, uy = math.cos(h), math.sin(h)
+        out = []
+        for q in appended:
+            dx, dy = q[0] - cur[0], q[1] - cur[1]
+            d = math.hypot(dx, dy)
+            if d < self.JOIN_DUP:
+                continue
+            nx, ny = dx / d, dy / d
+            if nx * ux + ny * uy < 0.0:
+                continue
+            out.append(q)
+            cur, ux, uy = q, nx, ny
+        return out
+
+    def _clean_leading_kink(self, pts):
+        """Remove a near-duplicate or a backward/sideways kink at the head of a stored path.
+
+        RulePlanner's replan re-anchors the path at snap(lock[-1], 3 cm); when the lock end
+        falls in a small map gap the snap jumps aside and the trace starts there, leaving a
+        seam such as (2.978, 0.713) -> (2.986, 0.707) -> (2.974, 0.812). Because prune()
+        measures the axle along the path, that seam stops the path head from ever passing the
+        robot and the whole path freezes. Only the first KINK_AHEAD metres are touched, so a
+        real sharp corner further on is kept for round_corners."""
+        if not (self.USE_CONF and self.KINK_GUARD) or len(pts) < 3:
+            return list(pts)
+        p = [(float(q[0]), float(q[1])) for q in pts]
+        out = [p[0]]
+        acc = 0.0
+        i = 1
+        guard = 0
+        while i < len(p) and guard <= 4 * len(p) + 8:
+            guard += 1
+            c, b = p[i], out[-1]
+            d = math.hypot(c[0] - b[0], c[1] - b[1])
+            if acc < self.KINK_AHEAD and i < len(p) - 1 and d < self.KINK_DUP:
+                i += 1
+                continue
+            if len(out) >= 2 and acc < self.KINK_AHEAD:
+                a = out[-2]
+                v1x, v1y = b[0] - a[0], b[1] - a[1]
+                v2x, v2y = c[0] - b[0], c[1] - b[1]
+                if v1x * v2x + v1y * v2y < 0.0:
+                    out.pop()               # b turns > 90 deg: drop the kink, retry from a
+                    continue
+            out.append(c)
+            acc += d
+            i += 1
+        return out
+
     # ---- (가) cone search from the path end ----------------------------------------------
     def _conf_cone(self):
         """The path stops short while a line is just off its end heading (34 % of short paths).
@@ -410,7 +472,10 @@ class JudgePlanner(RulePlanner):
         dist = math.hypot(a[0] - ex, a[1] - ey)
         m = max(2, int(dist / 0.02))
         link = [(ex + (a[0] - ex) * t / m, ey + (a[1] - ey) * t / m) for t in range(1, m)]
-        node.path = list(pts) + link + list(ext)
+        joined = self._clean_join(pts, link + list(ext), h)
+        if not joined:
+            return False                        # nothing forward: leave the path as it was
+        node.path = list(pts) + joined
         node.path_end = end
         self.n_conf_cone += 1
         return True
@@ -486,7 +551,10 @@ class JudgePlanner(RulePlanner):
                     dist = math.hypot(a[0] - ex, a[1] - ey)
                     m = max(2, int(dist / 0.02))
                     link = [(ex + (a[0] - ex) * t / m, ey + (a[1] - ey) * t / m) for t in range(1, m)]
-                    node.path = list(pts) + link + list(ext)
+                    joined = self._clean_join(pts, link + list(ext), h)
+                    if not joined:
+                        break                       # sideways seam: do not join here
+                    node.path = list(pts) + joined
                     node.path_end = end
                     self.n_conf_bridge += 1
                     return True
@@ -1183,6 +1251,8 @@ class JudgePlanner(RulePlanner):
 
     def replan_map(self):
         self._replan_map_core()
+        if len(self.node.path) >= 3:
+            self.node.path = self._clean_leading_kink(self.node.path)
         if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
             self.node.path = self.round_corners(self.node.path)
         self._freeze_track()
