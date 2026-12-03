@@ -1,0 +1,57 @@
+# C++ local path controller overlay (docs/superpowers/specs/2026-12-02-local-path-control-design.md).
+# Applied ON TOP of rule.yaml / robot.yaml: `control:=cpp` in the launch files adds it.
+# Every local_path_controller parameter is listed, with a float value: in split mode rule.yaml's
+# follower_node section reaches this node through /** and the node-specific value must win (an
+# integer there would also clash with the double parameter type).
+follower_node:
+  ros__parameters:
+    planner: judge            # judge publishes /lf/local_path
+    control_external: true    # follower_node: /lf/pose + /lf/path, no /cmd_vel
+    v_max: 0.26               # hardware top speed (TurtleBot3 Waffle Pi); only used by judge's speed_limit in this mode (judge.py:163)
+local_path_controller:
+  ros__parameters:
+    control_rate_hz: 100.0
+    v_straight: 0.26          # hardware top speed, TurtleBot3 Waffle Pi
+    v_min: 0.06
+    a_acc: 0.6
+    a_dec: 0.3
+    a_brake: 0.8
+    a_lat: 0.25
+    brake_margin: 0.10
+    omega_max: 3.0
+    yaw_acc_max: 1.5          # yaw-rate limit [rad/s^2] (spec 7), 0.0 = off
+    lookahead_min: 0.10
+    lookahead_gain: 0.30
+    corner_turn_deg: 50.0
+    corner_win: 0.06
+    corner_brake_reach: 0.6
+    corner_approach_v: 0.06
+    corner_slow_dist: 0.12
+    corner_ld_min: 0.03
+    corner_ld_shrink: true    # look-ahead shrink to the vertex distance (spec 7), on by default
+    spin_alpha_deg: 60.0
+    corner_align_deg: 20.0
+    spin_gain: 2.5
+    corner_pivot_w: 1.0
+    corner_pivot_v: 0.0
+    conf_usable: 0.5
+    v_memory: 0.18
+    v_predict: 0.10
+    predict_max_dist: 0.45
+    t_stale: 0.15
+    t_lost: 1.0
+    min_usable_len: 0.05
+    use_planner_limit: true
+    v_hill: 0.30
+    rock_v_cap: 0.0
+    start_hold_s: 0.0
+    finish_radius: 0.15
+    search_w: 0.8
+    search_creep: 0.0
+    len_speed: false          # path-length speed rules (comparison arm)
+    len_L0: 0.15
+    len_T: 1.0
+    len_acc_full: 0.8
+    len_acc_min_frac: 0.25
+    test_drop_period_s: 0.0
+    test_drop_len_s: 0.0

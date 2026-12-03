@@ -7,6 +7,8 @@ sys.path.insert(0, PKG)
 sys.path.insert(0, HERE)
 from ros_args import node_scoped  # noqa: E402
 extra = node_scoped(sys.argv[1:])
+from cpp_control import CppController  # noqa: E402
+_cpp = CppController(extra, os.path.join(PKG, 'config', 'follower.yaml'))   # control_external: C++ node
 sys.argv = [sys.argv[0], '--ros-args', '--params-file', os.environ.get('LF_PARAMS', os.path.join(PKG, 'config', 'follower.yaml')),
             '-p', 'use_sim_time:=true', *extra]
 import threading, time
@@ -17,6 +19,7 @@ def _watch():
     # a follower outliving its bench would keep driving the next run's robot on this domain
     while os.getppid() == _parent:
         time.sleep(0.5)
+    _cpp.stop()
     os._exit(0)
 
 

@@ -3,7 +3,7 @@
 <package format="3">
   <name>line_follower_control</name>
   <version>0.1.0</version>
-  <description>motion_controller (Pure Pursuit + rotate PID) and safety_guard (sole /cmd_vel publisher), design v1.2 §8-9</description>
+  <description>motion_controller (Pure Pursuit + rotate PID) and safety_guard (sole /cmd_vel publisher), design v1.2 §8-9, and local_path_controller (C++ control on judge's /lf/local_path)</description>
   <maintainer email="202042036@cbnu.ac.kr">sion</maintainer>
   <license>TODO: License declaration</license>
 
@@ -12,6 +12,8 @@
   <depend>rclcpp</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
   <depend>line_follower_interfaces</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>

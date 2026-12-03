@@ -39,6 +39,8 @@ from .node_core import (ControlLoop, PoseEstimator, declare_follower_parameters,
 
 
 class FollowerNode(PoseEstimator, ControlLoop, Node):
+    ext = None   # ExternalControlLink when control_external
+
     def __init__(self):
         super().__init__('follower_node')
         declare_follower_parameters(self)
@@ -66,10 +68,13 @@ class FollowerNode(PoseEstimator, ControlLoop, Node):
         self.perception_stage = PerceptionStage(self)
         self.planner = make_planner(self.get_parameter('planner').value, self)
         self.controller = make_controller(self.get_parameter('controller').value, self)
+        if self.get_parameter('control_external').value:
+            from .external_control import ExternalControlLink
+            self.ext = ExternalControlLink(self)
         self.create_timer(0.02, self.control)
         self.get_logger().info(
             f"line follower started (perception={self.get_parameter('perception').value}, "
-            f"controller={self.get_parameter('controller').value})")
+            f"controller={'external C++ local_path_controller' if self.ext else self.get_parameter('controller').value})")
         log_settings(self)
 
     # ---- frames, state estimation: node_core.PoseEstimator ---------------
@@ -87,6 +92,13 @@ class FollowerNode(PoseEstimator, ControlLoop, Node):
 
     def replan(self):
         self.planner.replan()           # dev tools (oracle, shadow logger) override this hook
+        if self.ext is not None:
+            self.ext.publish_path()
+
+    def on_odom(self, msg):
+        super().on_odom(msg)
+        if self.ext is not None:
+            self.ext.publish_pose(msg.header.stamp)
 
     def prune(self):
         self.planner.prune()
@@ -129,5 +141,5 @@ class FollowerNode(PoseEstimator, ControlLoop, Node):
 def main():
     rclpy.init()
     node = FollowerNode()
-    spin(node, (lambda: node.cmd_pub.publish(Twist()),
-                lambda: node.perception_stage.log.flush()))
+    stop = () if node.ext is not None else (lambda: node.cmd_pub.publish(Twist()),)
+    spin(node, (*stop, lambda: node.perception_stage.log.flush()))

@@ -6,7 +6,7 @@ The params file's `follower_node:` section is applied to all four nodes.
     ros2 launch line_follower split.launch.py [mode:=rule|dl] [params_file:=<yaml>]
                                               [sim:=true] [gui:=true] [start_delay:=20.0]
                                               [rtf:=1.0] [world:=<sdf>]
-                                              [planning:=dummy|none] [control:=dummy|none]
+                                              [planning:=dummy|none] [control:=dummy|none|cpp]
 
 planning:=none / control:=none leave that node out so a team runs its own node in its place
 (same topics: /lf/map/patch + /lf/pose -> /lf/path -> /cmd_vel; docs/NODE_DEV_GUIDE.md).
@@ -28,12 +28,20 @@ from line_follower.split.params import fast_world_sdf, split_nodes, write_all_no
 def split_nodes_actions(context):
     params_file = LaunchConfiguration('params_file').perform(context)
     files = [write_all_nodes(params_file)]
+    control = LaunchConfiguration('control').perform(context)
+    if control == 'cpp':
+        files.append(write_all_nodes(os.path.join(
+            get_package_share_directory('line_follower'), 'config', 'local_cpp.yaml')))
     sim_time = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
     skip = {f'{role}_node' for role in ('planning', 'control')
-            if LaunchConfiguration(role).perform(context) == 'none'}
+            if LaunchConfiguration(role).perform(context) in ('none', 'cpp')}
     nodes = [Node(package='line_follower', executable=name, name=name,
                   parameters=[*files, {'use_sim_time': sim_time}], output='screen')
              for name in split_nodes(paths=[params_file]) if name not in skip]
+    if control == 'cpp':
+        nodes.append(Node(package='line_follower_control', executable='local_path_controller',
+                          name='local_path_controller',
+                          parameters=[*files, {'use_sim_time': sim_time}], output='screen'))
     return [TimerAction(period=LaunchConfiguration('start_delay'), actions=nodes)]
 
 
@@ -68,7 +76,8 @@ def generate_launch_description():
         DeclareLaunchArgument('planning', default_value='dummy',
                               description='dummy (current RulePlanner) or none (run your own planning node)'),
         DeclareLaunchArgument('control', default_value='dummy',
-                              description='dummy (current controller) or none (run your own control node)'),
+                              description='dummy (current controller), none (run your own control node) or cpp '
+                                          '(C++ local_path_controller, config/local_cpp.yaml)'),
         DeclareLaunchArgument('params_file', default_value=PythonExpression(
             ["'", os.path.join(pkg, 'config'), "/' + '", LaunchConfiguration('mode'), "' + '.yaml'"])),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', os.path.join(pkg, 'models'), condition=sim),

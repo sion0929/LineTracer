@@ -1,6 +1,6 @@
 """Real robot, one line (rule R3): camera + base + line follower; the robot moves 20 s after launch.
 
-    ros2 launch line_follower robot.launch.py [mode:=single|split] [camera:=true] [base:=true]
+    ros2 launch line_follower robot.launch.py [mode:=single|split] [control:=python|cpp] [camera:=true] [base:=true]
                                               [start_after:=20.0] [start_delay:=2.0] [params_file:=<robot.yaml>]
                                               [extra_params:=<a.yaml>,<b.yaml>]
 
@@ -8,6 +8,7 @@
                 params_file REPLACES robot.yaml - a partial file there silently falls back to the
                 node defaults (threshold line test, v_max 0.25).
 
+- control:=cpp  runs the C++ local_path_controller with config/local_cpp.yaml overlaid (instead of Python control).
 - camera:=true  starts our CSI camera node (line_follower csi_camera: IMX219 1640x1232@30 -> 640x480),
                 exposure fixed at exposure_ns (8.33 ms, 0 = auto).
 - base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
@@ -38,6 +39,9 @@ def _nodes(context):
     for f in extras:
         if not os.path.isfile(f):
             raise FileNotFoundError(f'extra_params: {f} not found')
+    cpp = lc('control') == 'cpp'
+    if cpp:   # C++ local_path_controller drives (config/local_cpp.yaml overlay, after the others)
+        extras.append(os.path.join(get_package_share_directory('line_follower'), 'config', 'local_cpp.yaml'))
     common = {'use_sim_time': False}
     out = []
     profile = lc('dds_profile')
@@ -66,16 +70,26 @@ def _nodes(context):
         from line_follower.split.params import split_nodes, write_all_nodes
         split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
         for n in split_nodes(paths=[params, *extras]):
+            if cpp and n == 'control_node':
+                continue
             moves = n in ('planning_node', 'control_node')          # control publishes /cmd_vel
             node = Node(package='line_follower', executable=n, name=n, output='screen',
                         parameters=[*split_params, *([{'start_hold_s': 0.0}] if moves else []), common])
             out.append(TimerAction(period=max(after, delay) if moves else delay, actions=[node]))
+        if cpp:
+            out.append(TimerAction(period=max(after, delay), actions=[
+                Node(package='line_follower_control', executable='local_path_controller',
+                     name='local_path_controller', output='screen', parameters=[*split_params, common])]))
     else:
         # one node senses and drives: it starts at start_delay and holds /cmd_vel at zero for the rest
         hold = {'start_hold_s': max(0.0, after - delay)}
         out.append(TimerAction(period=delay, actions=[
             Node(package='line_follower', executable='follower_node', name='follower_node',
                  output='screen', parameters=[params, *extras, hold, common])]))
+        if cpp:
+            out.append(TimerAction(period=after, actions=[
+                Node(package='line_follower_control', executable='local_path_controller',
+                     name='local_path_controller', output='screen', parameters=[params, *extras, common])]))
     return out
 
 
@@ -88,6 +102,8 @@ def generate_launch_description():
         DeclareLaunchArgument('dds_profile', default_value=os.path.join(
             get_package_share_directory('line_follower'), 'config', 'fastdds_shm.xml')),
         DeclareLaunchArgument('mode', default_value='single', description='single | split'),
+        DeclareLaunchArgument('control', default_value='python',
+                              description='python | cpp (C++ local_path_controller, config/local_cpp.yaml)'),
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
         DeclareLaunchArgument('exposure_ns', default_value='8333333',
