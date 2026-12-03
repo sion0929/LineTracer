@@ -26,6 +26,13 @@ from .rule import RulePlanner
 
 
 class JudgePlanner(RulePlanner):
+    # P-08 (proposal, default off): when the path is newly re-acquired (acquire after a lost
+    # path, or MEMORY_CHECK's retrace) and its first REACQ_CHECK_LEN runs more than this many
+    # degrees away from the last normal travel heading, drop it. The robot had turned around
+    # and the line it picked is the one it came along (AUDIT P-08). None = fc4063af behaviour.
+    REACQ_MAX_TURN_DEG = None
+    REACQ_CHECK_LEN = 0.25      # compare the heading over the first this much of the path [m]
+    REACQ_MIN_SEG = 0.08        # need at least this much path to measure a heading [m]
     MEMORY_CHECK = True
     MEMORY_EMPTY = 0.06     # remembered path over this much seen-empty ground is dropped
     MEMORY_AHEAD = 0.25     # only path points this far along are checked (the fresh near map;
@@ -170,7 +177,9 @@ class JudgePlanner(RulePlanner):
             key = key.strip().upper()
             if not hasattr(type(self), key):
                 raise ValueError(f'judge: unknown setting {key}')
-            setattr(self, key, type(getattr(type(self), key))(float(val)))
+            cur = getattr(type(self), key)
+            # None-valued proposals (P-08 / P-10) take a plain float when switched on
+            setattr(self, key, float(val) if cur is None else type(cur)(float(val)))
         off = {o for o in opts if '=' not in o}
         # 2.6 (judge_use_conf) sub-options, switched through the same planner flag string so the
         # real node (which does not declare judge.conf_*) is not silently ignored:
@@ -250,6 +259,12 @@ class JudgePlanner(RulePlanner):
         self.t_streak = 0
         self.t_last = None
         self.t_reason = ''          # last rejection (debug)
+        self.last_travel_heading = None     # P-08: heading of the last normal tracked path
+        self._reacquiring = False           # this replan came from acquire / retrace
+        self.reacq_last = None              # (was_reacquire, deviation_deg) of the last replan
+        self.reacq_angles = []              # (travel_m, deviation_deg), offline histogram input
+        self.n_reacq_check = 0
+        self.n_reacq_drop = 0
 
     # ---- calibrated confidence reads (judge_use_conf) ------------------------------------
     def _p_conf(self, X, Y, decision=True):
@@ -799,6 +814,7 @@ class JudgePlanner(RulePlanner):
 
     def retrace(self, k):
         """Drop the path from index k and trace the map again from the last good point."""
+        self._reacquiring = True
         node = self.node
         good = node.path[:k]
         if len(good) >= 3:
@@ -816,6 +832,7 @@ class JudgePlanner(RulePlanner):
         that line runs across the robot's heading (a corner whose vertex is still in the blind
         zone), the chord cuts the corner; link along the heading to the corner, then along the
         line, rounded with radius LINK_R."""
+        self._reacquiring = True
         link, anchor = super().acquire(x0)
         if anchor is None or not self.CORNER_LINK:
             return link, anchor
@@ -1258,12 +1275,46 @@ class JudgePlanner(RulePlanner):
         return True, 'ok'
 
     def replan_map(self):
+        self._reacquiring = False
         self._replan_map_core()
         if len(self.node.path) >= 3:
             self.node.path = self._clean_leading_kink(self.node.path)
         if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
             self.node.path = self.round_corners(self.node.path)
+        self._reacq_guard()
         self._freeze_track()
+
+    def _reacq_guard(self):
+        """P-08 (proposal): drop a path re-acquired backwards.
+
+        The heading of the first REACQ_CHECK_LEN of the new path is compared with the last
+        normal travel heading. On a re-acquire (acquire after a lost path, or a MEMORY_CHECK
+        retrace) more than REACQ_MAX_TURN_DEG away, the path is dropped (node.path = []), so the
+        control goes to search instead of driving back the way it came. With the constant None
+        (default) only the deviation is recorded (reacq_last / reacq_angles) and nothing changes.
+        A normal tracked path, including a tight corner or a U-turn the robot follows without
+        losing the line, is never dropped: the guard runs only on a re-acquire.
+        """
+        node = self.node
+        self.reacq_last = (self._reacquiring, None)
+        pts = node.path
+        if len(pts) < 3:
+            return
+        h_new = _first_heading(pts, self.REACQ_CHECK_LEN, self.REACQ_MIN_SEG)
+        if h_new is None:
+            return
+        if self._reacquiring and self.last_travel_heading is not None:
+            dev = abs(_wrap(h_new - self.last_travel_heading))
+            self.n_reacq_check += 1
+            self.reacq_last = (True, math.degrees(dev))
+            self.reacq_angles.append((float(node.travel), math.degrees(dev)))
+            if self.REACQ_MAX_TURN_DEG is not None \
+                    and dev > math.radians(self.REACQ_MAX_TURN_DEG):
+                self.n_reacq_drop += 1
+                node.path = []
+                node.path_end = 'open'
+                return
+        self.last_travel_heading = h_new
 
     # ---- sharp corners rounded ('judge:noround' to switch off) -------------------------------
     def round_corners(self, pts):
@@ -1376,3 +1427,18 @@ class _NeverFinish:
 
 def _wrap(a):
     return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def _first_heading(pts, length, min_seg):
+    """Heading of the chord from the first path point to the first point >= `length` along the
+    path. None when the path is shorter than `min_seg` (no direction to judge)."""
+    x0, y0 = pts[0]
+    acc, last = 0.0, None
+    for a, b in zip(pts, pts[1:]):
+        acc += math.hypot(b[0] - a[0], b[1] - a[1])
+        last = b
+        if acc >= length:
+            break
+    if last is None or acc < min_seg:
+        return None
+    return math.atan2(last[1] - y0, last[0] - x0)
