@@ -1,7 +1,8 @@
-# Competition combo V?(P1,J1,C0), opt-in overlay (owner decision 2026-12-03). Defaults stay unchanged.
-#   perception V10 (rule.yaml/robot.yaml defaults) + judge planner + Python control with PD, 0.25 m/s.
+# Competition combo V?(P1,J1,C1), opt-in overlay (owner decisions 2026-12-03). Defaults stay unchanged.
+#   perception V10 (rule.yaml/robot.yaml defaults) + judge planner + Python pure pursuit (PD gains 0), 0.25 m/s.
+#   The PD correction is off: in Isaac paired runs it did not change completion (PD 17/20, PP 19/20, p = 0.605)
+#   and made the angular-velocity command 4-6 times jerkier. The pid_* keys stay so they can be turned back on.
 # Use:  ros2 launch line_follower robot.launch.py extra_params:=$(ros2 pkg prefix line_follower)/share/line_follower/config/competition.yaml
-#       (Python control only: the C++ controller of PR #17 is not part of this PR)
 # Every value is a float: an integer here raises InvalidParameterTypeException against the declared double.
 # Note: robot.yaml keeps v_max 0.12 for first real runs; this overlay raises it to 0.25.
 follower_node:
@@ -10,5 +11,5 @@ follower_node:
     v_max: 0.25
     speed_profile: [0.0]
     pid_ki: 0.0
-    pid_kp: 6.0
-    pid_kd: 4.0
+    pid_kp: 0.0
+    pid_kd: 0.0
