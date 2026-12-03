@@ -1,4 +1,4 @@
-# Competition combo V?(P1,J1,C1), opt-in overlay (owner decisions 2026-12-03). Defaults stay unchanged.
+# Competition combo V?(P1,J1,C2), opt-in overlay (owner decisions 2026-12-03). Defaults stay unchanged.
 #   perception V10 (rule.yaml/robot.yaml defaults) + judge planner + Python pure pursuit (PD gains 0), 0.25 m/s.
 #   The PD correction is off: in Isaac paired runs it did not change completion (PD 17/20, PP 19/20, p = 0.605)
 #   and made the angular-velocity command 4-6 times jerkier. The pid_* keys stay so they can be turned back on.
