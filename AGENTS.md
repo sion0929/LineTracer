@@ -77,7 +77,6 @@ PYTHONPATH=src/line_follower python3 -m pytest -q src/line_follower/test
 
 # 실행 (시뮬레이션 기본 = V10, rtf:=4.0 또는 rtf:=0으로 가속 가능)
 ros2 launch line_follower line_follower.launch.py
-ros2 launch line_follower line_follower.launch.py control:=cpp   # C++ local_path_controller (PR #17)
 ros2 launch line_follower split.launch.py rtf:=0
 # 실물 (Jetson)
 ros2 launch line_follower robot.launch.py      # 카메라 + 베이스 + 20초 뒤 follower
