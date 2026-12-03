@@ -321,11 +321,12 @@ class JudgePlanner(RulePlanner):
                 break
             path.pop(0)
             dropped += 1
-        if dropped:
-            self.n_conf_freeze += 1
-        elif len(path) <= 2 and path and node.to_robot(*path[0])[0] < self.FREEZE_BEHIND:
+        if path and node.to_robot(*path[0])[0] < self.FREEZE_BEHIND:
+            # even the two points the loop leaves are still behind the axle: drop the path
             node.path = []
             node.path_end = 'open'
+            dropped = max(dropped, 1)
+        if dropped:
             self.n_conf_freeze += 1
         if self._fz_snapshot is None or not self._paths_same(path, self._fz_snapshot):
             self._fz_frames = 0

@@ -204,3 +204,27 @@ def test_conf_mixed_pos_and_neg_applies_positives_then_negatives():
     _, all_but_local = planner_node('judge:conf,cone,bridge,branch,freeze,local,nolocal')
     assert all(getattr(all_but_local, n) for n in CONF_ATTRS if n != 'CONF_LOCAL')
     assert all_but_local.CONF_LOCAL is False
+
+
+# ---- (라) freeze guard: two points left behind the axle ------------------------------------
+def test_freeze_guard_clears_two_points_both_behind():
+    node, j = planner_node('judge:conf,freeze')
+    node.path = [(-0.10, 0.0), (-0.05, 0.0)]
+    j._freeze_guard_pre()
+    assert node.path == []
+    assert node.path_end == 'open'
+
+
+def test_freeze_guard_clears_when_popping_leaves_two_behind():
+    node, j = planner_node('judge:conf,freeze')
+    node.path = [(-0.15, 0.0), (-0.10, 0.0), (-0.05, 0.0)]
+    j._freeze_guard_pre()
+    assert node.path == []
+    assert node.path_end == 'open'
+
+
+def test_freeze_guard_off_keeps_two_points_behind_unchanged():
+    node, j = planner_node('judge')
+    node.path = [(-0.10, 0.0), (-0.05, 0.0)]
+    j._freeze_guard_pre()
+    assert node.path == [(-0.10, 0.0), (-0.05, 0.0)]
