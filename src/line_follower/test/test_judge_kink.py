@@ -176,3 +176,31 @@ def test_planner_flag_string_switches_conf_sub_options():
                                             'CONF_BRIDGE', 'CONF_LOCAL'))
     _, legacy = planner_node('judge:bridge')          # old whole-path bridge, not 2.6 (나)
     assert legacy.USE_CONF is False and legacy.BRIDGE_ON is True
+
+
+CONF_ATTRS = ('CONF_FREEZE', 'CONF_CONE', 'CONF_BRANCH', 'CONF_BRIDGE', 'CONF_LOCAL')
+
+
+@pytest.mark.parametrize('tok,off_attr', [
+    ('nofreeze', 'CONF_FREEZE'),
+    ('nocone', 'CONF_CONE'),
+    ('nobranch', 'CONF_BRANCH'),
+    ('nobridge', 'CONF_BRIDGE'),
+    ('nolocal', 'CONF_LOCAL'),
+])
+def test_conf_negative_flag_turns_off_only_the_named_behaviour(tok, off_attr):
+    _, j = planner_node('judge:conf,' + tok)
+    assert j.USE_CONF is True
+    for name in CONF_ATTRS:
+        assert getattr(j, name) == (name != off_attr)
+
+
+def test_conf_mixed_pos_and_neg_applies_positives_then_negatives():
+    _, j = planner_node('judge:conf,cone,nobranch,nofreeze')
+    assert j.USE_CONF is True
+    assert j.CONF_CONE is True
+    assert j.CONF_BRANCH is False and j.CONF_FREEZE is False
+    assert j.CONF_BRIDGE is False and j.CONF_LOCAL is False
+    _, all_but_local = planner_node('judge:conf,cone,bridge,branch,freeze,local,nolocal')
+    assert all(getattr(all_but_local, n) for n in CONF_ATTRS if n != 'CONF_LOCAL')
+    assert all_but_local.CONF_LOCAL is False

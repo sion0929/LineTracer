@@ -175,8 +175,9 @@ class JudgePlanner(RulePlanner):
         # 2.6 (judge_use_conf) sub-options, switched through the same planner flag string so the
         # real node (which does not declare judge.conf_*) is not silently ignored:
         #   conf                      read p_line / line_state (all sub-options below stay on)
-        #   cone / bridge / branch / freeze / local   turn one behaviour on (others off)
-        #   nocone / nobridge / nobranch / nofreeze / nolocal   turn one off
+        #   cone / bridge / branch / freeze / local   positive: only the named behaviours on
+        #   nocone / nobridge / nobranch / nofreeze / nolocal   negative: all-on minus the named
+        #   mixed                           positives on first, then the negatives off
         #   kink / nokink             leading-seam cleanup (on by default with conf)
         # 'bridge' alone keeps its old meaning (whole-path bridge); with 'conf' it is (나).
         conf_on = {'conf', 'cone', 'branch', 'freeze', 'local'}
@@ -197,15 +198,21 @@ class JudgePlanner(RulePlanner):
             self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
         if conf_ctx:
             self.USE_CONF = 'noconf' not in off and bool(off & conf_on)
-            explicit = off & {'cone', 'bridge', 'branch', 'freeze', 'local',
-                              'nocone', 'nobridge', 'nobranch', 'nofreeze', 'nolocal'}
-            if explicit:                       # named behaviours only; unnamed ones off
+            pos = off & {'cone', 'bridge', 'branch', 'freeze', 'local'}
+            neg = off & {'nocone', 'nobridge', 'nobranch', 'nofreeze', 'nolocal'}
+            if pos:
+                # positive tokens present: only the named behaviours on
                 self.CONF_FREEZE = self.CONF_CONE = self.CONF_BRANCH = self.CONF_BRIDGE = self.CONF_LOCAL = False
+            elif neg:
+                # negatives alone: start from all-on and turn the named ones off
+                self.CONF_FREEZE = self.CONF_CONE = self.CONF_BRANCH = self.CONF_BRIDGE = self.CONF_LOCAL = True
             for tok, attr in (('freeze', 'CONF_FREEZE'), ('cone', 'CONF_CONE'),
                               ('branch', 'CONF_BRANCH'), ('bridge', 'CONF_BRIDGE'),
                               ('local', 'CONF_LOCAL')):
-                if tok in off:
+                if tok in pos:
                     setattr(self, attr, True)
+                if 'no' + tok in neg:
+                    setattr(self, attr, False)
             self.KINK_GUARD = 'nokink' not in off
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
