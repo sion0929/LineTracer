@@ -703,14 +703,16 @@ class JudgePlanner(RulePlanner):
         except Exception:
             return None, None
 
-    @staticmethod
-    def _message_times(now_obj):
-        """(header stamp, valid_until) ROS messages for now_obj; (None, None) without rclpy."""
+    def _message_times(self, now_obj):
+        """(header stamp, valid_until) ROS messages for now_obj; (None, None) without rclpy.
+
+        self.LOCAL_VALID (not the class constant) so 'judge:local_valid=...' overrides the
+        valid_until horizon as well as the nominal replan period."""
         if now_obj is None:
             return None, None
         try:
             from rclpy.duration import Duration
-            return now_obj.to_msg(), (now_obj + Duration(seconds=JudgePlanner.LOCAL_VALID)).to_msg()
+            return now_obj.to_msg(), (now_obj + Duration(seconds=self.LOCAL_VALID)).to_msg()
         except Exception:
             return None, None
 

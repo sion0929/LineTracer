@@ -149,3 +149,40 @@ def test_hold_is_reset_when_a_new_path_arrives():
     node.clock.advance(0.1)
     j.publish_local_path()
     assert j.local_pub_kind == 'normal' and abs(j.local_pub_age) < 1e-9
+
+
+def test_local_valid_override_sets_the_valid_until_horizon(monkeypatch):
+    """judge:local_valid=0.5 must move valid_until, not only the nominal replan period.
+
+    The old code read the class constant JudgePlanner.LOCAL_VALID, so the parsed instance
+    override never reached the message."""
+    import sys
+    import types
+
+    class FakeDuration:
+        def __init__(self, seconds=0.0):
+            self.seconds = seconds
+
+    class FakeTime:
+        def __init__(self, s):
+            self.s = s
+
+        def __add__(self, other):
+            return FakeTime(self.s + other.seconds)
+
+        def to_msg(self):
+            return self.s
+
+    duration_mod = types.ModuleType('rclpy.duration')
+    duration_mod.Duration = FakeDuration
+    rclpy_mod = types.ModuleType('rclpy')
+    rclpy_mod.__path__ = []
+    monkeypatch.setitem(sys.modules, 'rclpy', rclpy_mod)
+    monkeypatch.setitem(sys.modules, 'rclpy.duration', duration_mod)
+
+    j0 = JudgePlanner(straight_node(), off='noround')
+    assert j0._message_times(FakeTime(10.0))[1] == 10.3         # default LOCAL_VALID
+    j1 = JudgePlanner(straight_node(), off='noround,local_valid=0.5')
+    assert j1.LOCAL_VALID == 0.5
+    stamp, valid = j1._message_times(FakeTime(10.0))
+    assert stamp == 10.0 and valid == 10.5
