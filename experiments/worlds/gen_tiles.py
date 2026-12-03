@@ -7,8 +7,8 @@ Each tile the line passes holds one piece:
   arc          quarter circle r = 11 cm between two edge middles (4 of them make a circle)
   crossing     the line passes the tile twice at 90 deg (straight both times)
 The start tile (col 2, row 14 in the PDF, heading +x) and the finish get the T bars. A hill like
-the official one (2 tiles up, 2 flat, 2 down, 6 cm, ~7.8 deg, 3 tiles wide) sits on a straight run
-whose side tiles are free.
+the official one (2 tiles up, 2 flat, 2 down, 6 cm, ~7.8 deg, 66 cm wide) sits on a straight run
+whose side tiles are free. Use --narrow-adjacent-ramps to clear wheels on nearby lanes.
 
   python3 experiments/worlds/gen_tiles.py --n 60 --out experiments/worlds/suites/tiles60 --preview
 """
@@ -135,14 +135,28 @@ def find_hill(rng, cells, dirs, cross):
     return rng.choice(ok) if ok else None
 
 
-def program(cells, dirs, turns, hill_k):
+def hill_width(cells, dirs, hill_k):
+    """Keep the official width unless wheels on a two-tile-offset lane can hit its side."""
+    px, py = DIRS[(dirs[hill_k - 1] + 1) % 4]
+    occupied = set(cells)
+    # At 44 cm lane separation, a Waffle Pi wheel extends 15.3 cm from its axle
+    # centre. The wheel therefore reaches 28.7 cm from the hill centre, inside
+    # the official 33 cm half-width. Include the adjoining tiles at both ends
+    # to cover wheel overhang as a neighbouring route turns at the ramp ends.
+    for x, y in cells[hill_k - 1:hill_k + 7]:
+        if (x + 2 * px, y + 2 * py) in occupied or (x - 2 * px, y - 2 * py) in occupied:
+            return 2 * T
+    return HILL["width"]
+
+
+def program(cells, dirs, turns, hill_k, height=None):
     """Tile path -> turtle program for gen_cases.run_program (starts at the start tile centre)."""
     prog, k_last = [("S", T / 2)], len(cells) - 1
     k = 1
     while k < k_last:
         d_in, d_out = dirs[k - 1], dirs[k]
         if hill_k is not None and k == hill_k:
-            prog.append(("RAMP", HILL["up"], HILL["deck"], HILL["down"], HILL["height"]))
+            prog.append(("RAMP", HILL["up"], HILL["deck"], HILL["down"], height or HILL["height"]))
             k += 6
             continue
         if d_in == d_out:
@@ -216,7 +230,8 @@ def add_decoys(rng, cells, dirs, cross, hill_k, n):
     return lines, desc
 
 
-def make(rng, idx, out, length, max_cross, p_arc, p_hill, decoys=0, prefix="tile"):
+def make(rng, idx, out, length, max_cross, p_arc, p_hill, decoys=0, prefix="tile", hill_h=None,
+         *, narrow_adjacent_ramps=False):
     want_hill = rng.random() < p_hill
     for _ in range(400):
         r = walk(rng, length, max_cross)
@@ -229,11 +244,15 @@ def make(rng, idx, out, length, max_cross, p_arc, p_hill, decoys=0, prefix="tile
         return None
     cells, dirs, cross = r
     turns = {k: ("arc" if rng.random() < p_arc else "sq") for k in range(len(cells))}
-    prog = program(cells, dirs, turns, hill_k)
+    height = round(rng.uniform(*hill_h), 3) if (hill_h and hill_k is not None) else None
+    prog = program(cells, dirs, turns, hill_k, height)
     pts, ramps, _ = GC.run_program(prog, x=(cells[0][0] + 0.5) * T, y=(cells[0][1] + 0.5) * T, h=0.0)
     extra, ddesc = add_decoys(rng, cells, dirs, cross, hill_k, rng.randint(1, decoys)) if decoys else ([], [])
     for rp in ramps:
-        rp["width"] = HILL["width"]
+        if narrow_adjacent_ramps:
+            rp["width"] = hill_width(cells, dirs, hill_k)
+        else:
+            rp["width"] = HILL["width"]
     n_turn = sum(1 for k in range(1, len(cells) - 1) if dirs[k - 1] != dirs[k])
     n_arc = sum(1 for k in range(1, len(cells) - 1) if dirs[k - 1] != dirs[k] and turns[k] == "arc")
     params = {"tiles": len(cells), "turns": n_turn, "arcs": n_arc, "corners": n_turn - n_arc,
@@ -241,6 +260,9 @@ def make(rng, idx, out, length, max_cross, p_arc, p_hill, decoys=0, prefix="tile
     name = f"{prefix}_{idx:04d}" if prefix != "tile" else f"tile_{idx:03d}"
     case = {"group": "tiles", "name": name, "mirror": False, "params": params, "feature_s": [0, 0]}
     meta = GC.write_track(out / "maps", name, pts, extra, ramps, [], case, idx, mat=(N * T, N * T))
+    if not narrow_adjacent_ramps:
+        for ramp in meta["ramps"]:
+            ramp.pop("width")
     meta["case"]["cells"] = [list(c) for c in cells]
     meta["case"]["decoys"] = ddesc
     (out / "maps" / f"{name}.json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")
@@ -262,7 +284,7 @@ def preview(out, names):
         for r in m["ramps"]:
             c, s = math.cos(r["heading"]), math.sin(r["heading"])
             L = r["up"] + r["deck"] + r["down"]
-            w = HILL["width"] / 2
+            w = r.get("width", HILL["width"]) / 2
             q = [(r["x0"] + u * c - v * s, r["y0"] + u * s + v * c) for u, v in
                  ((0, -w), (L, -w), (L, w), (0, w), (0, -w))]
             ax.fill(*zip(*q), color="#e6c26b", alpha=0.6)
@@ -302,6 +324,9 @@ def main():
     ap.add_argument("--p-hill", type=float, default=0.85)
     ap.add_argument("--decoys", type=int, default=0, help="up to this many dead-end crossings / branches per map")
     ap.add_argument("--prefix", default="tile")
+    ap.add_argument("--hill-height", default="", help="LO-HI [m]: random ramp height per map (default: 0.06 as on the official track)")
+    ap.add_argument("--narrow-adjacent-ramps", action="store_true",
+                    help="narrow ramps from 66 to 44 cm beside a two-tile-offset lane")
     ap.add_argument("--start", type=int, default=0, help="first map index (split big batches across workers)")
     ap.add_argument("--preview", action="store_true")
     a = ap.parse_args()
@@ -310,7 +335,9 @@ def main():
     names, rows = [], []
     for i in range(a.start, a.start + a.n):
         r = make(rng, i, a.out, rng.randint(a.min_tiles, a.max_tiles), rng.randint(1, a.max_cross),
-                 a.p_arc, a.p_hill, a.decoys, a.prefix)
+                 a.p_arc, a.p_hill, a.decoys, a.prefix,
+                 tuple(float(v) for v in a.hill_height.split("-")) if a.hill_height else None,
+                 narrow_adjacent_ramps=a.narrow_adjacent_ramps)
         if r is None:
             print("skip", i)
             continue
@@ -320,9 +347,10 @@ def main():
     root = HERE.parents[1]
     (a.out / "list.txt").write_text("".join(f"{(a.out / 'maps' / (n + '.sdf')).relative_to(root)}\n" for n in names))
     with (a.out / "index.csv").open("w") as f:
-        f.write("map,length_m,tiles,corners,arcs,crossings,hill,decoys\n")
+        f.write("map,length_m,tiles,corners,arcs,crossings,hill,decoys,hill_height_m\n")
         for n, L, p in rows:
-            f.write(f"{n},{L},{p['tiles']},{p['corners']},{p['arcs']},{p['crossings']},{int(p['hill'])},{p.get('decoys', 0)}\n")
+            hh = max([r["height_m"] for r in json.loads((a.out / "maps" / f"{n}.json").read_text()).get("ramps") or []] or [0])
+            f.write(f"{n},{L},{p['tiles']},{p['corners']},{p['arcs']},{p['crossings']},{int(p['hill'])},{p.get('decoys', 0)},{hh}\n")
     print(f"{len(names)} tile tracks -> {a.out}")
     if a.preview:
         preview(a.out, names)

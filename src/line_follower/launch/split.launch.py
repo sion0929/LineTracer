@@ -5,6 +5,7 @@ The params file's `follower_node:` section is applied to all four nodes.
 
     ros2 launch line_follower split.launch.py [mode:=rule|dl] [params_file:=<yaml>]
                                               [sim:=true] [gui:=true] [start_delay:=20.0]
+                                              [rtf:=1.0] [world:=<sdf>]
                                               [planning:=dummy|none] [control:=dummy|none|cpp]
 
 planning:=none / control:=none leave that node out so a team runs its own node in its place
@@ -21,11 +22,12 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
-from line_follower.split.params import SPLIT_NODES, write_all_nodes
+from line_follower.split.params import fast_world_sdf, split_nodes, write_all_nodes
 
 
-def split_nodes(context):
-    files = [write_all_nodes(LaunchConfiguration('params_file').perform(context))]
+def split_nodes_actions(context):
+    params_file = LaunchConfiguration('params_file').perform(context)
+    files = [write_all_nodes(params_file)]
     control = LaunchConfiguration('control').perform(context)
     if control == 'cpp':
         files.append(write_all_nodes(os.path.join(
@@ -35,7 +37,7 @@ def split_nodes(context):
             if LaunchConfiguration(role).perform(context) in ('none', 'cpp')}
     nodes = [Node(package='line_follower', executable=name, name=name,
                   parameters=[*files, {'use_sim_time': sim_time}], output='screen')
-             for name in SPLIT_NODES if name not in skip]
+             for name in split_nodes(paths=[params_file]) if name not in skip]
     if control == 'cpp':
         nodes.append(Node(package='line_follower_control', executable='local_path_controller',
                           name='local_path_controller',
@@ -43,14 +45,21 @@ def split_nodes(context):
     return [TimerAction(period=LaunchConfiguration('start_delay'), actions=nodes)]
 
 
+def gz_actions(context):
+    ros_gz_sim = get_package_share_directory('ros_gz_sim')
+    gui = LaunchConfiguration('gui').perform(context)
+    world = fast_world_sdf(LaunchConfiguration('world').perform(context),
+                           LaunchConfiguration('rtf').perform(context))
+    gz_args = '-r -v 2 ' + ('' if gui == 'true' else '-s --headless-rendering ') + world
+    return [IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
+        launch_arguments={'gz_args': gz_args, 'on_exit_shutdown': 'true'}.items(),
+        condition=IfCondition(LaunchConfiguration('sim')))]
+
+
 def generate_launch_description():
     pkg = get_package_share_directory('line_follower')
-    ros_gz_sim = get_package_share_directory('ros_gz_sim')
-    world = os.path.join(pkg, 'worlds', 'line_track.sdf')
-    gui = LaunchConfiguration('gui')
     sim = IfCondition(LaunchConfiguration('sim'))
-    gz_args = PythonExpression([
-        "'-r -v 2 ' + ('' if '", gui, "' == 'true' else '-s --headless-rendering ') + '", world, "'"])
 
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
@@ -58,6 +67,10 @@ def generate_launch_description():
         DeclareLaunchArgument('sim', default_value='true',
                               description='start Gazebo + bridge (false: robot / external simulator)'),
         DeclareLaunchArgument('use_sim_time', default_value=LaunchConfiguration('sim')),
+        DeclareLaunchArgument('rtf', default_value='1.0',
+                              description='Gazebo real-time factor: 1.0 = real time, '
+                                          '4.0 = 4x, 0 = uncapped max speed'),
+        DeclareLaunchArgument('world', default_value=os.path.join(pkg, 'worlds', 'line_track.sdf')),
         # mode:=rule (default) or mode:=dl picks config/<mode>.yaml; params_file:=<file> overrides it
         DeclareLaunchArgument('mode', default_value='rule'),
         DeclareLaunchArgument('planning', default_value='dummy',
@@ -68,11 +81,9 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=PythonExpression(
             ["'", os.path.join(pkg, 'config'), "/' + '", LaunchConfiguration('mode'), "' + '.yaml'"])),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', os.path.join(pkg, 'models'), condition=sim),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
-            launch_arguments={'gz_args': gz_args, 'on_exit_shutdown': 'true'}.items(), condition=sim),
+        OpaqueFunction(function=gz_actions),
         Node(package='ros_gz_bridge', executable='parameter_bridge',
              parameters=[{'config_file': os.path.join(pkg, 'config', 'bridge.yaml')}],
              output='screen', condition=sim),
-        OpaqueFunction(function=split_nodes),
+        OpaqueFunction(function=split_nodes_actions),
     ])

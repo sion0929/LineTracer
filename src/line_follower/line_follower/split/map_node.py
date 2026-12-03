@@ -15,8 +15,8 @@ from std_msgs.msg import String
 from ..node_core import spin
 from ..perception.stage import PerceptionStage
 from . import codec
-from .common import (POSE_QOS, RELIABLE, TOPIC_FRAME, TOPIC_LOCAL_END, TOPIC_LOCAL_PATH, TOPIC_MAP, TOPIC_PATCH, TOPIC_POSE, fill,
-                     frame_of, setup)
+from .common import (POSE_QOS, RELIABLE, TOPIC_FRAME, TOPIC_LOCAL_END, TOPIC_LOCAL_PATH, TOPIC_MAP, TOPIC_PATCH,
+                     TOPIC_POSE, TOPIC_RAW_PATCH, fill, frame_of, setup)
 
 
 class MapNode(Node):
@@ -27,7 +27,9 @@ class MapNode(Node):
         self.extent = None              # union of every window written so far
         self.pose = None
         self.bad_grid = False
-        self.patch_pub = self.create_publisher(LineMapPatch, TOPIC_PATCH, RELIABLE)
+        self.use_pm_node = bool(self.get_parameter('use_path_map_node').value)
+        patch_topic = TOPIC_RAW_PATCH if self.use_pm_node else TOPIC_PATCH
+        self.patch_pub = self.create_publisher(LineMapPatch, patch_topic, RELIABLE)
         self.grid_pub = self.create_publisher(OccupancyGrid, TOPIC_MAP, 1)
         self.local_every = self.get_parameter('local_endpoint_every').value
         self.n_frames = 0

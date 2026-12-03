@@ -63,13 +63,20 @@ def declare_follower_parameters(node):
     node.declare_parameter('map_near_erase', 0)          # near priority: a miss erases a line only from this much nearer (confidence 0-255), 0 = off
     node.declare_parameter('map_near_margin', 20)        # confidence slack (0-255) for the near-priority test
     node.declare_parameter('map_far_confirm', 0)         # near priority: a line seen only from far (confidence < map_far_conf) enters after this many sightings in a row, 0 = off
+    node.declare_parameter('map_deck_far_confirm', 0)    # deck-only far hit confirmation cap; far misses are ignored when enabled
     node.declare_parameter('map_far_conf', 180)
     node.declare_parameter('map_miss_confirm', 0)        # near priority: a line cell is erased after this many misses in a row, 0 = off
     node.declare_parameter('map_edge_guard', 0)          # near priority: misses within this many cells of the view edge keep the line, 0 = off
     node.declare_parameter('map_far_miss_keep', 0)       # near priority: misses seen with confidence below this keep the line, 0 = off
     node.declare_parameter('map_path_map', False)        # also keep path_map: the raw map cleaned and gap-bridged (path_map.py), per-cell state + confidence
+    node.declare_parameter('map_path_every', 1)          # rebuild changed path_map tiles every N-th map update (1 = every frame)
+    node.declare_parameter('map_path_tiles', 0)          # at most this many path_map tiles per update, nearest the view first (0 = all)
+    node.declare_parameter('map_hill_elev', False)       # IMU slope/elev hill-line protection & ramp-side cleanup
+    node.declare_parameter('map_obs_layers', False)      # optional raw observation provenance and recency
+    node.declare_parameter('map_obs_pending_max_age', 0) # 0 uses map_far_confirm
     node.declare_parameter('local_endpoint_every', 0)    # perception hands planning the whole map path ahead + where/why it ends (LineMap.local_endpoint) every N frames; 0 = off
     node.declare_parameter('map_planning_layer', 'raw')  # 'raw' | 'path': which layer LineMap.hit / snap / trace / confidence read (path needs map_path_map)
+    node.declare_parameter('use_path_map_node', False)   # split mode: map_node keeps raw only, path_map_node refines, planning reads the refined map
     node.declare_parameter('rule.method', 'threshold')   # threshold (0.62 x median) | blackhat (local contrast)
     node.declare_parameter('rule.bh_kernel', 9)           # black-hat ground disc [BEV cells] (line = 4 cells)
     node.declare_parameter('rule.bh_min', 30.0, rng(0.0, 255.0, 'black-hat: darker than the local ground by more than this [grey levels]'))
@@ -105,10 +112,26 @@ def declare_follower_parameters(node):
     node.declare_parameter('imu_floor_min_h', 0.008, rng(0.0, 0.1, 'elevation above which the floor model is used [m]'))
     node.declare_parameter('map_skip_pitch_deg', 0.0, rng(0.0, 30.0, 'do not write the map while |pitch| exceeds this (tipping over a ramp edge) [deg], 0 = off'))
     node.declare_parameter('crest_guard', False)         # a frame whose own IMU pitch is past steady_pitch_deg while the filtered pitch is level: ramp view (x_far_slope), no deck model
+    node.declare_parameter('deck_crest_deg', 1.0, rng(0.0, 5.0, 'tighter crest_guard pitch threshold while on the raised hill deck [deg], 0 = steady_pitch_deg'))
+    node.declare_parameter('view_switch', '')            # '' = legacy view steps; 'direct' = ramp/tipping -> ramp view at once, settled flat -> full view at once (no 0.5 m step)
+    node.declare_parameter('x_far_flat', 1.3, rng(0.3, 3.0, 'camera range on level ground [m] (the BEV may reach further, LF_X_FAR, for the raised deck)'))
+    node.declare_parameter('hill_far_equiv', 1.3, rng(0.3, 3.0, 'hill_far_height: level-ground range whose resolution is accepted from the deck [m]; deck range = this * sqrt((cam_h + elev) / cam_h)'))
+    node.declare_parameter('hill_far_height', False)     # on the raised deck see as far as the elevated camera resolves like flat ground at x_far_flat: x_far_flat * sqrt((cam_h + elev) / cam_h)
+    node.declare_parameter('obstacle_detect', False)     # camera box detection (perception/obstacle.py): footprint -> node.obstacles / map.obstacle layer, covered cells left out of the map update
+    node.declare_parameter('obstacle.delta_e', 28.0, rng(5.0, 100.0, 'Lab colour distance from the mat that counts as not mat'))
+    node.declare_parameter('obstacle.min_radial_m', 0.15, rng(0.0, 1.0, 'a blob must stretch this far along the view ray (a box stands up) [m]'))
+    node.declare_parameter('x_far_climb', 0.0, rng(0.0, 1.5, 'camera range climbing a ramp with the IMU ramp/crest/deck ground model [m], 0 = off (x_far_slope)'))
+    node.declare_parameter('climb_up_len', 0.44, rng(0.1, 2.0, 'ramp length for the climb ground model [m] (official track: 2 tiles)'))
     node.declare_parameter('x_far_descent', 0.0, rng(0.0, 1.5, 'camera range going down a ramp [m], 0 = x_far_slope'))
+    node.declare_parameter('descent_exit_guard', False)  # opt-in: disable extra range while the chassis levels off
     node.declare_parameter('deck_xfar', 0.0, rng(0.0, 1.0, 'camera range while standing on a raised deck (climbed, not yet descended) [m], 0 = off'))
     node.declare_parameter('deck_model', '')              # '' = off, 'symmetric' = model the deck edge from the climb
     node.declare_parameter('deck_edge_offset', 0.0, rng(-0.5, 0.5, 'deck edge distance correction for the symmetric model [m]'))
+    node.declare_parameter('deck_ramp_len_prior', 0.0, rng(0.0, 2.0, 'known common rise and deck length [m], 0 = estimate both'))
+    node.declare_parameter('crest_up_view', 0.0, rng(0.0, 0.8, 'add-only ascent crest view [m], 0 = off'))
+    node.declare_parameter('deck_prior_near', 0.0, rng(0.0, 1.3, 'limit deck length prior to this near range [m], 0 = full view'))
+    node.declare_parameter('deck_far_crossline', False)      # fill short gaps along far BEV rows on the deck
+    node.declare_parameter('deck_far_connected', False)      # only keep far ink connected to near ink
     node.declare_parameter('climb_slip', 0.0, rng(0.0, 0.3, 'fraction of /odom distance lost to wheel slip while climbing'))
     node.declare_parameter('scan_match', False)          # nudge the pose so fresh line pixels sit on the map (scanmatch.py)
     node.declare_parameter('scan_gain', 0.5, rng(0.0, 1.0, 'fraction of the matched correction applied per frame'))
@@ -292,7 +315,7 @@ class PoseEstimator(Frames):
                     ds = max(0.0, min(ds, v_imu * dt_od))
                     self.slip_events = getattr(self, 'slip_events', 0) + 1
             slip = self.get_parameter('climb_slip').value
-            if slip > 0.0 and self.pitch_f > math.radians(2.0) and ds > 0.0:
+            if slip > 0.0 and (self.pitch_f - (getattr(self, 'rest_pitch', REST_PITCH) - REST_PITCH)) > math.radians(2.0) and ds > 0.0:
                 # climbing: the wheels spin a little, /odom overstates the distance (~6-7 %
                 # measured against ground truth on 4-9 deg ramps). Left uncorrected it shifts
                 # the map along the track, which becomes a sideways offset after a turn.
@@ -344,6 +367,9 @@ class PoseEstimator(Frames):
             dt_f = IMU_DT0
         self.pitch_f += (1.0 - math.exp(-dt_f / 0.316)) * (pitch - self.pitch_f)
         self.rock += (1.0 - math.exp(-dt_f / 0.650)) * (abs(msg.angular_velocity.y) - self.rock)
+        # fast rocking measure (view_switch direct): settles ~0.12 s after the body stops pitching
+        self.rock_fast = getattr(self, 'rock_fast', 0.0)
+        self.rock_fast += (1.0 - math.exp(-dt_f / 0.120)) * (abs(msg.angular_velocity.y) - self.rock_fast)
         self.gyro_y = abs(msg.angular_velocity.y)
         self.gyro_peak = max(self.gyro_y, math.exp(-dt_f / 1.094) * getattr(self, 'gyro_peak', 0.0))
         if self.get_parameter('imu_slip').value:
@@ -416,7 +442,7 @@ class PoseEstimator(Frames):
         when accelerating / braking). On the hill the ground itself is tilted, so the IMU
         says nothing about the angle between camera and ground: the rest value is used there.
         """
-        if not self.imu or abs(self.pitch_f) > math.radians(3.0):
+        if not self.imu or abs(self.pitch_f - (getattr(self, 'rest_pitch', REST_PITCH) - REST_PITCH)) > math.radians(3.0):
             return getattr(self, 'rest_pitch', REST_PITCH) + vision.MOUNT_PITCH
         # camera_pitch_source: 'hybrid' (lowpass, raw across fast changes), 'imu' (the raw sample at ts; follows braking / accelerating tilt but
         # also every IMU jitter), 'lowpass' (the filtered body pitch), 'rest' (the level-ground
@@ -583,8 +609,8 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer', 'local_endpoint_every', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'x_far_descent', 'x_far_slope', 'x_far_unsteady',
-                'deck_model', 'deck_xfar', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
+SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_deck_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_path_every', 'map_path_tiles', 'map_hill_elev', 'map_obs_layers', 'map_obs_pending_max_age', 'map_planning_layer', 'local_endpoint_every', 'use_path_map_node', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'deck_crest_deg', 'obstacle_detect', 'view_switch', 'x_far_flat', 'hill_far_height', 'hill_far_equiv', 'x_far_descent', 'x_far_climb', 'climb_up_len', 'x_far_slope', 'x_far_unsteady',
+                'deck_model', 'deck_xfar', 'deck_ramp_len_prior', 'deck_prior_near', 'deck_far_crossline', 'deck_far_connected', 'crest_up_view', 'descent_exit_guard', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 
 
@@ -618,5 +644,6 @@ def log_settings(node):
     dist = ','.join(f'{v:.4f}' for v in vision._DIST) or 'none'
     vals.append(f'calib={vision.CALIB_FILE or "none"} mount_pitch={vision.MOUNT_PITCH:.4f} '
                 f'mount_roll={vision.MOUNT_ROLL:.4f} cam_h={vision.CAM_H:.4f} fx={vision.FX:.1f} dist={dist} '
-                f'x_far={vision.X_FAR} y_half={vision.Y_HALF}')
+                f'x_far={vision.X_FAR} y_half={vision.Y_HALF} x_near={vision.X_NEAR} '
+                f'view_erode={vision.VIEW_ERODE}')
     node.get_logger().info(f'settings: {" ".join(vals)} code={code_version()}')

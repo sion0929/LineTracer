@@ -15,6 +15,8 @@ POSE_QOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=10, reliability=Rel
 TOPIC_FRAME = '/lf/perception/frame'
 TOPIC_POSE = '/lf/pose'
 TOPIC_PATCH = '/lf/map/patch'
+TOPIC_RAW_PATCH = '/lf/map/raw_patch'
+TOPIC_PATH_OCC = '/lf/path_map'
 TOPIC_MAP = '/lf/map'
 TOPIC_PATH = '/lf/path'
 TOPIC_LOCAL_PATH = '/lf/perception/local_path'

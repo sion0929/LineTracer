@@ -1,10 +1,10 @@
-# 인지 파트 현재 상태와 다음 할 일 (2026-11-29 오후 기준)
+# 인지 파트 현재 상태와 다음 할 일 (2026-11-30 기준)
 
 리드 세션(Claude)이 오토 컴팩트 전에 남기는 인수인계 문서다. 숫자의 근거와 표는 `docs/VERSIONS.md`에 있고, 여기는 요약과 할 일이다.
 
 ## 1. 기본값과 설정
 
-- **인지 기본값: V8-NearBlackhat640WideMap** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, 넓은 시야 0.31–1.3 m × ±0.8 m, 지도 가까운 쪽 우선 + 먼 선 3프레임 확인. 리뷰 권고로 **실물 첫날까지 동결**.
+- **인지 기본값: V10-NearBlackhat640HillPathMap** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, 넓은 시야 0.31–1.3 m × ±0.8 m, 근거리 우선 + 먼 선 3프레임 확인, 경사로 꼭대기 보호(`crest_guard`), **IMU 고도 언덕 선 보호(`map_hill_elev: true`)**, **정제 지도 + 5노드 `path_map_node` (`map_path_map: true`, `map_planning_layer: path`, `use_path_map_node: true`)**.
 - **실물 전용 설정 (`robot.yaml`에만 켬, 시뮬 `rule.yaml`은 끔):**
   - `rest_pitch_auto: true` — 출발 전 정지 동안 IMU 정지 피치·가속도 잔차 측정
   - `rest_pitch_track_m: 1.0` — 평지 주행 중 피치를 기준선으로 따라감(사용자 아이디어)
@@ -60,6 +60,15 @@
 - **`crest_guard`(옵션, 기본 꺼짐)**: 경사로 꼭대기에서 몸체가 이미 기운 프레임을 경사로 시야로 → tiles60 30맵 짝 비교 V8 14/30 → 25/30(p = 0.0034). 기본값 후보 1순위(팀 결정).
 - **`map_far_miss_keep 169` 폐루프**: `crest_guard` 위에서 50/60 대 51/60, 차이 없음 → 기본값에 넣지 않음.
 - **먼 시야 재현율 올리기**(합성 재현): 초점이 가장 민감(번짐 0.3 px 0.96, 0.7 px 0.61), 카메라 15 cm·6° 숙임이면 0.92(사각지대 0.33 m 유지), 1280 해상도는 효과 작음, 소프트웨어 선명화는 잡음에서 정밀도 0.35라 안 됨. 첫날 초점 확인 추가.
+
+## 3-3. V10 언덕 선 보호 · 정제 지도(path_map_node) · 병렬 검증 (2026-11-30)
+
+- **코드 수정**: `stage.py` `level_pitch()` 실물 정지 피치 오프셋 반영 및 `tipped(..., deck_deg=deck_crest_deg)`(`1.0°` 시뮬 / `1.2°` 실물) 평대 이탈 보호, 언덕 `terrain.line_mask_profile` 모양 필터 및 `VIEW_ERODE` 일관 적용, 미사용 BGR 왜곡보정 생략, `line_map.py` `map_hill_elev`(언덕/정상 선 보호 + 평지 경사로 옆 0.26–0.37 m 오검출 소급 제거 + 평대 `cobs >= 195` 승격 · 먼 선 2프레임 확인 · 연속 2프레임 미관측 시에만 삭제), `path_map.py` `scipy` 제거 + `clean(raw)` 전체 재현율 보존 + `near_prio` 바닥 다리 차단, `split/path_map_node.py` 5노드 분리.
+- **60회 24코어 CPU 로그 재현 (`experiments/eval/v10_hill_pathmap_eval.py`)**: `crest_tiles`(30회) 정밀도 `0.9786→0.9795`, 거짓 칸 `6508→6331`, 전체 재현율 `0.9268→0.9345`, 경사로 재현율 `0.8661→0.8757`, `gap>9cm` `11.9%→8.7%`; `coverage_val`(10회) 경사로 재현율 `0.9947→0.9993`, 전체 재현율 `0.9835→0.9870`, `gap>9cm` `5.8%→5.5%`; `split_v8c`(20회) 정밀도 `0.9659`, 재현율 `1.0000`, `gap>9cm` `3.7%→3.6%`.
+- **RTX 3090 GPU Isaac Sim 직결 (`experiments/isaac/direct_follower_client.py --split`)**: 데크 보호 뒤 `tile_014` 데크 앞길 RED `58→5 cm` (`54.10 s` 완주), `tile_036` 데크 앞길 RED `59→0 cm` (`FP 272→194`), `tile_005` `45.80 s` (`RED 0, FP 0`), `tile_058` `46.97 s` (`RED 8`), `official` **65.03 s** 완주 (S1 `0.23`, S2 `0.21 cm`, `13.0/14` ≤ 2 cm).
+- **판단 파트 전달 메모**: `planning/rule.py:30-37` `RulePlanner.prune()`에서 `lock[:-1] + pts`가 동일 연속 좌표를 만들 때 `ux=uy=0` (`0 <= 0`)으로 경로가 영구 동결됨(`tile_036` `8.86 m` 정지 원인). `tile_029` `4.62 m`는 데크 선 보완으로 코너 진입 속도가 빨라지며 U턴 출구 사각지대에 들어간 사례(권한 경계상 인지 파트 미수정).
+- **Gazebo 배속·병렬 런너**: `launch/{line_follower,split}.launch.py` `rtf:=...` (`fast_world_sdf`) + `experiments/eval/run_gazebo_parallel.sh` 추가 (실 Gazebo 기동은 호스트 docker 소켓 권한 제한으로 미실행).
+- **제어 파트 전달 메모**: `control/rule.py:53`의 `v_hill` 판정은 `abs(node.pitch_f)`를 직접 쓰므로 실물 정지 피치 오프셋(`rest_pitch`) 반영 검토 필요(권한 경계상 인지 파트에서는 미수정).
 
 ## 4. 다음 할 일 (우선순위)
 

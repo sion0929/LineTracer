@@ -1,0 +1,25 @@
+# V9 baseline overlay (for paired comparison against V10): map_hill_elev + path_map + path_map_node off
+follower_node:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    hill_blackhat: false
+    deck_crest_deg: 0.0
+    map_hill_elev: false
+    map_path_map: false
+    map_planning_layer: raw
+    use_path_map_node: false
+/**:
+  ros__parameters:
+    map_near_priority: true
+    map_near_margin: 0
+    map_far_confirm: 3
+    crest_guard: true
+    hill_blackhat: false
+    deck_crest_deg: 0.0
+    map_hill_elev: false
+    map_path_map: false
+    map_planning_layer: raw
+    use_path_map_node: false

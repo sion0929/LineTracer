@@ -1,7 +1,7 @@
 """CPU-side kinematics, track scoring and lockstep transport for Isaac Drive."""
 
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 import random
@@ -45,6 +45,16 @@ class DriveMap:
     ramps: list
     start: Pose
     clearance: float
+    decoys: list = field(default_factory=list)  # dead-end decoys for --replay-mode decoy
+    obstacles: tuple = ()     # boxes from the map JSON (visual only in the render; hits end the run)
+
+
+def _replay_perturb():
+    try:
+        from . import replay_perturb
+    except ImportError:  # run as a flat script from experiments/isaac
+        import replay_perturb
+    return replay_perturb
 
 
 def load_map(name):
@@ -66,13 +76,12 @@ def load_map(name):
         if source.suffix != ".json":
             raise ValueError("--map must be a JSON path or 'official'")
         data = json.loads(source.read_text())
-        if data.get("obstacles"):
-            raise ValueError("Isaac Drive supports line-only maps with zero obstacles")
     ramps = data.get("ramps", [data["ramp"]] if data.get("ramp") else [])
     x, y, z, _, _, yaw = data["start_pose"]
     start = Pose(x, y, z, ground_pitch(ramps, x, y, yaw), yaw)
     return DriveMap(source, data["centerline"], data["arc_m"], ramps, start,
-                    z - ground_height(ramps, x, y))
+                    z - ground_height(ramps, x, y), _replay_perturb().decoys_from_map(data),
+                    tuple(data.get("obstacles") or ()))
 
 
 def ground_height(ramps, x, y):
@@ -100,6 +109,16 @@ def ground_height(ramps, x, y):
 
 
 def ground_pitch(ramps, x, y, yaw):
+    if os.environ.get("ISAAC_PITCH_MODEL") == "two_contact":
+        caster_x = float(os.environ.get("ISAAC_CASTER_X", "-0.177"))
+        gap = float(os.environ.get("ISAAC_CASTER_GAP", "0.001"))
+        if not math.isfinite(caster_x) or caster_x >= 0 or not math.isfinite(gap):
+            raise ValueError("Two-contact pitch requires a finite negative caster X and a finite gap")
+        axle_height = ground_height(ramps, x, y)
+        caster_height = ground_height(ramps, x + caster_x * math.cos(yaw),
+                                      y + caster_x * math.sin(yaw))
+        # The caster bottom is gap higher in the body frame, so contact tips the nose up on flat ground.
+        return math.atan2(axle_height - caster_height + gap, -caster_x)
     # Centered 2 cm baseline blends the pitch at ramp breakpoints.
     dx, dy = 0.01 * math.cos(yaw), 0.01 * math.sin(yaw)
     return math.atan2(ground_height(ramps, x + dx, y + dy) -
@@ -149,7 +168,30 @@ class Score:
         self.complete = False
         self.history = []
 
+    box_hits = None
+    boxes = ()               # map obstacles; the robot (a 0.15 m disc round its base) must not touch them
+    ROBOT_R = 0.15
+
+    def hit_box(self, x, y):
+        for b in self.boxes:
+            bx, by, yaw = b["pose"][0], b["pose"][1], b["pose"][5]
+            c, s = math.cos(yaw), math.sin(yaw)
+            u, v = (x - bx) * c + (y - by) * s, -(x - bx) * s + (y - by) * c
+            du = max(0.0, abs(u) - b["size"][0] / 2)
+            dv = max(0.0, abs(v) - b["size"][1] / 2)
+            if math.hypot(du, dv) < self.ROBOT_R:
+                return b
+        return None
+
     def observe(self, now, x, y):
+        if self.boxes:
+            b = self.hit_box(x, y)
+            if b is not None:
+                # ISAAC_OBSTACLE_HIT=log (data collection): note the first contact and drive on
+                if os.environ.get("ISAAC_OBSTACLE_HIT", "end") == "log":
+                    self.box_hits.setdefault(b["name"], round(self.progress, 3))
+                else:
+                    return f"hit {b['name']} ({b.get('kind', 'box')}) at {self.progress:.2f}m"
         low, high = self.progress - 0.35, self.progress + 0.45
         first = max(0, bisect_left(self.arc, low) - 1)
         last = min(len(self.segments), bisect_left(self.arc, high))
@@ -189,15 +231,32 @@ class Score:
 class Replay:
     """Sample the ordered polyline at a fixed simulated speed."""
 
-    def __init__(self, score, ramps, clearance, speed):
+    def __init__(self, score, ramps, clearance, speed, mode="none", decoys=()):
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("Replay speed must be finite and positive")
         self.score = score
         self.ramps = ramps
         self.clearance = clearance
         self.speed = speed
+        self.mode = mode or "none"
+        # mode "none" (or a mode with nothing to act on) keeps the plain arc-length sampling
+        self.trajectory = _replay_perturb().build(
+            score.segments, score.arc, speed, self.mode, decoys, HZ)
+
+    def perturb_info(self):
+        """Mode and event times for result.json; None for the unperturbed replay."""
+        if self.mode == "none":
+            return None
+        if self.trajectory is None:
+            return dict(mode=self.mode, events=[], note="nothing to perturb on this map; plain replay")
+        return self.trajectory.info(HZ)
 
     def at_tick(self, tick):
+        if self.trajectory is not None:
+            samples = self.trajectory.samples
+            x, y, yaw, distance, _ = samples[min(tick, len(samples) - 1)]
+            z = self.clearance + ground_height(self.ramps, x, y)
+            return Pose(x, y, z, ground_pitch(self.ramps, x, y, yaw), yaw), distance
         arc = self.score.arc
         distance = min(tick * self.speed / HZ, arc[-1])
         i = min(bisect_right(arc, distance) - 1, len(arc) - 2)
@@ -212,7 +271,10 @@ class Replay:
         score = self.score
         now = tick / HZ
         score.progress = distance
-        score.history.append((now, pose.x, pose.y, distance, 0.0))
+        off = 0.0
+        if self.trajectory is not None:
+            off = self.trajectory.samples[min(tick, len(self.trajectory.samples) - 1)][4]
+        score.history.append((now, pose.x, pose.y, distance, off))
         if score.moved_at is None and distance > 0.02:
             score.moved_at = now
         if distance == score.arc[-1]:
@@ -321,7 +383,9 @@ def drive(peer, render, start, ramps, score, *, clearance=0.0, sample=None,
         if replay is not None:
             pose, next_distance = replay.at_tick(tick)
             if tick:
-                applied = Command((next_distance - distance) / DT,
+                moved = (math.hypot(pose.x - previous.x, pose.y - previous.y)
+                         if replay.trajectory is not None else next_distance - distance)
+                applied = Command(moved / DT,
                                   math.remainder(pose.yaw - previous.yaw, math.tau) / DT)
             distance = next_distance
             if tick == 0:

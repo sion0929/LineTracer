@@ -240,12 +240,12 @@ IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. �
 - 언덕 정상 평지 시야(위 7장) 판정
 - V0와 V1의 Jetson 30 Hz 실측, 실물 카메라 측정
 
-## 9. raw_map과 path_map (선택 기능, 기본 꺼짐)
+## 9. raw_map과 path_map (V10 기본 켜짐 + `path_map_node`)
 
-인지는 지도를 두 장으로 넘길 수 있다. 기본값은 예전과 똑같이 raw 한 장이다(`map_path_map: false`).
+인지는 지도를 두 장으로 넘긴다. **V10-NearBlackhat640HillPathMap (2026-11-30)부터 `config/rule.yaml`과 `config/robot.yaml` 기본값으로 켜져 있다** (`map_path_map: true`, `map_planning_layer: path`, `map_hill_elev: true`, `use_path_map_node: true`).
 
-- **raw_map** = `map.grid`. 카메라가 쓴 그대로의 선. 오검출, 끊김, 낱개 점이 섞여 있다.
-- **path_map** = `map.path` (0/255). raw를 정리하고(낱개 점 1칸 제거) 끊긴 곳을 이은 선. raw 선은 낱개 점 말고는 절대 잃지 않는다. 이어 주는 조건: 12 cm 이하 틈, 양쪽 끝의 방향이 서로를 향함(35도 이내). 옆으로 어긋난 선, 20 cm 틈은 잇지 않는다. 지도가 바뀌면 바뀐 곳 주변(타일 128칸 + 40칸 여유)만 바로 다시 만든다. 한 프레임 약 6 ms (실측: 인지 로그 재생 평균 6.3-6.6 ms, 최대 25 ms).
+- **raw_map** = `map.grid`. 카메라가 쓴 그대로의 선. 오검출, 끊김, 낱개 점이 섞여 있다(`map_hill_elev: true`일 때 언덕/정상 선을 평지 미관측으로부터 보호하고 경사로 옆 0.26–0.37 m 오검출을 소급 제거).
+- **path_map** = `map.path` (0/255). raw를 정리하고(낱개 1칸 점만 제거해 재현율 손실 0) 끊긴 곳을 이은 선(`scipy` 미의존 순수 NumPy + 비트 연산 세선화). 이어 주는 조건: 12 cm 이하 틈, 양쪽 끝의 방향이 서로를 향함(35도 이내). 옆으로 어긋난 선·20 cm 틈·가까이서 빈 바닥으로 확인된 자리(`near_prio`)는 잇지 않는다. 지도가 바뀌면 바뀐 타일 주변(128칸 + 40칸 여유)만 바로 다시 만든다.
 - **칸 상태** `map.path_state` (또는 `map.path_state_at(x, y)`):
 
 | 값 | 뜻 | 판단이 할 일 |
@@ -257,10 +257,27 @@ IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. �
 
 - **신뢰도**: `map.conf`(그 칸을 쓴 관측의 신뢰도, 가까이서 본 것이 높다)를 그대로 쓴다. `path_confidence(x, y)`는 선 칸이면 conf/255, 이은 칸이면 100/255 고정, 선이 아니면 0.
 - **읽기 함수**: `path_hit`, `path_snap`, `path_trace`, `path_state_at`, `path_confidence`. raw용 `hit/snap/trace/confidence`와 이름과 인자가 같다.
-- **파라미터** (둘 다 `-p follower_node:키:=값`, 분리 모드는 map_node/planning_node 양쪽에):
-  - `map_path_map` (기본 false): path 층을 만든다.
-  - `map_planning_layer` (기본 `raw`): `path`로 하면 기존 `hit/snap/trace/confidence`가 path를 읽는다. 판단 코드는 그대로 둬도 된다(`map_path_map: true` 필요).
-- **분리 모드**: 메시지는 그대로다. planning_node의 거울 지도가 받은 grid/seen/conf 패치로 같은 코드를 돌려 path를 스스로 다시 만든다 (`test_path_map_layer.py`가 단일 노드와 같음을 검사).
+- **파라미터** (`-p follower_node:키:=값`, 분리 모드는 공용 yaml을 모든 노드에 전달):
+  - `map_hill_elev` (기본 true): IMU 고도(`elev`)로 언덕/정상 선 보호 및 경사로 옆 오검출 소급 제거.
+  - `map_path_map` (기본 true): path 층을 만든다.
+  - `map_planning_layer` (기본 `path`): `path`로 하면 기존 `hit/snap/trace/confidence`가 path를 읽는다. 판단 코드는 그대로 둬도 된다(`map_path_map: true` 필요).
+  - `use_path_map_node` (기본 true): 분리 모드에서 정제를 전용 `path_map_node`가 맡는다.
+- **분리 모드 (5노드)**: `map_node`는 `raw_map`만 갱신해 `/lf/map/raw_patch`로 보내고, `path_map_node`가 정제·틈 잇기를 마친 뒤 `/lf/map/patch`에 담아 `planning_node`에 넘긴다. `planning_node`는 무거운 정제 계산 없이 패치를 그대로 받아 `hit/snap/trace/confidence`로 정제된 지도를 읽는다 (`test_path_map_node.py`로 단일/분리 동치 검사).
+
+### 선택 확장 `map_obs_layers`
+
+`map_obs_layers: true`로 생성한 raw `LineMap`에서 아래 함수를 odom 좌표로 읽을 수 있다. 기본값은 `false`다.
+
+| 함수 | 반환값 |
+|---|---|
+| `source(x, y)` | 마지막으로 채택한 선 관측의 카메라 상태. 0 없음, 1 평지, 2 오르막, 3 꼭대기, 4 내리막 |
+| `observation_age(x, y)` | 마지막으로 채택한 선 관측 이후 지도 갱신 횟수. 최대 127, 관측 정보가 없으면 `None` |
+| `observation_hits(x, y)` | 현재 raw 선이 유지되는 동안 채택한 양성 관측 횟수. 최대 255, 관측 정보가 없으면 0 |
+| `certainty(x, y)` | 관측 거리 기반 `conf`에 관측 횟수와 최신성을 반영한 0–1 점수. 관측 정보가 없으면 0. log-odds 모드에서는 posterior를 사용 |
+| `pending(x, y)` | 원거리 확인을 기다리는 연속 관측 횟수. 대기 후보가 없으면 0 |
+| `pending_age(x, y)` | 유효한 대기 후보를 마지막으로 본 뒤의 지도 갱신 횟수. 후보가 없으면 `None` |
+
+판단은 위 함수로 읽는다. 내리막 프레임이 해당 칸을 다시 확인하지 않으면 마지막 꼭대기 관측의 `source=3`이 유지되고 나이만 증가한다. 해당 선이 지워지면 관측 정보도 초기화된다. `pending()`과 `pending_age()`는 마지막 양성 관측 이후 `map_obs_pending_max_age`회를 넘긴 후보를 숨긴다. 기본값 0은 `map_far_confirm`을 따르며 최대 127회다. 내부 원거리 확인 카운터는 기존 지도 갱신 규칙을 따른다. 이 확장은 오프라인 재생과 단일 프로세스에서 사용할 수 있고, 분리 기동에서는 `map_node` 내부에서만 기록한다. 인코딩, 점수 공식, 분리 노드 전송 제안은 [관측 층 보고서](../experiments/reports/map_obs_layers.md)에 있다.
 
 ## 10. 지역 끝점 (local endpoint, 이름 잠정)
 
@@ -276,3 +293,4 @@ IMU 피치로 언덕을 알아채고 카메라를 믿는 거리를 줄인다. �
 - 단일 노드: `local_endpoint_every = N`(프레임)마다 `node.local_path`(점 목록), `node.local_end`, `node.local_kind`가 갱신된다.
 - 분리 모드: `map_node`가 N 프레임마다 방금 적용한 프레임의 자세로 계산해 `/lf/perception/local_path`(`nav_msgs/msg/Path`, frame_id `odom`, stamp = 프레임)와 `/lf/perception/local_end`(`std_msgs/msg/String`, 예: `unseen 1.84` = kind + 길이 m)를 낸다.
 - 파라미터 `local_endpoint_every` 기본 0 = 꺼짐(동작·시간 변화 없음). 켤 때 5를 권한다(검증 지도 재생에서 호출당 평균 5.4 ms, 최대 18 ms).
+- 주의(2026-12-01, Isaac 이탈 48건 재생): U턴 직후 다음 호가 시야에 한 번도 안 들어온 경우(유형 A)에도 대부분 `ends`로 나오고 `unseen`은 드물다. 정상 주행 중에도 `unseen`이 자주 나온다. `kind`만으로 곡선 예측을 켜지 말 것.

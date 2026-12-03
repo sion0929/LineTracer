@@ -129,9 +129,12 @@ def ground_to_image_h(x, y, z, theta):
 
 def bev_profile(gray, theta, prof, x_max=V.X_FAR):
     """BEV (same grid as vision.bev_warp) of the surface z = prof(x); returns (bev, valid)."""
-    z = prof(_XS)
+    return _remap_profile_rows(gray, theta, _XS, prof(_XS), x_max)
+
+
+def _remap_profile_rows(gray, theta, xs, z, x_max):
     c, s = math.cos(theta), math.sin(theta)
-    xc = _XS - V.CAM_X
+    xc = xs - V.CAM_X
     h = V.CAM_H - z
     zc = xc * c - h * s                                     # (BH,)
     vv = V.CY + V.FX * (xc * s + h * c) / zc
@@ -144,22 +147,65 @@ def bev_profile(gray, theta, prof, x_max=V.X_FAR):
         map_y = np.repeat(vv[:, None], V.BW, axis=1).astype(np.float32)
     bev = cv2.remap(gray, map_x, map_y, cv2.INTER_LINEAR, borderValue=0)
     valid = ((map_x >= 0) & (map_x <= V.W - 1) & (map_y >= 0) & (map_y <= V.H - 1)
-             & (zc[:, None] > 0.05) & (_XS[:, None] <= x_max))
+              & (zc[:, None] > 0.05) & (xs[:, None] <= x_max))
     return bev, (valid * 255).astype(np.uint8)
 
 
-def line_mask_profile(gray, theta, prof, x_max=V.X_FAR, thresh_cap=125.0, blackhat=None):
+def line_mask_profile(gray, theta, prof, x_max=V.X_FAR, thresh_cap=125.0, blackhat=None, *,
+                      body_pitch=None):
     """Line mask on the terrain-profile BEV. blackhat: None = the global threshold (V0-V7 hill
     path), or a dict of vision.blackhat_bev arguments to use the same local-contrast test as on the
     plane (rule.method blackhat + hill_blackhat)."""
-    bev, valid = bev_profile(gray, theta, prof, x_max)
+    if body_pitch is None:
+        bev, valid = bev_profile(gray, theta, prof, x_max)
+    else:
+        # Keep BEV distances horizontal while projecting through the tilted camera.
+        cp, sp = math.cos(body_pitch), math.sin(body_pitch)
+        z = prof(_XS)
+        x_body, z_body = _XS * cp + z * sp, -_XS * sp + z * cp
+        u, v = ground_to_image_h(x_body[:, None], _YS[None, :], z_body[:, None], theta)
+        mx = u.astype(np.float32)
+        my = np.broadcast_to(v, mx.shape).astype(np.float32)
+        bev = cv2.remap(gray, mx, my, cv2.INTER_LINEAR, borderValue=0)
+        depth = (x_body - V.CAM_X) * math.cos(theta) - (V.CAM_H - z_body) * math.sin(theta)
+        ok = ((mx >= 0) & (mx <= V.W - 1) & (my >= 0) & (my <= V.H - 1)
+              & (depth[:, None] > .05) & (_XS[:, None] <= x_max))
+        valid = np.uint8(ok) * 255
+    return _profile_mask(bev, valid, thresh_cap, blackhat)
+
+
+def _profile_mask(bev, valid, thresh_cap, blackhat):
     seen = valid > 0
     if not seen.any():
-        return np.zeros((V.BH, V.BW), np.uint8), valid
+        return np.zeros_like(valid), valid
     if blackhat is not None:
+        if V.VIEW_ERODE > 0:
+            valid = cv2.erode(valid, np.ones((V.VIEW_ERODE, V.VIEW_ERODE), np.uint8), borderValue=0)
+        if not (valid > 0).any():
+            return np.zeros_like(valid), valid
         return V.blackhat_bev(bev, valid, **blackhat), valid
     t = min(thresh_cap, 0.62 * float(np.median(bev[seen])))
     return ((bev < t) & seen).astype(np.uint8) * 255, valid
+
+
+def line_mask_profile_pair(gray, theta, prior, legacy, x_max=V.X_FAR, *, blackhat=None):
+    """Two exact full-image masks using one common warp and only changed rows.
+
+    The median threshold and morphology must still see each complete profile.
+    In particular, a near crop would change the threshold and seam behavior.
+    """
+    a, b = prior(_XS), legacy(_XS)
+    bev, valid = _remap_profile_rows(gray, theta, _XS, b, x_max)
+    changed = a != b
+    if changed.any():
+        patch, support = _remap_profile_rows(gray, theta, _XS[changed], a[changed], x_max)
+        alternate, alternate_valid = bev.copy(), valid.copy()
+        alternate[changed], alternate_valid[changed] = patch, support
+        near = _profile_mask(alternate, alternate_valid, 125., blackhat)
+    else:
+        near = None
+    mid = _profile_mask(bev, valid, 125., blackhat)
+    return (mid if near is None else near), mid
 
 
 def calibrate(p, near_x=0.45, min_near=4):

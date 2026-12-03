@@ -34,6 +34,7 @@ setup(
         # split mode (docs/architecture/NODE_SPLIT.md, launch/split.launch.py)
         'perception_node = line_follower.split.perception_node:main',
         'map_node = line_follower.split.map_node:main',
+        'path_map_node = line_follower.split.path_map_node:main',
         'planning_node = line_follower.split.planning_node:main',
         'control_node = line_follower.split.control_node:main',
         # real robot (experiments/jetson/robot.launch.py, docs/REAL_ROBOT_SETUP.md)

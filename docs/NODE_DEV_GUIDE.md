@@ -8,19 +8,22 @@
 
 | 노드 | 담당 | 지금 들어 있는 것 | 실행 이름 |
 |---|---|---|---|
-| 인지 `perception_node` | 인지 | 상태 추정(odom + IMU, 언덕 보정) + 선 검출 + BEV 투영 + 언덕 시야(V3) | `ros2 run line_follower perception_node` |
-| 지도 `map_node` | 인지 | `LineMap` 누적, 패치 발행 | `ros2 run line_follower map_node` |
-| 판단 `planning_node` | **판단 팀** | 더미 = 지금 `RulePlanner` | `ros2 run line_follower planning_node` |
+| 인지 `perception_node` | 인지 | 상태 추정(odom + IMU, 언덕 보정) + 선 검출 + BEV 투영 + 언덕 시야 | `ros2 run line_follower perception_node` |
+| 지도 `map_node` | 인지 | `raw_map`(`LineMap`) 누적, 원시 패치 발행 | `ros2 run line_follower map_node` |
+| 정제 지도 `path_map_node` | 인지 | `raw_map` 정제·틈 잇기(`path_map`), 정제 패치·`/lf/path_map` 발행 (`use_path_map_node: true`일 때 기동) | `ros2 run line_follower path_map_node` |
+| 판단 `planning_node` | **판단 팀** | 더미 = 지금 `RulePlanner` (정제된 `/lf/map/patch` 사용) | `ros2 run line_follower planning_node` |
 | 제어 `control_node` | **제어 팀** | 더미 = 지금 pure pursuit + PID, 결승 정지, 길 잃으면 탐색 | `ros2 run line_follower control_node` |
 
 ## 2. 토픽 계약 (바꾸려면 세 팀이 합의)
 
 | 토픽 | 메시지 | 보내는 쪽 → 받는 쪽 | 주기 | 내용 |
 |---|---|---|---|---|
-| `/lf/perception/frame` | `PerceptionFrame` | 인지 → 지도 | 카메라마다 (30 Hz) | 촬영 시각·자세, 언덕 상태, BEV 선/유효 마스크 |
+| `/lf/perception/frame` | `PerceptionFrame` | 인지 → 지도 | 카메라마다 (30 Hz) | 촬영 시각·자세, 언덕 상태, 고도 `elev`, BEV 선/유효 마스크 |
 | `/lf/pose` | `LfPose` | 인지 → 모두 | odom마다 | odom 자세 `x, y, yaw`, 누적 거리 `travel`, 피치, 높이, 언덕 상태 `slope` |
-| `/lf/map/patch` | `LineMapPatch` | 지도 → 판단 | 프레임마다 + 1초마다 전체 | 이번 프레임에 바뀐 지도 사각형(선 `grid`, 본 곳 `seen`, 신뢰도 `conf`) |
-| `/lf/map` | `nav_msgs/OccupancyGrid` | 지도 → rviz | 2 Hz | 로봇 주변 4 m × 4 m, 1 cm (보기용) |
+| `/lf/map/raw_patch` | `LineMapPatch` | 지도 → 정제 지도 | 프레임마다 + 1초마다 전체 | `use_path_map_node: true`일 때 원시 `grid`/`seen`/`conf` 패치 |
+| `/lf/map/patch` | `LineMapPatch` | 지도(또는 정제 지도) → 판단 | 프레임마다 + 1초마다 전체 | 이번 프레임에 바뀐 지도 사각형(`use_path_map_node: true`이면 정제된 `path_map` + `path_state`) |
+| `/lf/map` | `nav_msgs/OccupancyGrid` | 지도 → rviz | 2 Hz | 로봇 주변 4 m × 4 m, 1 cm (원시 지도 보기용) |
+| `/lf/path_map` | `nav_msgs/OccupancyGrid` | 정제 지도 → rviz | 2 Hz | 로봇 주변 4 m × 4 m, 1 cm (정제 지도 보기용) |
 | `/lf/path` | `LinePath` | 판단 → 제어 | 패치마다 | odom 점 목록(가까운 점부터 약 2 cm), 끝 상태 `open`/`t`/`len`, 결승 T 위치 |
 | `/cmd_vel` | `geometry_msgs/Twist` | 제어 → 로봇 | 50 Hz | 속도 명령 |
 
@@ -37,7 +40,7 @@ ros2 run <내 패키지> <내 판단 노드>      # /lf/map/patch + /lf/pose 받
 ros2 launch line_follower split.launch.py control:=none
 ```
 
-- 파라미터: launch가 `config/rule.yaml`의 `follower_node:` 절을 네 노드 모두에 준다. 내 노드 파라미터는 내 yaml로 따로 준다.
+- 파라미터: launch가 `config/rule.yaml`의 `follower_node:` 절을 기동되는 모든 노드(`use_path_map_node: true`이면 5노드)에 준다. 내 노드 파라미터는 내 yaml로 따로 준다.
 - 출발 20초 지연 규칙은 launch가 지킨다. 시뮬 `split.launch.py`는 `start_delay`. 실물 `robot.launch.py`는 `start_after`(기본 20 s): 판단·제어 노드는 20 s에 뜨고, 인지·지도 노드는 2 s(`start_delay`)에 떠서 정지 중 IMU 피치를 잰다. 자기 제어 노드를 쓸 때도 `/cmd_vel`을 내는 노드는 20 s 뒤에 띄운다(2026-11-28 변경).
 - 지도 사본 만들기(판단, Python): `line_follower.split.codec.paste_patch(line_map, patch)`로 패치를 붙이면 지도 노드와 칸 하나까지 같은 `LineMap`이 생긴다. `LineMap`의 `hit / snap / trace / confidence`를 그대로 쓸 수 있다. 예시는 `line_follower/split/planning_node.py`.
 - C++ 노드도 된다. 메시지를 구독해 `grid`(행 우선, `rows × cols` 바이트)를 자기 배열에 붙이면 된다.
@@ -48,7 +51,8 @@ ros2 launch line_follower split.launch.py control:=none
 |---|---|
 | 판단 | 인지 로그(`experiments/planning_logs/`, `docs/PERCEPTION_LOG.md`)를 `LineMap`으로 다시 쌓아 내 판단을 주행 없이 돌린다(`experiments/eval/log_filter_eval.py`의 `rebuild` 참고). 정답 경로는 맵 JSON의 `centerline` |
 | 제어 | `/lf/path`를 녹화한 bag이나 직선·원호 경로를 직접 발행해 추종 오차를 잰다 |
-| 공통 | Isaac: `bash experiments/isaac/run_isaac_drive.sh --run-split --map official --out <폴더>` (먼저 컨테이너 `/ws`에서 `colcon build --packages-up-to line_follower`), 채점은 `python3 experiments/eval/isaac_sections.py <배치 폴더>` |
+| 공통 | Isaac: `bash experiments/isaac/run_isaac_drive.sh --run-split --map official --out <폴더>` (먼저 컨테이너 `/ws`에서 `colcon build --packages-up-to line_follower`), 채점은 `python3 experiments/eval/isaac_sections.py <배치 폴더>`. 호스트 단독 GPU 테스트는 `experiments/isaac/direct_follower_client.py --split` 참고 |
+| Gazebo 가속·병렬 | `ros2 launch line_follower split.launch.py rtf:=4.0` (`rtf:=0` 무제한 배속, 원본 `.sdf` 불변), 병렬 워커는 `experiments/eval/run_gazebo_parallel.sh --jobs 4 --runs 8 --rtf 0 --out <폴더>` |
 
 ## 5. 처리 시간
 

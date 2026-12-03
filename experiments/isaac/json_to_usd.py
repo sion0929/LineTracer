@@ -167,8 +167,9 @@ def rotated_ramp(stage, index, ramp, color):
 
 def generated(stage, source, reference_line=None):
     data = json.loads(source.read_text())
-    if data["obstacles"]:
-        raise ValueError("Line-only scene conversion requires zero obstacles")
+    for index, ob in enumerate(data.get("obstacles") or ()):
+        # boxes are visual only (the drive is kinematic): drive_core.Score ends the run on contact
+        box(stage, f"/World/Track/Obstacle_{index}", ob["size"], ob["pose"], ob["rgba"])
     if reference_line is not None:
         line(stage, reference_line)
     if not math.isclose(data["line_lift_m"], LINE_LIFT):

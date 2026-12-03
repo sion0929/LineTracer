@@ -8,6 +8,7 @@ Usage: run_isaac_drive.sh --map official|JSON --out DIR [--run-user|--run-split|
                           [--replay-speed V] [--profile-overlay YAML] [renderer options]
 Environment: ISAAC_HOME, LAB_NAME, ROS_DOMAIN_ID (90–109), ISAAC_HOST, ISAAC_BIND,
 ISAAC_HOLD (wall periods per sim tick, default 1), ISAAC_X_FAR / ISAAC_Y_HALF (camera BEV range / half width [m], default 1.3 / 0.8), ISAAC_FOLLOWER_ARGS (extra ROS args for the follower, e.g. "-p perception:=depth -p depth.model_path:=/ws/...onnx").
+LF_CONTROL_LOG (optional container path, e.g. /ws/experiments/results/my_run/closed_loop; default off).
 Use --run-user for a follower with no Gazebo truth logger.
 Use --run-split for the same follower as four nodes (perception, map, planning, control;
 docs/architecture/NODE_SPLIT.md). It needs line_follower_interfaces built in /ws/install.
@@ -153,6 +154,8 @@ if [[ $1 == map_dump ]]; then
     relay_args+=(--map-dump)
     setsid python3 experiments/isaac/run_map_dump.py $FOLLOWER_ARGS &
 elif [[ $1 == run_user ]]; then
+    # control_external (C++ local_path_controller, LinePath/LfPose messages) needs /ws/install
+    [[ -f install/setup.bash ]] && source install/setup.bash
     setsid python3 experiments/user_base/run_user.py $FOLLOWER_ARGS &
 elif [[ $1 == run_split ]]; then
     # the split nodes talk over line_follower_interfaces messages (built in /ws/install)
@@ -163,6 +166,13 @@ else
 fi
 follower=$!
 children+=("$follower")
+# LF_BAG (optional container path): record the command and the planning topics with ros2 bag
+# (/lf/local_path = the local path from judge; /lf/path and /lf/pose appear only when a node publishes them)
+if [[ -n ${LF_BAG:-} ]]; then
+    [[ -f install/setup.bash ]] && source install/setup.bash
+    setsid ros2 bag record -o "$LF_BAG" /clock /cmd_vel /odom /lf/path /lf/pose /lf/local_path >/dev/null 2>&1 &
+    children+=("$!")
+fi
 setsid python3 experiments/isaac/isaac_relay.py --host "$2" --port "$3" --startup-seconds "${ISAAC_STARTUP_SECONDS:-900}" "${relay_args[@]}" &
 relay=$!
 children+=("$relay")
@@ -198,6 +208,7 @@ exit "$status"
 plog=
 if [[ ${ISAAC_PERCEPTION_LOG:-1} != 0 && $out == "$root"/* ]]; then plog=/ws/${out#"$root"/}/perception_log; fi
 docker_args=(docker exec -i -e "LAB_NAME=$lab" -e "ROS_DOMAIN_ID=$domain" -e "FOLLOWER_ARGS=${ISAAC_FOLLOWER_ARGS:-}" -e "ISAAC_HOLD=${ISAAC_HOLD:-1}" -e "LF_PERCEPTION_LOG=$plog"
+    -e "LF_CONTROL_LOG=${LF_CONTROL_LOG:-}" -e "LF_BAG=${LF_BAG:-}"
     -e "ISAAC_STARTUP_SECONDS=${ISAAC_STARTUP_SECONDS:-900}" -e "ISAAC_X_FAR=${ISAAC_X_FAR:-1.3}" -e "ISAAC_Y_HALF=${ISAAC_Y_HALF:-0.8}" -e "ISAAC_X_NEAR=${ISAAC_X_NEAR:-0.31}" -e "ISAAC_VIEW_ERODE=${ISAAC_VIEW_ERODE:-7}"
     -e "ISAAC_DUMP_DIR=$dump_dir"
     -e ROS2CLI_NO_DAEMON=1 "$lab" bash -c "exec 3<&0

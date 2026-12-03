@@ -75,3 +75,10 @@ follower_node:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
+    # V10-NearBlackhat640HillPathMap (2026-11-30): preserve hill/deck lines via IMU elevation,
+    # clear flat-only ramp-side false cells, and hand planning the refined path_map (via path_map_node in split mode).
+    map_hill_elev: true
+    deck_crest_deg: 1.2
+    map_path_map: false        # 2026-12-01: planning (judge) reads the raw map; path_map read by planning was 45/59 vs 50/59, and saves Jetson time
+    map_planning_layer: raw
+    use_path_map_node: false

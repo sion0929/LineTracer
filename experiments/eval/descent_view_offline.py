@@ -31,23 +31,24 @@ from line_follower import terrain, vision  # noqa: E402
 DATA = Path('/home/rvlab/isaac_datasets/26_robotprogramming/decoy1000')
 SUITES = ROOT / 'experiments/worlds/suites'
 REST = math.radians(0.33)
-BANDS = [(0.31, 0.5), (0.5, 0.7), (0.7, 0.9), (0.9, 1.1), (1.1, 1.3)]
+BANDS = [(0.31, 0.36), (0.36, 0.5), (0.5, 0.7), (0.7, 0.9), (0.9, 1.1), (1.1, 1.3)]
 BH = dict(kernel=9, min_diff=30.0, rel=0.25)
 
 
-def frames(limit):
+def frames(limit, climb=False, *, data=DATA, suites=SUITES, splits=('val', 'train')):
     out = []
-    for split in ('val', 'train'):
-        for d in sorted((DATA / split).iterdir()):
+    for split in splits:
+        for d in sorted((data / split).iterdir()):
             if not d.is_dir():
                 continue
-            meta = SUITES / f'decoy1000_{split}' / 'maps' / f'{d.name}.json'
+            meta = suites / f'decoy1000_{split}' / 'maps' / f'{d.name}.json'
             if not meta.exists():
                 continue
             for f in sorted(d.glob('*.npz')):
                 M = np.load(f)['world_from_usd_camera']
                 fwd = -np.asarray(M)[:3, 2]
-                if math.degrees(math.asin(max(-1.0, min(1.0, fwd[2])))) < -3.0:
+                deg = math.degrees(math.asin(max(-1.0, min(1.0, fwd[2]))))
+                if (deg > 3.0) if climb else (deg < -3.0):
                     out.append((f, meta))
             if len(out) >= limit:
                 return out[:limit]
@@ -66,7 +67,8 @@ def pose_of(M):
 
 
 def score(pred, gt, valid, tol):
-    k = np.ones((2 * tol + 1, 2 * tol + 1), np.uint8)
+    d = np.arange(-tol, tol + 1) ** 2
+    k = np.uint8(np.add.outer(d, d) <= tol ** 2)
     p = (pred > 0) & valid
     g = gt & valid
     gd = cv2.dilate(g.astype(np.uint8), k) > 0
@@ -77,10 +79,18 @@ def score(pred, gt, valid, tol):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--max-frames', type=int, default=300)
+    ap.add_argument('--data', type=Path, default=DATA)
+    ap.add_argument('--suites', type=Path, default=SUITES)
+    ap.add_argument('--split', choices=('train', 'val', 'test'), action='append')
     ap.add_argument('--tol', type=int, default=1, help='match tolerance in cells (1 = 5 mm, 4 = 2 cm)')
+    ap.add_argument('--climb', action='store_true', help='climbing frames (pitch > +3 deg) instead of descents')
     ap.add_argument('--small', action='store_true', help='smaller model errors: height +-0.5 cm, pitch +-0.25 deg')
     a = ap.parse_args()
-    fl = frames(a.max_frames)
+    splits = a.split or ('val', 'train')
+    fl = frames(a.max_frames, a.climb, data=a.data, suites=a.suites, splits=splits)
+    if not fl:
+        ap.error('no matching camera frames and map JSONs')
+    cv2.setNumThreads(1)
     xs = [0.36, 0.5, 0.7, 0.9, 1.1, 1.3]
     errs = [('true', 0.0, 0.0), ('height +1 cm', 0.01, 0.0), ('height -1 cm', -0.01, 0.0),
             ('pitch +0.5 deg', 0.0, 0.5), ('pitch -0.5 deg', 0.0, -0.5)]
@@ -90,7 +100,7 @@ def main():
     dets = [('threshold', None), ('black-hat', BH)]
     rows, cols = np.mgrid[0:vision.BH, 0:vision.BW]
     xr, yr = vision.bev_to_robot(cols + 0.0, rows + 0.0)
-    xrow = vision.X_FAR - np.arange(vision.BH) * vision.RES
+    xrow = np.round(vision.X_FAR - np.arange(vision.BH) * vision.RES, 8)
     tot = {}
     rasters = {}
     for f, meta in fl:
@@ -122,7 +132,7 @@ def main():
                         sc = score(line, gt, v, a.tol)
                         t = tot.setdefault((en, dn, xf, k), [0, 0, 0, 0])
                         tot[(en, dn, xf, k)] = [p + q for p, q in zip(t, sc)]
-    print(f'{len(fl)} Isaac descent frames (val + train), match tolerance {a.tol} cells ({a.tol * 5} mm). '
+    print(f'{len(fl)} Isaac {"climb" if a.climb else "descent"} frames ({" + ".join(splits)}), match tolerance {a.tol} cells ({a.tol * 5} mm). '
           'precision / recall per band (empty: beyond the view)')
     print('| model error | detector | view | ' + ' | '.join(f'{lo}-{hi} m' for lo, hi in BANDS) + ' |')
     print('|---|---|---|' + '---|' * len(BANDS))

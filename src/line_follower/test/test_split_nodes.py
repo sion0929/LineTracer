@@ -218,3 +218,33 @@ def test_params_follower_section_reaches_every_node():
     out = to_all_nodes(data)
     assert out['/**']['ros__parameters'] == {'use_sim_time': True, 'v_max': 0.25, 'perception': 'rule'}
     assert out['other'] == {'ros__parameters': {'a': 1}} and 'follower_node' not in out
+
+
+def test_fast_world_sdf_scales_update_rate_and_leaves_original_untouched(tmp_path):
+    import hashlib
+    import os
+
+    from line_follower.split.params import fast_world_sdf
+
+    sdf_path = os.path.abspath(os.path.join(
+        os.path.dirname(__file__), '..', 'worlds', 'line_track.sdf'))
+    before = open(sdf_path, 'rb').read()
+    digest = hashlib.sha256(before).hexdigest()
+
+    assert fast_world_sdf(sdf_path, 1.0) == str(sdf_path)
+
+    uncapped = fast_world_sdf(sdf_path, 0.0, out_dir=str(tmp_path))
+    assert uncapped != str(sdf_path)
+    uncapped_text = open(uncapped).read()
+    assert '<real_time_factor>0.0</real_time_factor>' in uncapped_text
+    assert '<real_time_update_rate>0</real_time_update_rate>' in uncapped_text
+
+    fast = fast_world_sdf(sdf_path, 4.0, out_dir=str(tmp_path))
+    assert fast != str(sdf_path)
+    fast_text = open(fast).read()
+    assert '<real_time_factor>4.0</real_time_factor>' in fast_text
+    assert '<real_time_update_rate>1000</real_time_update_rate>' in fast_text
+
+    after = open(sdf_path, 'rb').read()
+    assert after == before
+    assert hashlib.sha256(after).hexdigest() == digest

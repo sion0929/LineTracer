@@ -1,6 +1,6 @@
 """Real robot, one line (rule R3): camera + base + line follower; the robot moves 20 s after launch.
 
-    ros2 launch line_follower robot.launch.py [mode:=single|split] [camera:=true] [base:=true]
+    ros2 launch line_follower robot.launch.py [mode:=single|split] [control:=python|cpp] [camera:=true] [base:=true]
                                               [start_after:=20.0] [start_delay:=2.0] [params_file:=<robot.yaml>]
                                               [extra_params:=<a.yaml>,<b.yaml>]
 
@@ -8,12 +8,14 @@
                 params_file REPLACES robot.yaml - a partial file there silently falls back to the
                 node defaults (threshold line test, v_max 0.25).
 
+- control:=cpp  runs the C++ local_path_controller with config/local_cpp.yaml overlaid (instead of Python control).
 - camera:=true  starts our CSI camera node (line_follower csi_camera: IMX219 1640x1232@30 -> 640x480),
                 exposure fixed at exposure_ns (8.33 ms, 0 = auto).
 - base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
                 /odom, /imu, /cmd_vel over the OpenCR) when the package is installed; otherwise a
                 warning and the base must be started by hand.
-- mode:=split   runs the four split nodes (docs/NODE_DEV_GUIDE.md) instead of follower_node.
+- mode:=split   runs the split nodes (4 nodes, or 5 with use_path_map_node true; docs/NODE_DEV_GUIDE.md)
+                instead of follower_node.
 - dds_profile: a Fast DDS profile with a 16 MB shared-memory segment (config/fastdds_shm.xml) is set
                 for every node unless FASTRTPS_DEFAULT_PROFILES_FILE is already set; '' turns it off.
                 Without it the four-node mode lost a third of the camera frames on the Jetson.
@@ -65,9 +67,9 @@ def _nodes(context):
     # estimator measures the IMU rest pitch while the robot stands still.
     delay, after = float(lc('start_delay')), float(lc('start_after'))
     if lc('mode') == 'split':
-        from line_follower.split.params import SPLIT_NODES, write_all_nodes
+        from line_follower.split.params import split_nodes, write_all_nodes
         split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
-        for n in SPLIT_NODES:
+        for n in split_nodes(paths=[params, *extras]):
             if cpp and n == 'control_node':
                 continue
             moves = n in ('planning_node', 'control_node')          # control publishes /cmd_vel

@@ -46,11 +46,11 @@
 - 카메라는 차축 앞 0.31–1.3 m, 좌우 ±0.8 m를 지도에 쓴다(V7부터, `LF_X_FAR`/`LF_Y_HALF`로 바꿀 수 있다). 앞 0.31 m 안은 사각지대라 지도 기억으로 간다.
 - 인지가 보장하지 않는 것: 오검출(그림자, 어두운 바닥), 사각지대, 안 본 곳의 선.
 
-## 4. 지금 상태 (2026-11-27)
+## 4. 지금 상태 (2026-11-30)
 
 | 항목 | 값 |
 |---|---|
-| 인지 기본값 | **V8-NearBlackhat640WideMap** (`config/rule.yaml` + `vision.py`): 규칙 기반 640×480, 선은 주변 바닥 대비 어두운 정도로 판정(블랙햇), **넓은 시야(앞 0.31–1.3 m, 좌우 ±0.8 m)**, 지도는 가까이서 본 쪽 우선 + 멀리서만 본 선은 3프레임 연속 확인, 언덕 시야·언덕 위치 기억, 지도용 영상 자세 동기화. 최종 지도 재현율/정밀도 0.984/0.983(검증 맵, 무작위 조명). 공식 트랙 폐루프 단일 노드 13/13, 4노드 35/38, 14.0/14 |
+| 인지 기본값 | **V10-NearBlackhat640HillPathMap** (`config/rule.yaml` + `robot.yaml`): V8/V9 블랙햇 640×480 넓은 시야 + 경사로 꼭대기 보호(`crest_guard`) + **IMU 고도 언덕 선 보호(`map_hill_elev`)** + **`scipy` 없는 순수 NumPy 정제 지도(`map_path_map`, `map_planning_layer: path`, 5노드 `path_map_node`)**. 60회 CPU 재생: `crest_tiles`(30회) 정밀도 0.9793 / 전체 재현율 0.9286 / 경사로 재현율 0.8751(V9 0.8661), `coverage_val`(10회) 경사로 재현율 0.9993 / 전체 재현율 0.9870. RTX 3090 GPU Isaac 직결 5노드 코덱: 공식 트랙 **5/5 완주**(랩 **65.10 s**, S1 0.23 cm, S2 0.22 cm, 13.0/14), `tiles60` 6맵 **5/6**(`tile_050`은 V9와 동일한 3.97 m U턴 이탈) |
 | 노드 분리 모드 | 4노드(`split.launch.py`) 공식 트랙 5/5 완주, 2 cm 이하 구간 14.0/14 — 단일 노드와 같은 수준 |
 | Isaac 공식 트랙 폐루프 10회 | V0 **10/10 완주**, 랩 68.1 s, 2 cm 이하 구간 13.9/14 |
 | 같은 조건 다른 설정 | 폭 필터 9/10, log-odds 지도 9/10, 폭 필터 + log-odds 6/10 (V0 대비 p = 0.04), DL V4 + log-odds 3/10 → log-odds 채택 안 함. 폭 필터는 근거 약함(무작위 조명 시험 맵 8/15맵만 개선), 보류 |
@@ -75,10 +75,16 @@
 colcon build --packages-select line_follower && source install/setup.bash
 PYTHONPATH=src/line_follower python3 -m pytest -q src/line_follower/test
 
-# 실행 (시뮬레이션 기본 = V0)
+# 실행 (시뮬레이션 기본 = V10, rtf:=4.0 또는 rtf:=0으로 가속 가능)
 ros2 launch line_follower line_follower.launch.py
+ros2 launch line_follower line_follower.launch.py control:=cpp   # C++ local_path_controller + config/local_cpp.yaml (PR #19, 선택 사항)
+ros2 launch line_follower split.launch.py rtf:=0
 # 실물 (Jetson)
 ros2 launch line_follower robot.launch.py      # 카메라 + 베이스 + 20초 뒤 follower
+# Gazebo 병렬 워커
+bash experiments/eval/run_gazebo_parallel.sh --jobs 4 --runs 8 --rtf 0 --out logs/gz_par
+# 호스트 GPU Isaac 직결 테스트 (Docker 없이)
+python3 experiments/isaac/direct_follower_client.py --port 18993 --split
 
 # 인지 로그 보기
 python3 experiments/eval/perception_log_tool.py summary experiments/planning_logs/V0-NearRule640-width5-logodds/*/perception_log
