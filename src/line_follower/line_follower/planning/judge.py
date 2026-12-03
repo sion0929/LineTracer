@@ -172,6 +172,31 @@ class JudgePlanner(RulePlanner):
     CONF_BRIDGE_MIN_TRACE = 0.12
     CONF_BRIDGE_STEP = 0.01
     CONF_BRIDGE_OWN = 0.04
+    # ---- link sanitizer (proposal, default off; planner flag 'judge:conf,fixlinks') ------
+    # Diagnosis (integration_021/fix_links): the confidence planner reduces short and behind
+    # frames, but adds wrong-join frames (a path point > 1.5 cm off the map line and > 2 cm
+    # from the GT ink).  Two GT-free shapes cover them:
+    #   * a long confidence bridge (hill0016 0.30 m, official r1 0.14 m) that leaps over
+    #     unseen ground onto a line that is itself a few cm off, and
+    #   * short off-line excursions left where the trace re-anchors or an acquire chord
+    #     crosses ground with no map line (official r3 corner).
+    # Both use only map.hit/snap/trace through _near_line; off is bit-identical.
+    FIX_LINKS = False
+    # A paint / crossing gap seen by perception is at most 6 cm (CROSS_GAP, PERCEPTION_HANDOFF
+    # gap-bridging limit 12 cm); the 0.31 m blind zone is continued by link_unseen's tangent
+    # curve with a 35 deg heading check, not by a straight confidence bridge.  So a confidence
+    # bridge longer than 12 cm is rejected.
+    FIX_BRIDGE_MAX = 0.12
+    # A trace / acquire seam is short: <= 10 points (20 cm) in the middle of the path and
+    # <= 12 points (24 cm) at its head.  Both are below one blind-zone length (0.31 m); a
+    # longer off-line stretch is the bridge / trace along a real (if displaced) line itself,
+    # which the bridge cap and the cone's own checks own, so it is kept here.
+    FIX_OFF_RUN = 10
+    FIX_OFF_LEAD = 12
+    # Never drop a run that would leave almost no path; 0.12 m still lets control see the line.
+    FIX_OFF_KEEP = 0.12
+    # Same 1.5 cm tolerance as the offline wrong-join metric (half the painted line's width).
+    FIX_SNAP_R = 0.015
 
     def __init__(self, node, off=''):
         super().__init__(node)
@@ -196,10 +221,10 @@ class JudgePlanner(RulePlanner):
         # 'bridge' alone keeps its old meaning (whole-path bridge); with 'conf' it is (나).
         conf_on = {'conf', 'cone', 'branch', 'freeze', 'local'}
         conf_off = {'noconf', 'nocone', 'nobranch', 'nofreeze', 'nolocal'}
-        conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink'}))
+        conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink', 'fixlinks'}))
         legacy = {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
                   'bridge', 'nobridge', 'nolink', 'seencut'}
-        unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink'})
+        unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks'})
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -228,6 +253,7 @@ class JudgePlanner(RulePlanner):
                 if 'no' + tok in neg:
                     setattr(self, attr, False)
             self.KINK_GUARD = 'nokink' not in off
+        self.FIX_LINKS = 'fixlinks' in off
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
@@ -237,7 +263,8 @@ class JudgePlanner(RulePlanner):
                      'CONE_SHORT', 'CONE_HALF', 'CONE_MIN', 'CONE_MAX', 'CONE_ALIGN',
                      'CONE_MIN_TRACE', 'CONE_OWN', 'CONE_SEEN_EMPTY', 'BRANCH_LEN',
                      'BRANCH_MARGIN', 'BRANCH_EMPTY', 'CONF_BRIDGE_MAX', 'CONF_BRIDGE_HALF',
-                     'CONF_BRIDGE_ALIGN', 'CONF_BRIDGE_MIN_TRACE'):
+                     'CONF_BRIDGE_ALIGN', 'CONF_BRIDGE_MIN_TRACE', 'FIX_BRIDGE_MAX',
+                     'FIX_OFF_RUN', 'FIX_OFF_LEAD', 'FIX_OFF_KEEP'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -583,6 +610,8 @@ class JudgePlanner(RulePlanner):
                     if abs(_wrap(h2 - h)) > self.CONF_BRIDGE_ALIGN:
                         break
                     dist = math.hypot(a[0] - ex, a[1] - ey)
+                    if self.FIX_LINKS and dist > self.FIX_BRIDGE_MAX:
+                        break                       # long leap, not a paint / map hole
                     m = max(2, int(dist / 0.02))
                     link = [(ex + (a[0] - ex) * t / m, ey + (a[1] - ey) * t / m) for t in range(1, m)]
                     joined = self._clean_join(pts, link + list(ext), h)
@@ -1375,6 +1404,68 @@ class JudgePlanner(RulePlanner):
             return False, 'bar bent'
         return True, 'ok'
 
+    def _drop_offline(self, pts):
+        """Drop short path excursions that no mapped line cell supports.
+
+        The wrong-join metric calls a path point wrong when it is > 1.5 cm from every map line
+        cell and > 2 cm from the GT ink.  Without GT, such points are points no mapped line
+        supports: a snap/anchor jump or an acquire chord across unpainted ground.  A short run
+        of them bracketed by supported points (<= FIX_OFF_RUN points) or at the path head
+        (<= FIX_OFF_LEAD) is dropped; the neighbouring supported points remain, so the driven
+        chord and the path length change only by the removed samples.  A long off-line run
+        (a bridge / trace along a real line) and the path tail are kept.  Uses only the map.
+        """
+        if not self.FIX_LINKS or len(pts) < 4:
+            return list(pts)
+        p = [(float(q[0]), float(q[1])) for q in pts]
+        n = len(p)
+        near = self._near_line(p, self.FIX_SNAP_R)
+        if len(near) != n:
+            return p
+        return self._drop_runs(p, [not v for v in near], n, self.FIX_OFF_RUN,
+                               self.FIX_OFF_LEAD, 1)
+
+    def _drop_runs(self, p, off, n, run_max, lead_max, min_mid):
+        """Drop runs of off[i] points bracketed by supported ones (see _drop_offline)."""
+        runs, i = [], 0
+        while i < n:
+            if not off[i]:
+                i += 1
+                continue
+            j = i
+            while j < n and off[j]:
+                j += 1
+            runs.append((i, j))
+            i = j
+        if not runs:
+            return p
+        total = path_len(p)
+        drop = []
+        for a, b in runs:
+            if b >= n:
+                continue                            # tail: dropping would shorten the known path
+            lead = (a == 0)
+            size = b - a
+            if lead:
+                if size > lead_max:
+                    continue
+            elif size > run_max or size < min_mid:
+                continue
+            cand = p[b:] if lead else p[:a] + p[b:]
+            if len(cand) < 2:
+                continue
+            if total >= self.FIX_OFF_KEEP and path_len(cand) < self.FIX_OFF_KEEP:
+                continue                            # would create a new short path
+            drop.append((a, b))
+        if not drop:
+            return p
+        out, k = [], 0
+        for a, b in drop:
+            out += p[k:a]
+            k = b
+        out += p[k:]
+        return out if len(out) >= 2 else p
+
     def replan_map(self):
         self._reacquiring = False
         self._replan_map_core()
@@ -1382,6 +1473,8 @@ class JudgePlanner(RulePlanner):
             self.node.path = self._clean_leading_kink(self.node.path)
         if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
             self.node.path = self.round_corners(self.node.path)
+        if self.FIX_LINKS and self.t_streak == 0 and len(self.node.path) >= 4:
+            self.node.path = self._drop_offline(self.node.path)
         self._reacq_guard()
         self._freeze_track()
 
