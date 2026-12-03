@@ -265,10 +265,15 @@ class LineMap:
         return 0.0
 
     def line_probability(self, X, Y):
-        """Calibrated probability in [0, 1] of a line cell (0 without map_p_line, off the line
-        or outside the map). Add-only line cells carry their write probability too."""
+        """Calibrated probability in [0, 1] of a line cell, or NaN when the layer is absent.
+
+        ``nan`` means "no calibrated layer here": ``map_p_line`` is off, or this is the split
+        mirror whose patch does not carry p_line. When the layer is present, the return value is
+        0.0 for a cell that is not a line / has not been seen / is outside the map, and the stored
+        write probability for a line cell. Add-only line cells carry their write probability too.
+        """
         if self.p_line is None:
-            return 0.0
+            return float('nan')
         i = int(round(Y / RES)) + C0
         j = int(round(X / RES)) + C0
         if not (0 <= i < SIZE and 0 <= j < SIZE) or self.grid[i, j] == 0:

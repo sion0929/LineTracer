@@ -5,6 +5,7 @@ so it can compare against the code as it was before this option existed.
 """
 import importlib
 import importlib.util
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -13,9 +14,10 @@ import numpy as np
 import pytest
 
 from line_follower import vision
-from line_follower.line_map import C0, RES, LineMap
+from line_follower.line_map import C0, RES, LineMap, _bev_band_table
 from line_follower.perception import p_line_lut as lut
 from line_follower.split import codec
+from test_hill_elev_map import bev_masks, cell
 from test_linemap_far_confirm import observation
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -57,6 +59,11 @@ def _write(mapping, distance, hit=True, slope='flat'):
 
 def _band(distance):
     return lut.NEAR if distance < 0.6 else (lut.MID if distance <= 1.0 else lut.FAR)
+
+
+def _band_at(x):
+    """Band of a BEV row whose cell centre is exactly x metres ahead."""
+    return int(_bev_band_table(x + 0.5 * RES, 1, 1, RES)[0, 0])
 
 
 def test_p_line_follows_lut_for_synthetic_writes():
@@ -109,14 +116,104 @@ def test_p_line_erases_with_the_line_and_accessor_stays_in_range():
 
     off = LineMap()
     assert off.p_line is None
-    assert off.line_probability(0.4, 0.0) == 0.0
+    assert math.isnan(off.line_probability(0.4, 0.0))
+
+
+def test_p_line_presence_matches_grid_across_map_options():
+    """A stored p_line is positive exactly on line cells, including add-only / logodds paths."""
+    configs = [
+        dict(map_near_priority=True, map_near_margin=20, map_far_confirm=3),
+        dict(map_near_priority=True, map_near_margin=0, map_far_confirm=2, map_obs_layers=True),
+        dict(map_mode='logodds', map_near_priority=True, map_near_margin=5,
+             map_far_confirm=2, map_obs_layers=True),
+        dict(map_obs_layers=True),
+    ]
+    for options in configs:
+        mapping = LineMap(**options, map_p_line=True)
+        for k in range(40):
+            distance = 0.4 + 0.85 * (k % 9) / 8.0
+            line, valid = observation(distance, hit=(k % 6 != 4))
+            add_only = valid if k % 5 == 0 else None
+            far = valid.copy() if k % 4 == 0 else None
+            if far is not None:
+                far[:vision.BH // 3] = 0
+            slope = ('flat', 'climb', 'deck', 'descent')[k % 4]
+            mapping.update(line, valid, (0.37, 0.0, 0.0), add_only=add_only,
+                           far_mask=far, slope=slope, elev=0.06 if slope != 'flat' else 0.0)
+            assert np.array_equal(mapping.p_line > 0, mapping.grid > 0), (options, k)
+        assert np.array_equal(mapping.p_line > 0, mapping.grid > 0), options
+
+
+def test_p_line_hits_saturate_at_255():
+    line, valid = observation(0.4, hit=True)
+    for options in ({}, {'map_obs_layers': True}):
+        mapping = LineMap(map_p_line=True, **options)
+        mapping.hits[:] = 254                       # one below the uint8 cap
+        for _ in range(3):
+            mapping.update(line, valid, (0.0, 0.0, 0.0))
+        i, j = _cell(0.4)
+        assert mapping.hits[i, j] == 255, options
+        assert mapping.p_line[i, j] == lut.probability_u8(255, lut.NEAR, False), options
+        assert mapping.p_line[i, j] == lut.probability_u8(16, lut.NEAR, False), options
+
+
+def test_p_line_band_edges_are_0_6_and_1_0_m():
+    assert lut.BAND_EDGES == (0.6, 1.0)
+    # near is x < 0.6, mid is 0.6 <= x <= 1.0, far is x > 1.0 (the stored edges are exact)
+    assert _band_at(0.6 - RES) == lut.NEAR
+    assert _band_at(0.6) == lut.MID
+    assert _band_at(1.0) == lut.MID
+    assert _band_at(1.0 + RES) == lut.FAR
+    for distance in (0.4, 0.8, 1.15):
+        assert _band_at(distance) == _band(distance)
+
+
+def test_p_line_hill_cleanup_zeroes_removed_cells():
+    m = LineMap(map_near_priority=True, map_far_confirm=3, map_hill_elev=True, map_p_line=True)
+    pose = (0.0, 0.0, 0.0)
+    line, valid = bev_masks([
+        (0.60, 0.32, 0.85, 0.32, 0.012),      # ramp-side false line: across 0.32
+        (0.35, -0.32, 0.50, -0.32, 0.012),    # high-confidence real line
+    ])
+    m.update(line, valid, pose, slope='flat', elev=0.0)
+    assert cell(m.grid, 0.70, 0.32) > 0 and cell(m.p_line, 0.70, 0.32) > 0
+    assert cell(m.grid, 0.45, -0.32) > 0 and cell(m.p_line, 0.45, -0.32) > 0
+
+    line, valid = bev_masks([], valid_half=0.25)
+    m.update(line, valid, pose, slope='climb', elev=0.06)
+    line, valid = bev_masks([(0.35, 0.0, 0.85, 0.0, 0.012)], valid_half=0.25)
+    m.update(line, valid, pose, slope='deck', elev=0.06)
+
+    assert cell(m.grid, 0.70, 0.32) == 0                 # ramp-side false line removed
+    assert cell(m.p_line, 0.70, 0.32) == 0               # its p_line goes with it
+    assert cell(m.hits, 0.70, 0.32) == 0
+    assert cell(m.grid, 0.45, -0.32) > 0                 # high-confidence real line kept
+    assert cell(m.p_line, 0.45, -0.32) > 0
+
+
+def test_line_probability_nan_contract():
+    off = LineMap()
+    assert math.isnan(off.line_probability(0.0, 0.0))
+    assert math.isnan(off.line_probability(100.0, 100.0))
+
+    on = LineMap(map_p_line=True)
+    assert on.p_line is not None
+    assert on.line_probability(0.0, 0.0) == 0.0          # present layer, no line / unseen
+    assert on.line_probability(100.0, 100.0) == 0.0      # present layer, outside the map
+    _write(on, 0.4)
+    assert on.line_probability(0.4, 0.0) > 0.0
+
+    # the split mirror has no p_line field, so its layer is absent too
+    mirror = LineMap(map_p_line=True)
+    mirror.p_line = None
+    assert math.isnan(mirror.line_probability(0.4, 0.0))
 
 
 def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
     head_map = _load_head(tmp_path, 'line_follower._line_map_head', MAP_PATH)
     head_codec = _load_head(tmp_path, 'line_follower.split._codec_head', CODEC_PATH)
     options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                   map_hill_elev=True)
+                   map_hill_elev=True, map_obs_layers=True, map_miss_confirm=2)
     baseline = head_map.LineMap(**options)
     off = LineMap(**options)
     on = LineMap(**options, map_p_line=True)
@@ -142,7 +239,7 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
         if rect is None:
             continue
         extent = codec.union(extent, rect)
-        for layer in ('grid', 'seen', 'conf'):
+        for layer in ('grid', 'seen', 'conf', 'near', 'miss', 'hill_line', 'hits'):
             expected = getattr(baseline, layer)
             assert np.array_equal(getattr(off, layer), expected), (k, layer)
             assert np.array_equal(getattr(on, layer), expected), (k, 'on-' + layer)
@@ -154,7 +251,7 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
         assert 'p_line' not in off_patch and set(off_patch) == set(head_patch)
 
     assert extent is not None
-    for layer in ('grid', 'seen', 'conf'):
+    for layer in ('grid', 'seen', 'conf', 'near', 'miss', 'hill_line', 'hits'):
         assert np.array_equal(getattr(off, layer), getattr(baseline, layer)), layer
         assert np.array_equal(getattr(on, layer), getattr(baseline, layer)), 'on-' + layer
     assert codec.make_patch(off, extent, full=True) == head_codec.make_patch(baseline, extent, full=True)
