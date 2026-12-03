@@ -105,6 +105,61 @@ class JudgePlanner(RulePlanner):
     T_BEYOND_SEEN = False   # also require it seen: a T right after a corner is never seen past
                             # the bar (it enters the 0.31 m blind zone during the turn); the
                             # short closed arms already reject crossings at the edge of view
+    # ---- calibrated confidence (judge_use_conf, INTERFACE.md section 3) ------------------
+    # Off by default. Every map read goes through getattr(map, name, None); when the function or
+    # layer is missing, or it returns NaN, that behaviour is skipped and the planner is the
+    # original one (bit-identical). Sub-switches let the replay evaluate one behaviour at a time.
+    USE_CONF = False        # node parameter judge_use_conf
+    CONF_FREEZE = True      # (라) never leave the path frozen / starting behind the robot
+    CONF_CONE = True        # (가) link a line just off the path-end heading
+    CONF_BRANCH = True      # (다) choose the better-observed crossing branch
+    CONF_BRIDGE = True      # (나) cross a hole / unseen ground between two line ends
+    CONF_LOCAL = True       # local-path point confidence from p_line / line_state / seen
+    # 2.6 seam guard: drop a sideways / backward seam a cone or bridge link leaves at the path
+    # end, and a leading kink left before the path is stored. Only while USE_CONF (OFF untouched).
+    KINK_GUARD = True
+    KINK_AHEAD = 0.12       # only the first this much of the path is cleaned [m]
+    KINK_DUP = 0.015        # near-duplicate points closer than this are dropped [m]
+    JOIN_DUP = 0.015        # a link / trace point closer than this to the joint is dropped [m]
+    # (라) freeze guard. The 2.5 replay kept a bridged path ~50 s: prune() only drops points
+    # the axle has passed ALONG the path, so a robot that does not follow the bridge never
+    # moves the lock; replan then re-traces the same lock to the same end every frame. Drop a
+    # path that has not moved while the robot drove, and a start left behind the axle.
+    FREEZE_BEHIND = -0.03   # first point this far behind the axle (robot frame x) is stale [m]
+    FREEZE_SAME = 0.01      # paths whose points all move less than this are 'the same path' [m]
+    FREEZE_MAX_T = 1.5      # ... unchanged this long while driving -> drop it and re-acquire [s]
+    FREEZE_MAX_TRAVEL = 0.50  # fallback when the node has no clock: same path after this travel [m]
+    FREEZE_DT = 1.0 / 30.0  # replan period assumed without a clock (camera callback 30 Hz)
+    FREEZE_MIN_TRAVEL = 0.03  # do not call it frozen while standing still [m]
+    # (가) cone search. The painted line is 2 cm wide; a line 0.16 m ahead and <=0.08 m aside is
+    # atan(0.08/0.16)=27 deg off the heading. The Waffle Pi's minimum turn radius (~0.16 m at
+    # the speed limit) makes a +-30 deg cone the reachable continuation, while a crossing side
+    # branch (>=50 deg) stays out. Range stops at 0.24 m: past that acquire/trace reach already.
+    CONE_SHORT = 0.35       # only a short open path is searched [m]
+    CONE_HALF = math.radians(30)
+    CONE_MIN = 0.05         # do not snap back onto our own last cells [m]
+    CONE_MAX = 0.24
+    CONE_STEP_D = 0.02
+    CONE_STEP_A = math.radians(7.5)
+    CONE_ALIGN = math.radians(50)   # the found line must run roughly with the path end
+    CONE_MIN_TRACE = 0.10
+    CONE_OWN = 0.04         # 'our own path' radius [m]
+    CONE_SEEN_EMPTY = 0.03  # seen-but-empty allowed on the way (same as LINK_SEEN_MAX) [m]
+    # (다) crossing branch choice: compare the first BRANCH_LEN of each branch. A p_line margin
+    # and a seen-empty count margin decide 'clearly better'; a small difference keeps the
+    # current straight-through decision.
+    BRANCH_LEN = 0.30
+    BRANCH_MARGIN = 0.05
+    BRANCH_EMPTY = 2
+    # (나) hole / unseen ground bridge. Directions must match, the gap is capped, and with the
+    # line_state layer only uncertain (0) / unseen (NaN) cells are crossed; without it only
+    # unseen (seen == 0) cells are crossed, never seen-empty ones.
+    CONF_BRIDGE_MAX = 0.30
+    CONF_BRIDGE_HALF = math.radians(20)
+    CONF_BRIDGE_ALIGN = math.radians(35)
+    CONF_BRIDGE_MIN_TRACE = 0.12
+    CONF_BRIDGE_STEP = 0.01
+    CONF_BRIDGE_OWN = 0.04
 
     def __init__(self, node, off=''):
         super().__init__(node)
@@ -117,7 +172,19 @@ class JudgePlanner(RulePlanner):
                 raise ValueError(f'judge: unknown setting {key}')
             setattr(self, key, type(getattr(type(self), key))(float(val)))
         off = {o for o in opts if '=' not in o}
-        unknown = off - {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround', 'nobridge', 'bridge', 'nolink', 'seencut'}
+        # 2.6 (judge_use_conf) sub-options, switched through the same planner flag string so the
+        # real node (which does not declare judge.conf_*) is not silently ignored:
+        #   conf                      read p_line / line_state (all sub-options below stay on)
+        #   cone / bridge / branch / freeze / local   turn one behaviour on (others off)
+        #   nocone / nobridge / nobranch / nofreeze / nolocal   turn one off
+        #   kink / nokink             leading-seam cleanup (on by default with conf)
+        # 'bridge' alone keeps its old meaning (whole-path bridge); with 'conf' it is (나).
+        conf_on = {'conf', 'cone', 'branch', 'freeze', 'local'}
+        conf_off = {'noconf', 'nocone', 'nobranch', 'nofreeze', 'nolocal'}
+        conf_ctx = bool(off & (conf_on | conf_off | {'bridge', 'nobridge', 'kink', 'nokink'}))
+        legacy = {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
+                  'bridge', 'nobridge', 'nolink', 'seencut'}
+        unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink'})
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -126,14 +193,35 @@ class JudgePlanner(RulePlanner):
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
-        self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
+        if not conf_ctx:
+            self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
+        if conf_ctx:
+            self.USE_CONF = 'noconf' not in off and bool(off & conf_on)
+            explicit = off & {'cone', 'bridge', 'branch', 'freeze', 'local',
+                              'nocone', 'nobridge', 'nobranch', 'nofreeze', 'nolocal'}
+            if explicit:                       # named behaviours only; unnamed ones off
+                self.CONF_FREEZE = self.CONF_CONE = self.CONF_BRANCH = self.CONF_BRIDGE = self.CONF_LOCAL = False
+            for tok, attr in (('freeze', 'CONF_FREEZE'), ('cone', 'CONF_CONE'),
+                              ('branch', 'CONF_BRANCH'), ('bridge', 'CONF_BRIDGE'),
+                              ('local', 'CONF_LOCAL')):
+                if tok in off:
+                    setattr(self, attr, True)
+            self.KINK_GUARD = 'nokink' not in off
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
-        for name in ('PREDICT_SEEN_CUT', 'LINK_UNSEEN', 'LINK_REACH', 'LINK_FAN', 'LINK_SEEN_MAX', 'LINK_ALIGN', 'LINK_MIN_TRACE', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN'):
+        for name in ('PREDICT_SEEN_CUT', 'LINK_UNSEEN', 'LINK_REACH', 'LINK_FAN', 'LINK_SEEN_MAX', 'LINK_ALIGN', 'LINK_MIN_TRACE', 'BRIDGE_ON', 'BRIDGE_SHORT', 'BRIDGE_MIN_TRACE', 'ROUND_ON', 'ROUND_MIN', 'ROUND_T', 'ROUND_AHEAD', 'COAST_ON', 'COAST_MIN', 'COAST_LEN', 'CORNER_LINK', 'LINK_TURN', 'LINK_MAX', 'LINK_R', 'CROSS_ON', 'CROSS_AHEAD', 'CROSS_TURN', 'CROSS_GAP', 'CROSS_LAT', 'CROSS_AT_ROBOT', 'CROSS_STRAIGHT_LEN', 'CROSS_STRAIGHT', 'CROSS_HEADING', 'MEMORY_CHECK', 'MEMORY_EMPTY', 'MEMORY_TOL', 'MEMORY_AHEAD', 'BLIND_ON', 'DEAD_MAX_LEN', 'DEAD_BEND', 'BLIND_ALIGN', 'BLIND_MIN', 'BLIND_GAP', 'BLIND_REACH', 'BLIND_MIN_TRACE', 'T_NEAR', 'T_STEM_ON', 'T_ARM_DIFF', 'T_CONE', 'T_STEM_BEND', 'T_STRAIGHT', 'T_PATH_MAX', 'T_MIN_TRAVEL', 'T_FRAMES', 'T_SAME', 'T_ARM_MIN', 'T_ARM_MAX', 'T_ARM_GAP', 'T_CLOSE_SEEN', 'T_THICK_MAX', 'T_BEYOND_SEEN',
+                     'CONF_FREEZE', 'CONF_CONE', 'CONF_BRANCH', 'CONF_BRIDGE', 'CONF_LOCAL',
+                     'FREEZE_BEHIND', 'FREEZE_SAME', 'FREEZE_MAX_T', 'FREEZE_MAX_TRAVEL',
+                     'CONE_SHORT', 'CONE_HALF', 'CONE_MIN', 'CONE_MAX', 'CONE_ALIGN',
+                     'CONE_MIN_TRACE', 'CONE_OWN', 'CONE_SEEN_EMPTY', 'BRANCH_LEN',
+                     'BRANCH_MARGIN', 'BRANCH_EMPTY', 'CONF_BRIDGE_MAX', 'CONF_BRIDGE_HALF',
+                     'CONF_BRIDGE_ALIGN', 'CONF_BRIDGE_MIN_TRACE'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
+        if node.has_parameter('judge_use_conf'):
+            self.USE_CONF = bool(node.get_parameter('judge_use_conf').value)
         self._lp_pub = self._make_local_path_publisher()
         self.last_local = None      # last local path (dict from local_path.build), also offline
         self.n_blind = 0
@@ -143,9 +231,292 @@ class JudgePlanner(RulePlanner):
         self.n_corner = 0
         self.n_cross = 0
         self.n_retrace = 0
+        self.n_conf_cone = 0        # (가) cone links
+        self.n_conf_branch = 0      # (다) a crossing turn kept instead of the straight switch
+        self.n_conf_bridge = 0      # (나) hole / unseen bridges
+        self.n_conf_freeze = 0      # (라) frozen / behind starts dropped
+        self.n_conf_look = 0        # confidence reads for the local path
+        self._fz_snapshot = None    # previous finished path (freeze guard)
+        self._fz_t = None           # clock time when that path appeared
+        self._fz_frames = 0         # replans it has stayed the same (no-clock fallback)
+        self._fz_travel = 0.0       # travel when that path appeared
         self.t_streak = 0
         self.t_last = None
         self.t_reason = ''          # last rejection (debug)
+
+    # ---- calibrated confidence reads (judge_use_conf) ------------------------------------
+    def _p_conf(self, X, Y, decision=True):
+        """line_probability at a cell, or None when the option / layer / value is unavailable."""
+        if not self.USE_CONF:
+            return None
+        fn = getattr(self.node.map, 'line_probability', None)
+        if not callable(fn):
+            return None
+        try:
+            v = float(fn(X, Y))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+        if not math.isfinite(v):
+            return None
+        if decision:
+            self.n_conf_look += 1
+        return v
+
+    def _line_state_at(self, X, Y):
+        """line_state at a cell: -1 / 0 / 1 / nan. None when the map has no such function."""
+        fn = getattr(self.node.map, 'line_state', None)
+        if not callable(fn):
+            return None
+        try:
+            return float(fn(X, Y))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+
+    def _has_noline_layer(self, X, Y):
+        """True when line_state / empty_probability are present (not just the p_line layer)."""
+        if not callable(getattr(self.node.map, 'line_state', None)):
+            return False
+        fn = getattr(self.node.map, 'empty_probability', None)
+        if not callable(fn):
+            return False
+        try:
+            return math.isfinite(float(fn(X, Y)))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return False
+
+    # ---- (라) freeze guard ---------------------------------------------------------------
+    def _paths_same(self, a, b):
+        if len(a) != len(b):
+            return False
+        if not a:
+            return True
+        A, B = np.asarray(a, float), np.asarray(b, float)
+        return bool(np.hypot(*(A - B).T).max() <= self.FREEZE_SAME)
+
+    def _clock_s(self):
+        try:
+            return float(self.node.get_clock().now().nanoseconds) * 1e-9
+        except Exception:
+            return None
+
+    def _freeze_guard_pre(self):
+        """Run just before RulePlanner.replan_map: drop a start left behind the axle, and a path
+        that has not moved while the robot drove (2.5's PP_official_r3 freeze)."""
+        if not (self.USE_CONF and self.CONF_FREEZE) or self.node.t_point is not None:
+            return
+        node = self.node
+        path = node.path
+        travel = float(node.travel)
+        dropped = 0
+        while len(path) > 2:
+            rx, _ = node.to_robot(*path[0])
+            if rx >= self.FREEZE_BEHIND:
+                break
+            path.pop(0)
+            dropped += 1
+        if dropped:
+            self.n_conf_freeze += 1
+        elif len(path) <= 2 and path and node.to_robot(*path[0])[0] < self.FREEZE_BEHIND:
+            node.path = []
+            node.path_end = 'open'
+            self.n_conf_freeze += 1
+        if self._fz_snapshot is None or not self._paths_same(path, self._fz_snapshot):
+            self._fz_frames = 0
+            return
+        t = self._clock_s()
+        if t is not None and self._fz_t is not None:
+            dt = t - self._fz_t
+        else:
+            self._fz_frames += 1
+            dt = self._fz_frames * self.FREEZE_DT
+        dtrav = travel - self._fz_travel
+        if ((dt >= self.FREEZE_MAX_T and dtrav >= self.FREEZE_MIN_TRAVEL)
+                or dtrav >= self.FREEZE_MAX_TRAVEL):
+            # the lock/memory the brige left behind is not the robot's way: forget it and
+            # let RulePlanner acquire the line from the robot again this frame
+            node.path = []
+            node.path_end = 'open'
+            self._fz_snapshot = None
+            self._fz_t = None
+            self._fz_frames = 0
+            self._fz_travel = travel
+            self.n_conf_freeze += 1
+
+    def _freeze_track(self):
+        """Run after a finished replan: remember the path and when it first appeared."""
+        if not (self.USE_CONF and self.CONF_FREEZE):
+            return
+        path = list(self.node.path)
+        if self._fz_snapshot is None or not self._paths_same(path, self._fz_snapshot):
+            self._fz_snapshot = path
+            self._fz_t = self._clock_s()
+            self._fz_frames = 0
+            self._fz_travel = float(self.node.travel)
+
+    # ---- (가) cone search from the path end ----------------------------------------------
+    def _conf_cone(self):
+        """The path stops short while a line is just off its end heading (34 % of short paths).
+        Walk a +-CONE_HALF cone 5-24 cm past the end, crossing at most CONE_SEEN_EMPTY of
+        seen-but-empty ground, and link the best line (highest p_line, then closest angle)."""
+        node = self.node
+        pts = node.path
+        if not (self.USE_CONF and self.CONF_CONE and node.path_end == 'open' and len(pts) >= 3):
+            return False
+        if path_len(pts) >= self.CONE_SHORT:
+            return False
+        ex, ey = pts[-1]
+        k = max(0, len(pts) - 4)
+        h = math.atan2(ey - pts[k][1], ex - pts[k][0])
+        own = np.asarray(pts, float)
+        best = None
+        das = sorted(np.radians(np.arange(-30, 31, 7.5)), key=abs)
+        for da in das:
+            if abs(da) > self.CONE_HALF + 1e-9:
+                continue
+            c, s = math.cos(h + da), math.sin(h + da)
+            seen_empty = 0.0
+            d = self.CONE_MIN
+            while d <= self.CONE_MAX + 1e-9:
+                X, Y = ex + d * c, ey + d * s
+                if node.map.hit(X, Y):
+                    if np.min(np.hypot(own[:, 0] - X, own[:, 1] - Y)) < self.CONE_OWN:
+                        d += self.CONE_STEP_D             # our own line (the path end itself)
+                        continue
+                    v = self._p_conf(X, Y)
+                    if v is None:
+                        break
+                    a = node.map.snap(X, Y, 0.02)
+                    if a is None:
+                        break
+                    ext, end = node.map.trace(a[0], a[1], h + da)
+                    if path_len(ext) < self.CONE_MIN_TRACE and end != 't':
+                        break
+                    k2 = min(len(ext) - 1, 5)
+                    h2 = math.atan2(ext[k2][1] - ext[0][1], ext[k2][0] - ext[0][0])
+                    if abs(_wrap(h2 - h)) > self.CONE_ALIGN:
+                        break
+                    key = (v, -abs(da))
+                    if best is None or key > best[0]:
+                        best = (key, a, ext, end)
+                    break
+                if self._seen(X, Y):
+                    seen_empty += self.CONE_STEP_D
+                    if seen_empty > self.CONE_SEEN_EMPTY:
+                        break
+                d += self.CONE_STEP_D
+        if best is None:
+            return False
+        _, a, ext, end = best
+        dist = math.hypot(a[0] - ex, a[1] - ey)
+        m = max(2, int(dist / 0.02))
+        link = [(ex + (a[0] - ex) * t / m, ey + (a[1] - ey) * t / m) for t in range(1, m)]
+        node.path = list(pts) + link + list(ext)
+        node.path_end = end
+        self.n_conf_cone += 1
+        return True
+
+    # ---- (다) crossing branch choice -----------------------------------------------------
+    def _branch_score(self, pts, length):
+        """(mean p_line, seen-empty cells) over the first `length` m, or None without p_line."""
+        p = np.asarray(pts, float)
+        if len(p) < 2:
+            return None
+        acc, vals, empty, n = 0.0, [], 0, 0
+        for k in range(len(p)):
+            if k:
+                acc += math.hypot(p[k, 0] - p[k - 1, 0], p[k, 1] - p[k - 1, 1])
+                if acc > length:
+                    break
+            v = self._p_conf(p[k, 0], p[k, 1])
+            if v is None:
+                return None
+            vals.append(v)
+            if self._seen(p[k, 0], p[k, 1]) and not self.node.map.hit(p[k, 0], p[k, 1]):
+                empty += 1
+            n += 1
+        return (float(np.mean(vals)), empty) if vals else None
+
+    def _branch_keep_current(self, straight, current):
+        """True when the committed (current) branch is clearly better observed than straight."""
+        sb = self._branch_score(straight, self.BRANCH_LEN)
+        cb = self._branch_score(current, self.BRANCH_LEN)
+        if sb is None or cb is None:
+            return False
+        if cb[0] >= sb[0] + self.BRANCH_MARGIN and cb[1] <= sb[1]:
+            return True
+        return cb[0] >= sb[0] and cb[1] + self.BRANCH_EMPTY <= sb[1]
+
+    # ---- (나) hole / unseen ground bridge ------------------------------------------------
+    def _conf_bridge(self):
+        """Two line ends separated by a hole. Cross only line_state 0 (uncertain) or unseen
+        (NaN) cells, never -1 (sure empty); directions must match; length capped. Without the
+        no-line layer, only unseen (seen == 0) cells are crossed, never seen-empty ones."""
+        node = self.node
+        pts = node.path
+        if not (self.USE_CONF and self.CONF_BRIDGE and node.path_end == 'open' and len(pts) >= 3):
+            return False
+        ex, ey = pts[-1]
+        k = max(0, len(pts) - 5)
+        h = math.atan2(ey - pts[k][1], ex - pts[k][0])
+        own = np.asarray(pts, float)
+        has_state = self._has_noline_layer(ex, ey)
+        for da in sorted(np.radians(np.arange(-20, 21, 5)), key=abs):
+            if abs(da) > self.CONF_BRIDGE_HALF + 1e-9:
+                continue
+            c, s = math.cos(h + da), math.sin(h + da)
+            d = self.CONF_BRIDGE_STEP
+            while d <= self.CONF_BRIDGE_MAX + 1e-9:
+                X, Y = ex + d * c, ey + d * s
+                if node.map.hit(X, Y):
+                    if np.min(np.hypot(own[:, 0] - X, own[:, 1] - Y)) < self.CONF_BRIDGE_OWN:
+                        d += self.CONF_BRIDGE_STEP         # our own line (the path end itself)
+                        continue
+                    if d < 0.04:
+                        break
+                    a = node.map.snap(X, Y, 0.02)
+                    if a is None:
+                        break
+                    ext, end = node.map.trace(a[0], a[1], h + da)
+                    if path_len(ext) < self.CONF_BRIDGE_MIN_TRACE and end != 't':
+                        break
+                    k2 = min(len(ext) - 1, 5)
+                    h2 = math.atan2(ext[k2][1] - ext[0][1], ext[k2][0] - ext[0][0])
+                    if abs(_wrap(h2 - h)) > self.CONF_BRIDGE_ALIGN:
+                        break
+                    dist = math.hypot(a[0] - ex, a[1] - ey)
+                    m = max(2, int(dist / 0.02))
+                    link = [(ex + (a[0] - ex) * t / m, ey + (a[1] - ey) * t / m) for t in range(1, m)]
+                    node.path = list(pts) + link + list(ext)
+                    node.path_end = end
+                    self.n_conf_bridge += 1
+                    return True
+                if has_state:
+                    st = self._line_state_at(X, Y)
+                    if st is not None and math.isfinite(st) and st < 0:
+                        break                       # sure empty: never cross
+                    if st is not None and not math.isfinite(st) and self._seen(X, Y):
+                        break                       # NaN on seen ground: not a contract state
+                elif self._seen(X, Y):
+                    break                           # fallback: unseen only, never seen-empty
+                d += self.CONF_BRIDGE_STEP
+        return False
+
+    # ---- local-path point confidence (p_line / line_state / seen) ------------------------
+    def _conf_point(self, x, y, src):
+        v = self._p_conf(x, y, decision=False)
+        if v is None:
+            return None
+        self.n_conf_look += 1
+        if src == lp.OBSERVED:
+            return float(v) if v > 0.0 else 0.1     # restored / uncalibrated line cell
+        st = self._line_state_at(x, y)
+        if st is not None and math.isfinite(st):
+            if st < 0:
+                return 0.0                          # sure empty
+            return 0.2 if st == 0 else 0.7
+        if self._seen(x, y):
+            return 0.0 if not self.node.map.hit(x, y) else float(v)
+        return 0.1                                  # unseen guess
 
     # ---- local path for control ----------------------------------------------------------
     def _make_local_path_publisher(self):
@@ -174,11 +545,17 @@ class JudgePlanner(RulePlanner):
                 return float(node.get_parameter(name).value)
             except Exception:
                 return default
+        pc = None
+        if (self.USE_CONF and self.CONF_LOCAL and node.path
+                and self._p_conf(node.path[0][0], node.path[0][1], decision=False) is not None):
+            pc = self._conf_point
         self.last_local = lp.build(node.path, node.path_end, self._near_line(node.path, 0.015),
                                    predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
                                    v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
                                    a_dec=par('a_dec', 0.3),
-                                   seen_empty=self._empty_seen if self.PREDICT_SEEN_CUT else None)
+                                   seen_empty=self._empty_seen if self.PREDICT_SEEN_CUT else None,
+                                   point_conf=pc,
+                                   pred_conf=(lambda x, y: 0.1) if pc is not None else None)
         if self._lp_pub is None:
             return
         from line_follower_interfaces.msg import LocalPath, PathPoint
@@ -481,6 +858,10 @@ class JudgePlanner(RulePlanner):
                 continue
             ext, end = node.map.trace(a[0], a[1], h_in)
             if path_len(ext) < 0.15 and end != 't':
+                continue
+            if self.USE_CONF and self.CONF_BRANCH and self._branch_keep_current(ext, pts[i:]):
+                # the committed turn is clearly better observed than the straight arm
+                self.n_conf_branch += 1
                 continue
             gap = math.hypot(a[0] - X, a[1] - Y)
             m = max(1, int(gap / 0.02))
@@ -804,6 +1185,7 @@ class JudgePlanner(RulePlanner):
         self._replan_map_core()
         if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
             self.node.path = self.round_corners(self.node.path)
+        self._freeze_track()
 
     # ---- sharp corners rounded ('judge:noround' to switch off) -------------------------------
     def round_corners(self, pts):
@@ -843,6 +1225,7 @@ class JudgePlanner(RulePlanner):
 
     def _replan_map_core(self):
         node = self.node
+        self._freeze_guard_pre()
         had_t = node.t_point is not None
         if not self.FINISH_SHAPE:
             super().replan_map()
@@ -872,6 +1255,11 @@ class JudgePlanner(RulePlanner):
         if self.LINK_UNSEEN and node.path_end == 'open' and len(node.path) >= 3:
             if self.link_unseen():
                 self.n_link += 1
+        if node.path_end == 'open' and len(node.path) >= 3:
+            if self.USE_CONF and self.CONF_CONE:
+                self._conf_cone()
+            if self.USE_CONF and self.CONF_BRIDGE:
+                self._conf_bridge()
         if not self.FINISH_SHAPE:
             return
         if self.BRIDGE_ON and node.path_end == 'open' and len(node.path) >= 3:

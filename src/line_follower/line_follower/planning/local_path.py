@@ -57,17 +57,26 @@ def max_curvature(p, ahead=0.8, step=0.03, half=2):
 
 
 def build(path, path_end, on_line, predict_len=0.25, step=0.02, v_max=0.25, v_min=0.06,
-          a_lat=0.25, a_dec=0.3, kappa_max=8.0, curve_ahead=0.8, seen_empty=None):
+          a_lat=0.25, a_dec=0.3, kappa_max=8.0, curve_ahead=0.8, seen_empty=None,
+          point_conf=None, pred_conf=None):
     """path: odom points (nearest first). on_line: per-point bools, or a callable
     on_line(x, y) -> bool (map line within 1.5 cm). seen_empty: callable (x, y) -> bool, True
     where the camera has seen the ground and found no line; the prediction stops there.
+    point_conf(src, x, y) / pred_conf(x, y): optional calibrated confidence callables (judge
+    2.6); None keeps the constants below bit-identically.
     Returns dict(points=[(x, y, source, confidence)], predicted=n, cut=bool, speed_limit=v)."""
     pts = []
     p = np.asarray(path, float)
     if callable(on_line):
         on_line = [on_line(x, y) for x, y in path]
     for i, (x, y) in enumerate(path):
-        pts.append((x, y, OBSERVED, 1.0) if on_line[i] else (x, y, MEMORY, 0.6))
+        src = OBSERVED if on_line[i] else MEMORY
+        conf = 1.0 if on_line[i] else 0.6
+        if point_conf is not None:
+            v = point_conf(x, y, src)
+            if v is not None:
+                conf = float(v)
+        pts.append((x, y, src, conf))
     n_pred = 0
     cut = False
     if path_end == 'open' and len(p) >= 4:
@@ -83,6 +92,12 @@ def build(path, path_end, on_line, predict_len=0.25, step=0.02, v_max=0.25, v_mi
                 cut = True                       # seen and empty: no guessing over an observation
                 break
             conf = 0.4 - 0.3 * (i - 1) / max(1, steps - 1)
+            if pred_conf is not None:
+                v = pred_conf(x, y)
+                if v is not None:
+                    conf = float(v)
+                else:
+                    conf = round(conf, 3)
             pts.append((x, y, MEMORY, round(conf, 3)))
             n_pred += 1
     # speed limit
