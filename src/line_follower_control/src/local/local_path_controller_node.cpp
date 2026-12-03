@@ -53,16 +53,6 @@ TrackerParams declare_params(rclcpp::Node & n)
   p.finish_radius = d("finish_radius", p.finish_radius);
   p.search_w = d("search_w", p.search_w);
   p.search_creep = d("search_creep", p.search_creep);
-  p.stab_gate = n.declare_parameter("stab_gate", p.stab_gate);
-  p.stab_a_ref = d("stab_a_ref", p.stab_a_ref);
-  p.stab_alpha_ref_deg = d("stab_alpha_ref_deg", p.stab_alpha_ref_deg);
-  p.stab_lo = d("stab_lo", p.stab_lo);
-  p.stab_hi = d("stab_hi", p.stab_hi);
-  p.stab_tau_low = d("stab_tau_low", p.stab_tau_low);
-  p.stab_tau_high = d("stab_tau_high", p.stab_tau_high);
-  p.stab_dec = d("stab_dec", p.stab_dec);
-  p.stab_heading_v_ref = d("stab_heading_v_ref", p.stab_heading_v_ref);
-  p.stab_v_free = d("stab_v_free", p.stab_v_free);
   p.len_speed = n.declare_parameter("len_speed", p.len_speed);
   p.len_L0 = d("len_L0", p.len_L0);
   p.len_T = d("len_T", p.len_T);
@@ -105,11 +95,9 @@ LocalPathControllerNode::LocalPathControllerNode(const rclcpp::NodeOptions & opt
     std::chrono::duration<double>(1.0 / std::max(1.0, rate)), [this]() {on_tick();});
   RCLCPP_INFO(
     get_logger(), "local_path_controller up (%.0f Hz, v_straight %.2f, a_dec %.2f, t_stale %.2f, "
-    "t_lost %.2f, yaw_acc_max %.2f, corner_ld_shrink %d, stab_gate %s, stab_v_free %.2f, "
-    "stab_heading_v_ref %.2f, len_speed %s)%s", rate,
+    "t_lost %.2f, yaw_acc_max %.2f, corner_ld_shrink %d, len_speed %s)%s", rate,
     params_.speed.v_straight, params_.speed.a_dec, params_.t_stale, params_.t_lost, params_.yaw_acc_max,
-    params_.corner_ld_shrink ? 1 : 0, params_.stab_gate ? "true" : "false", params_.stab_v_free,
-    params_.stab_heading_v_ref,
+    params_.corner_ld_shrink ? 1 : 0,
     params_.len_speed ? "true" : "false", drop_period_ > 0.0 ? " STALL INJECTION ON" : "");
 }
 
@@ -213,10 +201,9 @@ void LocalPathControllerNode::on_tick()
     char text[256];
     std::snprintf(
       text, sizeof(text),
-      "state=%s v=%.3f w=%.3f env=%.3f vertex=%.3f plan=%.3f age=%.3f usable=%.2f conf=%.2f spin=%d "
-      "stab=%.2f(%s)",
+      "state=%s v=%.3f w=%.3f env=%.3f vertex=%.3f plan=%.3f age=%.3f usable=%.2f conf=%.2f spin=%d",
       state_name(c.state), c.v, c.w, c.v_env, c.v_vertex, c.planner_limit, c.age, c.usable_len,
-      c.conf_target, c.spinning ? 1 : 0, c.stability, stab_state_name(c.stab_state));
+      c.conf_target, c.spinning ? 1 : 0);
     std_msgs::msg::String s;
     s.data = text;
     status_pub_->publish(s);

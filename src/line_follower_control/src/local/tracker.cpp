@@ -33,19 +33,9 @@ const char * state_name(State s)
   return "?";
 }
 
-const char * stab_state_name(StabState s)
-{
-  switch (s) {
-    case StabState::Stable: return "stable";
-    case StabState::Settling: return "settling";
-    case StabState::Unstable: return "unstable";
-  }
-  return "?";
-}
-
 Command Tracker::halt(State s)
 {
-  v_prev_ = w_prev_ = stab_ = 0.0;
+  v_prev_ = w_prev_ = 0.0;
   pivoting_ = false;
   state_ = s;
   Command c;
@@ -179,33 +169,12 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
     vt = std::min(vt, std::max(p_.speed.v_min, (usable_len - p_.len_L0) / std::max(1e-6, p_.len_T)));
   }
 
-  // stability S: rises at once, decays with a speed-dependent time constant (spec 7)
   const double alpha = std::atan2(tgt.y, tgt.x);
-  const double s_raw = std::max(
-    v_prev_ * std::abs(w_prev_) / std::max(1e-6, p_.stab_a_ref),
-    std::abs(alpha) / std::max(1e-6, p_.stab_alpha_ref_deg * kDeg) *
-    std::min(1.0, v_prev_ / std::max(1e-6, p_.stab_heading_v_ref)));
-  const double tau = std::max(
-    1e-6, p_.stab_tau_low + (p_.stab_tau_high - p_.stab_tau_low) *
-    std::clamp(v_prev_ / std::max(1e-6, p_.speed.v_straight), 0.0, 1.0));
-  stab_ = std::max(s_raw, stab_ * std::exp(-dt / tau));
-  const StabState ss = stab_ >= p_.stab_hi ? StabState::Unstable :
-    stab_ >= p_.stab_lo ? StabState::Settling : StabState::Stable;
 
   const double floor_v = std::min(p_.speed.v_min, vt);
   const double a_eff = p_.len_speed ?
     p_.a_acc * std::clamp(usable_len / std::max(1e-6, p_.len_acc_full), p_.len_acc_min_frac, 1.0) : p_.a_acc;
-  double v;
-  if (p_.stab_gate && ss == StabState::Unstable) {
-    v = std::max(floor_v, std::min(vt, v_prev_ - p_.stab_dec * dt));
-  } else if (p_.stab_gate && ss == StabState::Settling) {
-    v = std::max(floor_v, std::min(vt, v_prev_));
-  } else {
-    v = std::max(floor_v, std::min(vt, v_prev_ + a_eff * dt));
-  }
-  if (p_.stab_gate) {                              // free-speed band: slow motion is never gated
-    v = std::max(v, std::min({vt, v_prev_ + a_eff * dt, p_.stab_v_free}));
-  }
+  double v = std::max(floor_v, std::min(vt, v_prev_ + a_eff * dt));
   v = std::max(v, v_prev_ - p_.a_brake * dt);
 
   // steering: pivot on the spot when the target is far off the heading (hysteresis)
@@ -255,8 +224,6 @@ Command Tracker::tick(const TickInput & in, PathBuffer & buf)
   c.v_vertex = sr.v_vertex;
   c.planner_limit = si.planner_limit;
   c.conf_target = conf[ti];
-  c.stability = stab_;
-  c.stab_state = ss;
   c.spinning = pivoting_;
   c.target = tgt;
   return c;

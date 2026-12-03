@@ -269,23 +269,6 @@ TEST(LocalTracker, CornerLookaheadShrinkIsOptional)
 
 namespace
 {
-TrackerParams gated()
-{
-  TrackerParams p;
-  p.stab_gate = true;
-  p.yaw_acc_max = 0.0;          // steering step reaches the output at once: S terms are predictable
-  p.stab_v_free = 0.0;          // Task 10 rules: no free-speed band,
-  p.stab_heading_v_ref = 1e-6;  // heading term not weighted by speed
-  return p;
-}
-TrackerParams banded()          // Task 11 rules (defaults) with predictable steering
-{
-  TrackerParams p;
-  p.stab_gate = true;
-  p.yaw_acc_max = 0.0;
-  p.speed.a_lat = 100.0;        // no curve cap on vt
-  return p;
-}
 Command run(Rig & r, const std::vector<PathPoint> & path, int n)
 {
   Command c;
@@ -301,199 +284,10 @@ std::vector<PathPoint> line_len(double len)    // straight 0.02 .. len m, all se
 }
 }  // namespace
 
-TEST(LocalTrackerStability, GateAndLengthRulesAreOffByDefault)
+TEST(LocalTrackerLength, LengthRulesAreOffByDefault)
 {
   const TrackerParams p;
-  EXPECT_FALSE(p.stab_gate);
   EXPECT_FALSE(p.len_speed);
-  TrackerParams off;
-  off.stab_heading_v_ref = 1e-6;                  // heading term at full weight even at crawl speed
-  Rig r(off);                                     // off: a heading error does not stop the speed-up
-  const auto ray25 = ray(25.0);
-  Command c = r.step(&ray25);
-  const double v1 = c.v;
-  c = run(r, ray25, 20);
-  EXPECT_GT(c.v, v1);
-  EXPECT_GT(c.stability, 1.0);                    // reported even when the gate is off
-}
-
-TEST(LocalTrackerStability, SettlingBlocksAcceleration)
-{
-  const auto line = line_ahead();
-  const auto ray12 = ray(12.0);                   // |alpha|/20 deg = 0.6: settling
-  auto drive = [&](bool gate, int * settled, int * held) {
-      TrackerParams p = gated();
-      p.stab_gate = gate;
-      Rig r(p);
-      Command c = run(r, line, 10);               // v ~ 0.12, far below the envelope
-      EXPECT_EQ(c.stab_state, StabState::Stable);
-      const double v0 = c.v;
-      double prev = v0;
-      for (int i = 0; i < 15; ++i) {
-        c = r.step(&ray12);
-        if (gate && c.stability >= 0.5 && c.stability < 1.0) {
-          EXPECT_EQ(c.stab_state, StabState::Settling);
-          EXPECT_LE(c.v, prev + 1e-12);
-          ++*settled;
-        }
-        if (gate && c.stability >= 0.5) {
-          EXPECT_LE(c.v, prev + 1e-12);
-          ++*held;
-        }
-        prev = c.v;
-      }
-      return c.v - v0;
-    };
-  int settled = 0;
-  int held = 0;
-  int unused = 0;
-  const double dv_on = drive(true, &settled, &held);
-  const double dv_off = drive(false, &unused, &unused);
-  EXPECT_GE(settled, 1);
-  EXPECT_GT(held, 3);
-  EXPECT_LE(dv_on, 0.0);
-  EXPECT_GT(dv_off, 0.02);                        // without the gate the same sequence speeds up
-}
-
-TEST(LocalTrackerStability, UnstableDeceleratesByStabDecPerTick)
-{
-  Rig r(gated());
-  const auto line = line_ahead();
-  const auto ray22 = ray(22.0);                   // 1.1: unstable
-  Command c = run(r, line, 100);
-  double prev = c.v;
-  ASSERT_GT(prev, 0.2);
-  for (int i = 0; i < 10; ++i) {
-    c = r.step(&ray22);
-    EXPECT_EQ(c.stab_state, StabState::Unstable);
-    EXPECT_LE(c.v, prev - 0.3 * 0.01 + 1e-9);
-    EXPECT_GE(c.v, prev - 0.8 * 0.01 - 1e-9);     // a_brake clamp still holds
-    EXPECT_GE(c.v, 0.06 - 1e-12);                 // not below min(v_min, vt)
-    prev = c.v;
-  }
-  for (int i = 0; i < 200; ++i) {c = r.step(&ray22);}
-  EXPECT_NEAR(c.v, 0.06, 1e-9);                   // settles at the floor
-}
-
-TEST(LocalTrackerStability, ReleaseIsFasterAtLowSpeed)
-{
-  struct Result
-  {
-    int ticks;          // ticks from the reference tick until S < stab_lo
-    double expected;    // tau * ln(S_ref / stab_lo) / dt, tau from the brief's formula at the held v
-  };
-  // v is held during the decay: no a_lat cap, no unstable deceleration
-  auto release = [](bool fast) {
-      TrackerParams p = gated();
-      p.stab_dec = 0.0;
-      p.speed.a_lat = 100.0;
-      Rig r(p);
-      const auto line = line_ahead();
-      const auto ray25 = ray(25.0);
-      if (fast) {run(r, line, 60);}
-      r.step(&ray25);                              // (v_prev = 0 weighs the heading term to 0)
-      r.step(&ray25);
-      r.step(&line);                               // first straight tick: w_prev term may show
-      Command c = r.step(&line);                   // w_prev = 0 now: pure decay from here
-      const double v = c.v;
-      const double s_ref = c.stability;
-      const double tau = p.stab_tau_low +
-        (p.stab_tau_high - p.stab_tau_low) * std::clamp(v / p.speed.v_straight, 0.0, 1.0);
-      Result res{0, tau * std::log(s_ref / p.stab_lo) / 0.01};
-      while (c.stability >= p.stab_lo && res.ticks < 5000) {
-        c = r.step(&line);
-        if (c.stability >= p.stab_lo) {EXPECT_NEAR(c.v, v, 1e-12);}   // held until released
-        ++res.ticks;
-      }
-      return res;
-    };
-  const Result lo = release(false);
-  const Result hi = release(true);
-  EXPECT_LT(lo.ticks, hi.ticks);
-  EXPECT_LE(std::abs(lo.ticks - std::ceil(lo.expected)), 1.0);
-  EXPECT_LE(std::abs(hi.ticks - std::ceil(hi.expected)), 1.0);
-  EXPECT_NEAR(
-    static_cast<double>(hi.ticks) / lo.ticks, hi.expected / lo.expected,
-    0.1 * hi.expected / lo.expected);
-}
-
-TEST(LocalTrackerStability, HeadingErrorBelowThePivotThresholdBlocksAcceleration)
-{
-  const auto line = line_ahead();
-  const auto ray25 = ray(25.0);
-  auto drive = [&](bool gate) {
-      TrackerParams p = gated();
-      p.stab_gate = gate;
-      Rig r(p);
-      Command c = run(r, line, 10);
-      const double v0 = c.v;
-      for (int i = 0; i < 5; ++i) {
-        c = r.step(&ray25);
-        EXPECT_FALSE(c.spinning);
-        EXPECT_GE(c.stability, 25.0 / 20.0 - 1e-6);
-        if (gate) {EXPECT_LE(c.v, v0 + 1e-12);}
-      }
-      return c.v - v0;
-    };
-  EXPECT_LE(drive(true), 0.0);
-  EXPECT_GT(drive(false), 0.01);                  // contrast: no gate, it speeds up
-}
-
-TEST(LocalTrackerStability, CurveTermAloneSettlesAndBlocksAcceleration)
-{
-  const auto line = line_ahead();
-  const auto ray8 = ray(8.0);                     // heading term 0.4 < stab_lo
-  auto drive = [&](bool gate) {
-      TrackerParams p = gated();
-      p.stab_gate = gate;
-      Rig r(p);
-      Command prev = run(r, line, 60);            // v ~ 0.4
-      for (int i = 0; i < 3; ++i) {
-        prev = r.step(&ray8);
-        EXPECT_LT(std::atan2(prev.target.y, prev.target.x) / (20.0 * M_PI / 180.0), 0.5);
-      }
-      const double raw = prev.v * std::abs(prev.w) / 0.25;    // v_prev*|w_prev|/stab_a_ref
-      EXPECT_GE(raw, 0.5);
-      EXPECT_LT(raw, 1.0);
-      Command c = r.step(&line);                  // straight: the new w is 0, S must still use w_prev
-      EXPECT_NEAR(c.w, 0.0, 1e-12);
-      EXPECT_GE(c.stability, raw - 1e-9);
-      if (gate) {
-        EXPECT_GE(c.stability, 0.5);
-        EXPECT_LT(c.stability, 1.0);
-        EXPECT_EQ(c.stab_state, StabState::Settling);
-        EXPECT_LE(c.v, prev.v + 1e-12);
-      }
-      return c.v - prev.v;
-    };
-  EXPECT_LE(drive(true), 0.0);
-  EXPECT_GT(drive(false), 0.0);
-}
-
-TEST(LocalTrackerStability, HaltResetsTheState)
-{
-  Rig r(gated());
-  const auto ray25 = ray(25.0);
-  const auto line = line_ahead();
-  Command c = run(r, ray25, 5);
-  EXPECT_GT(c.stability, 1.0);
-  r.b = PathBuffer{};                              // path gone: WAIT is a stop output through halt()
-  c = r.step(nullptr);
-  EXPECT_EQ(c.state, State::Wait);
-  EXPECT_EQ(c.stability, 0.0);
-  c = r.step(&line);                               // resumed: the first S is the raw value, not a decayed copy
-  EXPECT_EQ(c.state, State::Track);
-  EXPECT_NEAR(c.stability, 0.0, 1e-12);
-  EXPECT_EQ(c.stab_state, StabState::Stable);
-}
-
-TEST(LocalTrackerStability, StabilityDoesNotTouchPivoting)
-{
-  Rig r(gated());
-  const auto ray80 = ray(80.0);
-  const Command c = run(r, ray80, 3);
-  EXPECT_TRUE(c.spinning);
-  EXPECT_NEAR(c.v, 0.0, 1e-12);                   // corner_pivot_v
 }
 
 TEST(LocalTrackerLength, CapsTheSpeedByTheUsableLengthOnlyWhenOn)
@@ -531,107 +325,31 @@ TEST(LocalTrackerLength, ScalesTheAccelerationByTheUsableLength)
   EXPECT_NEAR(accel(line_len(0.4), true), 0.6 * 0.25, 1e-6);        // clamped at len_acc_min_frac
 }
 
-TEST(LocalTrackerStability, HeadingTermScalesWithSpeed)
-{
-  const auto line = line_ahead();
-  const auto ray25 = ray(25.0);
-  Rig slow(banded());
-  slow.step(&ray25);                               // v_prev = 0: factor 0
-  Command c = slow.step(&ray25);                   // v_prev = v_min = 0.06
-  EXPECT_NEAR(c.stability, 1.25 * 0.06 / 0.3, 0.01);
-  EXPECT_EQ(c.stab_state, StabState::Stable);
-  Rig fast(banded());
-  run(fast, line, 60);                             // v >= 0.3
-  c = fast.step(&ray25);
-  EXPECT_GE(c.stability, 1.25 - 1e-6);
-}
-
-TEST(LocalTrackerStability, FreeBandLetsItAccelerateUpToStabVFreeWhileUnstable)
-{
-  TrackerParams p = banded();
-  p.stab_heading_v_ref = 1e-6;                     // S = 1.25 as soon as it moves
-  Rig r(p);
-  const auto ray25 = ray(25.0);
-  r.step(&ray25);
-  Command c = r.step(&ray25);
-  double prev = c.v;
-  int rises = 0;
-  for (int i = 0; i < 60; ++i) {
-    c = r.step(&ray25);
-    EXPECT_GE(c.stability, 1.0);
-    EXPECT_EQ(c.stab_state, StabState::Unstable);
-    EXPECT_LE(c.v, 0.15 + 1e-12);
-    if (prev < 0.15 - 0.006) {
-      EXPECT_NEAR(c.v - prev, 0.6 * 0.01, 1e-9);
-      ++rises;
-    }
-    prev = c.v;
-  }
-  EXPECT_GT(rises, 10);
-  EXPECT_NEAR(c.v, 0.15, 1e-9);
-}
-
-TEST(LocalTrackerStability, UnstableFromAboveDeceleratesDownToStabVFree)
-{
-  TrackerParams p = banded();
-  p.stab_heading_v_ref = 1e-6;
-  Rig r(p);
-  const auto line = line_ahead();
-  const auto ray25 = ray(25.0);
-  Command c = run(r, line, 30);
-  double prev = c.v;
-  ASSERT_GT(prev, 0.2);
-  for (int i = 0; i < 200; ++i) {
-    c = r.step(&ray25);
-    if (prev > 0.15 + 0.003 + 1e-9) {EXPECT_NEAR(prev - c.v, 0.3 * 0.01, 1e-9);}
-    EXPECT_GE(c.v, 0.15 - 1e-9);
-    prev = c.v;
-  }
-  EXPECT_NEAR(c.v, 0.15, 1e-9);
-}
-
-TEST(LocalTrackerStability, ZeroStabVFreeRestoresTheUnweightedFloorBehaviour)
-{
-  TrackerParams p = gated();                       // stab_v_free 0
-  Rig r(p);
-  const auto line = line_ahead();
-  const auto ray25 = ray(25.0);
-  run(r, line, 30);
-  Command c;
-  for (int i = 0; i < 200; ++i) {c = r.step(&ray25);}
-  EXPECT_NEAR(c.v, 0.06, 1e-9);                    // down to v_min, not stopped at a free band
-}
-
 TEST(LocalTrackerTopSpeed, NeverExceedsTheHardwareTopSpeed)
 {
   const auto straight = line_len(3.0);
-  for (const bool gate : {false, true}) {
-    for (const bool len : {false, true}) {
-      TrackerParams p;
-      p.speed.v_straight = 0.26;
-      p.use_planner_limit = false;
-      p.stab_gate = gate;
-      p.len_speed = len;
-      p.stab_heading_v_ref = 0.2;
-      p.stab_v_free = 0.10;
-      SCOPED_TRACE(::testing::Message() << "gate " << gate << " len_speed " << len);
-      {
-        Rig r(p);                                  // (a) long straight for 5 s
-        double vmax = 0.0;
-        for (int i = 0; i < 500; ++i) {
-          const Command c = r.step(&straight);
-          EXPECT_LE(c.v, 0.26 + 1e-12);
-          vmax = std::max(vmax, c.v);
-        }
-        EXPECT_NEAR(vmax, 0.26, 1e-3);               // the cap is reached, not just undershot
+  for (const bool len : {false, true}) {
+    TrackerParams p;
+    p.speed.v_straight = 0.26;
+    p.use_planner_limit = false;
+    p.len_speed = len;
+    SCOPED_TRACE(::testing::Message() << "len_speed " << len);
+    {
+      Rig r(p);                                  // (a) long straight for 5 s
+      double vmax = 0.0;
+      for (int i = 0; i < 500; ++i) {
+        const Command c = r.step(&straight);
+        EXPECT_LE(c.v, 0.26 + 1e-12);
+        vmax = std::max(vmax, c.v);
       }
-      {
-        Rig r(p);                                  // (b) corner, then straight out of it
-        const auto corner = left_corner();
-        for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
-        for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&corner).v, 0.26 + 1e-12);}
-        for (int i = 0; i < 300; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
-      }
+      EXPECT_NEAR(vmax, 0.26, 1e-3);               // the cap is reached, not just undershot
+    }
+    {
+      Rig r(p);                                  // (b) corner, then straight out of it
+      const auto corner = left_corner();
+      for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
+      for (int i = 0; i < 100; ++i) {EXPECT_LE(r.step(&corner).v, 0.26 + 1e-12);}
+      for (int i = 0; i < 300; ++i) {EXPECT_LE(r.step(&straight).v, 0.26 + 1e-12);}
     }
   }
 }
