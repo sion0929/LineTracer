@@ -208,3 +208,24 @@ def test_lost_path_acquire_is_still_a_reacquire():
     assert j.n_reacq_check == 1
     assert j.n_reacq_drop == 0            # facing forward again, so kept
     assert node.path
+
+
+def test_drop_clears_a_t_point_accepted_in_the_same_replan():
+    """If a re-acquire ends in a finish T and is then dropped, t_point must be cleared too.
+
+    RulePlanner sets t_point in the same replan (rule.py:142-150); once set, replan_map
+    returns immediately (rule.py:102), so a leftover t_point would freeze the planner with
+    an empty path."""
+    node = straight_map()
+    j = JudgePlanner(node, off='noround,reacq_max_turn_deg=120')
+    j.last_travel_heading = 0.0
+    j._reacquiring = True
+    backward = [(0.2 - 0.02 * i, 0.0) for i in range(10)]   # heading ~180 deg away
+    node.path, node.path_end = backward, 't'
+    node.t_point = backward[-1]
+    j.t_streak, j.t_last = 3, backward[-1]
+    j._reacq_guard()
+    assert j.n_reacq_drop == 1
+    assert node.path == [] and node.path_end == 'open'
+    assert node.t_point is None
+    assert j.t_streak == 0 and j.t_last is None

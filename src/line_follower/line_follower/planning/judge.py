@@ -1414,6 +1414,11 @@ class JudgePlanner(RulePlanner):
                 self.n_reacq_drop += 1
                 node.path = []
                 node.path_end = 'open'
+                # RulePlanner sets t_point in this same replan only when the re-acquired path
+                # ended in T (rule.py:142-150). Once it is set, replan_map returns immediately
+                # (rule.py:102), so leaving it here would freeze the planner with an empty path.
+                node.t_point = None
+                self.t_streak, self.t_last = 0, None
                 return
         self.last_travel_heading = h_new
 
