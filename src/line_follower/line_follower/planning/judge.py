@@ -908,12 +908,32 @@ class JudgePlanner(RulePlanner):
         node.path, node.path_end = good, 'open'
 
     # ---- re-acquire the line: corner-shaped link -------------------------------------------
+    def _has_committed_path(self):
+        """True when node.path still holds the ~8 cm lock RulePlanner anchors from.
+
+        Same test as rule.py:106-112, so it is exactly the condition under which replan_map
+        takes the anchor branch instead of acquire() and can only call acquire() from its
+        short-open fallback (rule.py:132-135)."""
+        pts = self.node.path
+        acc = 0.0
+        for i, p in enumerate(pts):
+            if i:
+                acc += math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])
+            if acc >= 0.08:
+                break
+        return len(pts) >= 3 and acc >= 0.04
+
     def acquire(self, x0=0.0):
         """RulePlanner.acquire links the robot to the line found ahead with a straight chord. When
         that line runs across the robot's heading (a corner whose vertex is still in the blind
         zone), the chord cuts the corner; link along the heading to the corner, then along the
         line, rounded with radius LINK_R."""
-        self._reacquiring = True
+        # A genuine re-acquire is one made with no committed path to anchor from (path lost /
+        # too short). RulePlanner.replan_map also calls acquire(X_NEAR) while a committed path
+        # exists (its short-open fallback, rule.py:132-135); that is normal tracking, not a
+        # re-acquire, so it must not arm the P-08 guard.
+        if not self._has_committed_path():
+            self._reacquiring = True
         link, anchor = super().acquire(x0)
         if anchor is None or not self.CORNER_LINK:
             return link, anchor

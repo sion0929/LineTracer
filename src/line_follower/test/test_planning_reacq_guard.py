@@ -73,6 +73,29 @@ def straight_map():
     return node
 
 
+def short_open_map():
+    """A committed path with the mapped line ending ~0.2 m ahead and resuming past X_NEAR:
+    RulePlanner.replan_map takes its short-open fallback acquire (rule.py:132-135) while the
+    path is still healthy. That is normal tracking, not a lost-path re-acquire."""
+    node = Node()
+    see(node.map, -0.5, 1.0, -0.3, 0.3)
+    draw(node.map, 0.0, 0.0, 0.22, 0.0)
+    draw(node.map, 0.36, 0.0, 0.9, 0.0)
+    node.path = [(0.02 * i, 0.0) for i in range(10)]
+    node.path_end = 'open'
+    return node
+
+
+class CountingPlanner(JudgePlanner):
+    def __init__(self, node, off=''):
+        self.n_acquire_calls = 0
+        super().__init__(node, off)
+
+    def acquire(self, x0=0.0):
+        self.n_acquire_calls += 1
+        return super().acquire(x0)
+
+
 def test_default_is_off():
     assert JudgePlanner.REACQ_MAX_TURN_DEG is None
 
@@ -155,3 +178,33 @@ def test_followed_u_turn_is_never_dropped_when_on():
         assert node.path, f'U-turn path dropped at frame {k}'
     assert j.n_reacq_drop == 0
     assert abs(j.last_travel_heading) > math.radians(90)    # it really did turn around
+
+
+def test_short_open_fallback_acquire_is_not_a_reacquire():
+    """RulePlanner's fallback acquire on a committed path (rule.py:132-135) is normal tracking:
+    it must not count as a P-08 trigger or drop the path, even with A (120 deg) on."""
+    node = short_open_map()
+    j = CountingPlanner(node, off='noround,reacq_max_turn_deg=120')
+    j.last_travel_heading = 0.0
+    j.replan()
+    assert j.n_acquire_calls >= 1          # the short-open fallback did call acquire
+    assert j._reacquiring is False
+    assert j.reacq_last[0] is False
+    assert j.n_reacq_check == 0
+    assert j.n_reacq_drop == 0
+    assert node.path                     # never treated as a re-acquire to drop
+
+
+def test_lost_path_acquire_is_still_a_reacquire():
+    """With no committed path the same acquire is a genuine re-acquire and is judged."""
+    node = straight_map()
+    node.path = []
+    j = CountingPlanner(node, off='noround,reacq_max_turn_deg=120')
+    j.last_travel_heading = 0.0
+    j.replan()
+    assert j.n_acquire_calls >= 1
+    assert j._reacquiring is True
+    assert j.reacq_last[0] is True and j.reacq_last[1] is not None
+    assert j.n_reacq_check == 1
+    assert j.n_reacq_drop == 0            # facing forward again, so kept
+    assert node.path
