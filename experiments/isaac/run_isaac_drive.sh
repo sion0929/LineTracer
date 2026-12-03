@@ -164,6 +164,13 @@ else
 fi
 follower=$!
 children+=("$follower")
+# LF_BAG (optional container path): record the command and the planning topics with ros2 bag
+# (/lf/local_path = the local path from judge; /lf/path and /lf/pose appear only when a node publishes them)
+if [[ -n ${LF_BAG:-} ]]; then
+    [[ -f install/setup.bash ]] && source install/setup.bash
+    setsid ros2 bag record -o "$LF_BAG" /clock /cmd_vel /odom /lf/path /lf/pose /lf/local_path >/dev/null 2>&1 &
+    children+=("$!")
+fi
 setsid python3 experiments/isaac/isaac_relay.py --host "$2" --port "$3" --startup-seconds "${ISAAC_STARTUP_SECONDS:-900}" "${relay_args[@]}" &
 relay=$!
 children+=("$relay")
@@ -199,7 +206,7 @@ exit "$status"
 plog=
 if [[ ${ISAAC_PERCEPTION_LOG:-1} != 0 && $out == "$root"/* ]]; then plog=/ws/${out#"$root"/}/perception_log; fi
 docker_args=(docker exec -i -e "LAB_NAME=$lab" -e "ROS_DOMAIN_ID=$domain" -e "FOLLOWER_ARGS=${ISAAC_FOLLOWER_ARGS:-}" -e "ISAAC_HOLD=${ISAAC_HOLD:-1}" -e "LF_PERCEPTION_LOG=$plog"
-    -e "LF_CONTROL_LOG=${LF_CONTROL_LOG:-}"
+    -e "LF_CONTROL_LOG=${LF_CONTROL_LOG:-}" -e "LF_BAG=${LF_BAG:-}"
     -e "ISAAC_STARTUP_SECONDS=${ISAAC_STARTUP_SECONDS:-900}" -e "ISAAC_X_FAR=${ISAAC_X_FAR:-1.3}" -e "ISAAC_Y_HALF=${ISAAC_Y_HALF:-0.8}" -e "ISAAC_X_NEAR=${ISAAC_X_NEAR:-0.31}" -e "ISAAC_VIEW_ERODE=${ISAAC_VIEW_ERODE:-7}"
     -e "ISAAC_DUMP_DIR=$dump_dir"
     -e ROS2CLI_NO_DAEMON=1 "$lab" bash -c "exec 3<&0
