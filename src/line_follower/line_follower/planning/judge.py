@@ -67,6 +67,11 @@ class JudgePlanner(RulePlanner):
                             # off: interpolate through seen ground too (stopping made the path end
                             # short and the robot hesitate where the map was not decided yet)
     LOCAL_VALID = 0.3       # LocalPath.valid_until = stamp + this [s] (replanned every frame, 30 Hz)
+    # P-10 + P-28 (proposal, default off): when the path has < 2 points, re-send the last local
+    # path for at most this long, keeping its ORIGINAL header stamp (never re-stamped: its age
+    # keeps growing, so control can see it is old). After that publish an explicit empty
+    # LocalPath (zero points, fresh header) instead of going silent. None = fc4063af behaviour.
+    HOLD_LAST_PATH_S = None
     BRIDGE_ON = False       # rejected: offline V3 0.39 -> 0.51 %, V0 0.09 -> 0.22 %, finish 96/98 -> 95/97
                             # (joins other parts of the track); 'judge:bridge' to try
     BRIDGE_SHORT = 0.25
@@ -265,6 +270,12 @@ class JudgePlanner(RulePlanner):
         self.reacq_angles = []              # (travel_m, deviation_deg), offline histogram input
         self.n_reacq_check = 0
         self.n_reacq_drop = 0
+        # P-10/P-28: last local path kept while the map has none, with its original stamp
+        self._hold = None
+        self.local_pub_kind = 'off'         # normal | hold | empty | off (offline replay input)
+        self.local_pub_stamp = None         # message header stamp [s]
+        self.local_pub_age = 0.0            # now - message stamp [s]
+        self.local_pub_n = 0                # published point count
 
     # ---- calibrated confidence reads (judge_use_conf) ------------------------------------
     def _p_conf(self, X, Y, decision=True):
@@ -627,7 +638,11 @@ class JudgePlanner(RulePlanner):
     def publish_local_path(self):
         """Local path for control (planning/local_path.py) on LOCAL_PATH_TOPIC, robot frame."""
         node = self.node
-        if not self.LOCAL_PATH_ON or node.pose is None or len(node.path) < 2:
+        self.local_pub_kind = 'off'
+        self.local_pub_stamp = None
+        self.local_pub_age = 0.0
+        self.local_pub_n = 0
+        if not self.LOCAL_PATH_ON or node.pose is None:
             self.last_local = None
             return
 
@@ -636,48 +651,112 @@ class JudgePlanner(RulePlanner):
                 return float(node.get_parameter(name).value)
             except Exception:
                 return default
-        pc = None
-        if (self.USE_CONF and self.CONF_LOCAL and node.path
-                and self._p_conf(node.path[0][0], node.path[0][1], decision=False) is not None):
-            pc = self._conf_point
-        self.last_local = lp.build(node.path, node.path_end, self._near_line(node.path, 0.015),
-                                   predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
-                                   v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
-                                   a_dec=par('a_dec', 0.3),
-                                   seen_empty=self._empty_seen if self.PREDICT_SEEN_CUT else None,
-                                   point_conf=pc,
-                                   pred_conf=(lambda x, y: 0.1) if pc is not None else None)
-        if self._lp_pub is None:
+
+        now_obj, now_s = self._clock_now()
+        if len(node.path) >= 2:
+            pc = None
+            if (self.USE_CONF and self.CONF_LOCAL
+                    and self._p_conf(node.path[0][0], node.path[0][1], decision=False) is not None):
+                pc = self._conf_point
+            self.last_local = lp.build(node.path, node.path_end, self._near_line(node.path, 0.015),
+                                       predict_len=self.PREDICT_LEN, v_max=par('v_max', 0.25),
+                                       v_min=par('v_min', 0.06), a_lat=par('a_lat', 0.25),
+                                       a_dec=par('a_dec', 0.3),
+                                       seen_empty=self._empty_seen if self.PREDICT_SEEN_CUT else None,
+                                       point_conf=pc,
+                                       pred_conf=(lambda x, y: 0.1) if pc is not None else None)
+            fields = self._local_fields(self.last_local)
+            stamp_msg, valid_msg = self._message_times(now_obj)
+            self._hold = {'stamp': now_s, 'fields': fields, 'local': self.last_local,
+                          'stamp_msg': stamp_msg, 'valid_msg': valid_msg}
+            self._publish_fields(fields, stamp_msg, valid_msg)
+            self._pub_record('normal', now_s, 0.0, len(fields['points']))
             return
-        from line_follower_interfaces.msg import LocalPath, PathPoint
-        msg = LocalPath()
+
+        # ---- fewer than 2 path points -----------------------------------------------------
+        if self.HOLD_LAST_PATH_S is None:
+            # fc4063af: publish nothing at all
+            self.last_local = None
+            self._hold = None
+            return
+        h = self._hold
+        if h is not None and h['stamp'] is not None and now_s is not None \
+                and now_s - h['stamp'] <= self.HOLD_LAST_PATH_S:
+            # re-send the last path with its ORIGINAL stamp: age keeps growing, no fake freshness
+            self.last_local = h['local']
+            self._publish_fields(h['fields'], h['stamp_msg'], h['valid_msg'])
+            self._pub_record('hold', h['stamp'], now_s - h['stamp'], len(h['fields']['points']))
+            return
+        # held long enough (or never had a path): explicit "no path", same message type
+        self.last_local = None
+        self._hold = None
+        stamp_msg, valid_msg = self._message_times(now_obj)
+        self._publish_fields({'points': [], 'target': (0.0, 0.0, 0.0), 'speed_limit': 0.0,
+                              'mode': lp.MEMORY_TRACKING}, stamp_msg, valid_msg)
+        self._pub_record('empty', now_s, 0.0, 0)
+
+    def _clock_now(self):
+        """(rclpy Time-like object, seconds) from the node clock, or (None, None) offline."""
+        try:
+            t = self.node.get_clock().now()
+            return t, t.nanoseconds * 1e-9
+        except Exception:
+            return None, None
+
+    @staticmethod
+    def _message_times(now_obj):
+        """(header stamp, valid_until) ROS messages for now_obj; (None, None) without rclpy."""
+        if now_obj is None:
+            return None, None
         try:
             from rclpy.duration import Duration
-            now = node.get_clock().now()
-            msg.header.stamp = now.to_msg()
-            msg.valid_until = (now + Duration(seconds=self.LOCAL_VALID)).to_msg()   # stale after this
+            return now_obj.to_msg(), (now_obj + Duration(seconds=JudgePlanner.LOCAL_VALID)).to_msg()
         except Exception:
-            pass
-        msg.header.frame_id = 'base_link'
-        acc, target, prev = 0.0, None, None
-        for x, y, src, conf in self.last_local['points']:
+            return None, None
+
+    def _local_fields(self, local):
+        """LocalPath fields in the robot frame, built once so a hold can resend them unchanged."""
+        node = self.node
+        points, acc, target, prev = [], 0.0, None, None
+        for x, y, src, conf in local['points']:
             rx, ry = node.to_robot(x, y)
-            q = PathPoint()
-            q.x, q.y, q.source = float(rx), float(ry), int(src)
-            q.confidence, q.uncertainty = float(conf), float(1.0 - conf)
-            msg.points.append(q)
+            points.append((float(rx), float(ry), int(src), float(conf)))
             if prev is not None:
                 acc += math.hypot(rx - prev[0], ry - prev[1])
                 if target is None and acc >= self.LOCAL_TARGET:
                     target = (rx, ry, math.atan2(ry - prev[1], rx - prev[0]))
             prev = (rx, ry)
         if target is None:
-            target = (prev[0], prev[1], 0.0)
-        msg.target_point.x, msg.target_point.y = float(target[0]), float(target[1])
-        msg.target_heading = float(target[2])
-        msg.speed_limit = float(self.last_local['speed_limit'])
-        msg.mode.value = lp.mode(self.last_local)
+            target = (prev[0], prev[1], 0.0) if prev is not None else (0.0, 0.0, 0.0)
+        return {'points': points, 'target': target,
+                'speed_limit': float(local['speed_limit']), 'mode': int(lp.mode(local))}
+
+    def _publish_fields(self, fields, stamp_msg=None, valid_msg=None):
+        if self._lp_pub is None:
+            return
+        from line_follower_interfaces.msg import LocalPath, PathPoint
+        msg = LocalPath()
+        if stamp_msg is not None:
+            msg.header.stamp = stamp_msg
+        if valid_msg is not None:
+            msg.valid_until = valid_msg
+        msg.header.frame_id = 'base_link'
+        for rx, ry, src, conf in fields['points']:
+            q = PathPoint()
+            q.x, q.y, q.source = float(rx), float(ry), int(src)
+            q.confidence, q.uncertainty = float(conf), float(1.0 - conf)
+            msg.points.append(q)
+        msg.target_point.x, msg.target_point.y = float(fields['target'][0]), float(fields['target'][1])
+        msg.target_heading = float(fields['target'][2])
+        msg.speed_limit = float(fields['speed_limit'])
+        msg.mode.value = int(fields['mode'])
         self._lp_pub.publish(msg)
+
+    def _pub_record(self, kind, stamp, age, n):
+        self.local_pub_kind = kind
+        self.local_pub_stamp = stamp
+        self.local_pub_age = age
+        self.local_pub_n = n
 
     def _near_line(self, pts, radius):
         """Per point: a map line cell within `radius` (one array lookup for the whole path)."""
