@@ -64,6 +64,23 @@ def test_panel_draws_grid_in_odom_coordinates():
     window.close()
 
 
+def test_map_is_cleared_and_marked_lost_when_it_stops():
+    import time
+    app = QApplication.instance() or QApplication([])
+    window = GcsWindow()
+    window.on_map(grid_window(20, 40))
+    window.on_link({'state': 'OK', 'rate': 3., 'age': .1})
+    assert window.map_panel.grid is not None and 'LOST' not in window.link_label.text()
+    window.map_times[-1] = time.monotonic() - 3.          # last /gcs/map 3 s ago
+    window.refresh_map()                                  # what the window timer calls
+    assert window.map_panel.grid is None
+    assert 'MAP  LOST' in window.link_label.text() and 'age 3.' in window.link_label.text()
+    window.on_map(grid_window(20, 40))                    # map is back
+    window.refresh_map()
+    assert window.map_panel.grid is not None and 'LOST' not in window.link_label.text()
+    window.close()
+
+
 def test_rate_gate_throttles_to_rate():
     gate = RateGate(3.)
     allowed = [t for t in np.arange(0, 3, .02) if gate.allow(t)]

@@ -3,7 +3,7 @@ import math
 from collections import deque
 import time
 from pathlib import Path
-from PyQt5.QtCore import Qt, QPointF, QRectF, pyqtSignal
+from PyQt5.QtCore import Qt, QPointF, QRectF, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF, QImage, QFontDatabase
 from PyQt5.QtWidgets import (QWidget, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel,
                              QPushButton, QCheckBox, QSlider, QListWidget, QFileDialog)
@@ -174,6 +174,8 @@ class GcsWindow(QWidget):
         self.snapshot_count = self.camera_count = 0
         self.first_snapshot = self.first_camera = None
         self.map_times = deque(maxlen=10)
+        self.map_stale_sec = 2.
+        self._link_base = None
         self.setStyleSheet('''
             QWidget { background: #0c1421; color: #dce7f7; font-family: "Noto Sans CJK KR", sans-serif; font-size: 13px; }
             QLabel { background: transparent; }
@@ -183,6 +185,9 @@ class GcsWindow(QWidget):
             QListWidget { background: #111d2d; border: 0; padding: 5px; }
             QCheckBox { padding: 5px; }
         ''')
+        self.map_timer = QTimer(self)
+        self.map_timer.timeout.connect(self.refresh_map)
+        self.map_timer.start(500)
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(16, 16, 16, 16)
         self.grid.setSpacing(12)
@@ -317,9 +322,22 @@ class GcsWindow(QWidget):
         self.map_panel.grid = data
         self.map_panel.update()
 
+    def refresh_map(self):
+        """Clear a map that stopped arriving (it would otherwise stay drawn as if current)."""
+        if self.replay_mode:
+            return
+        if self.map_times and time.monotonic()-self.map_times[-1] > self.map_stale_sec:
+            if self.map_panel.grid is not None:
+                self.map_panel.grid = None
+                self.map_panel.update()
+        if self._link_base is not None:
+            self.link_label.setText(self._link_base + self.map_text())
+
     def map_text(self):
         if not self.map_times:
             return ''
+        if self.map_panel.grid is None and not self.replay_mode:
+            return f'\nMAP  LOST  /  age {time.monotonic()-self.map_times[-1]:.1f}s'
         span = self.map_times[-1] - self.map_times[0]
         rate = (len(self.map_times)-1)/span if span > 0 else 0.
         return f'\nMAP  {rate:.1f} Hz  /  age {time.monotonic()-self.map_times[-1]:.1f}s'
@@ -327,7 +345,8 @@ class GcsWindow(QWidget):
     def on_link(self, data):
         if self.replay_mode:
             return
-        self.link_label.setText(f'LINK  {data["state"]}  /  {data["rate"]:.2f} Hz  /  age {data["age"]:.1f}s' + self.map_text())
+        self._link_base = f'LINK  {data["state"]}  /  {data["rate"]:.2f} Hz  /  age {data["age"]:.1f}s'
+        self.refresh_map()
         self.link_label.setStyleSheet('color: ' + ('#5ade9b' if data['state'] == 'OK' else '#ef6b7d' if data['state'] == 'LOST' else '#f4cf63'))
 
     def on_camera(self, image, replay=False):

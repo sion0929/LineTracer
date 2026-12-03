@@ -44,9 +44,11 @@ def base_to_odom(points, pose):
 class AdapterCore:
     """All state and decisions, with an explicit `now` (steady seconds) so tests need no ROS."""
 
-    def __init__(self, start, stale_sec=1., move_eps=.005, stop_sec=5., utc_now=None, odom_fallback=False):
+    def __init__(self, start, stale_sec=1., move_eps=.005, stop_sec=5., utc_now=None, odom_fallback=False,
+                 transform_pose_max_age=.2):
         self.start, self.stale_sec = start, stale_sec
         self.odom_fallback = odom_fallback
+        self.transform_pose_max_age = transform_pose_max_age
         self.move_eps, self.stop_sec = move_eps, stop_sec
         self.utc_now = utc_now or (lambda: datetime.now(timezone.utc))
         self.lf_pose = self.odom_pose = None      # (t, (x, y, yaw))
@@ -71,19 +73,22 @@ class AdapterCore:
         self.lf_path = (now, [(p[0], p[1]) for p in points])
 
     def on_local_path(self, points, frame_id, speed_limit, mode, now):
-        """points: (x, y, source, confidence, uncertainty). Stored in odom, using the latest pose."""
+        """points: (x, y, source, confidence, uncertainty). Stored in odom. A robot-frame path needs a
+        pose no older than transform_pose_max_age (else it would be off by about v * dt): dropped.
+        Returns True when the message was kept, False when it was dropped."""
         if frame_id == 'odom':
             odom = list(points)
         elif frame_id in ROBOT_FRAMES:
-            pose = self.pose(now)[0]
+            pose = self.pose(now, self.transform_pose_max_age)[0]
             if pose is None:
                 self.dropped_local += 1
-                return
+                return False
             odom = base_to_odom(points, pose)
         else:
             self.dropped_local += 1
-            return
+            return False
         self.local = (now, odom, speed_limit, mode)
+        return True
 
     def on_cmd(self, v, w, now):
         self.cmd = (now, v, w)
@@ -96,11 +101,13 @@ class AdapterCore:
     def fresh(self, item, now):
         return item is not None and now - item[0] <= self.stale_sec
 
-    def pose(self, now):
-        """(pose, source): /lf/pose while fresh; a fresh /odom pose only with odom_fallback; else (None, None)."""
-        if self.fresh(self.lf_pose, now):
+    def pose(self, now, max_age=None):
+        """(pose, source): /lf/pose while fresh; a fresh /odom pose only with odom_fallback; else (None, None).
+        max_age replaces stale_sec as the freshness limit."""
+        limit = self.stale_sec if max_age is None else max_age
+        if self.lf_pose is not None and now - self.lf_pose[0] <= limit:
             return self.lf_pose[1], 'lf_pose'
-        if self.odom_fallback and self.fresh(self.odom_pose, now):
+        if self.odom_fallback and self.odom_pose is not None and now - self.odom_pose[0] <= limit:
             return self.odom_pose[1], 'odom'
         return None, None
 
@@ -154,7 +161,7 @@ class AdapterCore:
         observed = self.lf_path[1] if self.fresh(self.lf_path, now) else None
         if observed is None:
             stale.append('observed_graph')
-        local = self.local if self.fresh(self.local, now) else None
+        local = self.local if self.fresh(self.local, now) and self.local[1] else None   # empty = missing
         if local is None:
             stale += ['selected_path', 'path_status']
         return {'pose': pose, 'pose_source': source, 'observed': observed,
@@ -250,7 +257,8 @@ def main():
             self.core = AdapterCore(time.monotonic(), self.declare_parameter('stale_sec', 1.).value,
                                     self.declare_parameter('move_eps', .005).value,
                                     self.declare_parameter('stop_sec', 5.).value,
-                                    odom_fallback=self.declare_parameter('odom_fallback', False).value)
+                                    odom_fallback=self.declare_parameter('odom_fallback', False).value,
+                                    transform_pose_max_age=self.declare_parameter('transform_pose_max_age', .2).value)
             period = tick_period(self.declare_parameter('rate_hz', 3.).value)
             self.snapshot_pub = self.create_publisher(GcsSnapshot, '/mission/gcs_snapshot', 10)
             self.state_pub = self.create_publisher(MissionState, '/mission/state', 10)
@@ -275,9 +283,9 @@ def main():
 
         def on_local_path(self, m):
             points = [(p.x, p.y, p.source, p.confidence, p.uncertainty) for p in m.points]
-            self.core.on_local_path(points, m.header.frame_id, m.speed_limit, m.mode.value, time.monotonic())
-            if self.core.dropped_local:
-                self.get_logger().warning(f'/lf/local_path dropped ({m.header.frame_id!r} or no pose)',
+            if not self.core.on_local_path(points, m.header.frame_id, m.speed_limit, m.mode.value,
+                                           time.monotonic()):
+                self.get_logger().warning(f'/lf/local_path dropped (frame {m.header.frame_id!r} or pose too old)',
                                           throttle_duration_sec=5.)
 
         def on_cmd(self, m):

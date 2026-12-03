@@ -155,3 +155,31 @@ def test_odom_is_ignored_without_odom_fallback():
 def test_publish_rate_default_is_three_hz():
     from line_follower_gcs.lf_adapter import tick_period
     assert tick_period(3.) == pytest.approx(1/3.) and tick_period(0.) == pytest.approx(10.)
+
+
+def test_empty_local_path_counts_as_missing():
+    c = core()
+    c.on_lf_pose(1., 2., 0., 1.)
+    c.on_local_path([], 'base_link', .2, 0, 1.)
+    msg = build_snapshot(c, 1.1, stamp())
+    assert not msg.path_valid and {'selected_path', 'path_status'} <= set(msg.stale_sources)
+    assert display_snapshot(msg)['mode'] is None
+
+
+def test_local_path_needs_a_recent_pose():
+    c = core(stale_sec=1., transform_pose_max_age=.2)
+    c.on_lf_pose(1., 2., 0., 1.)
+    assert c.on_local_path([(0., 0., 0, 1., 0.)], 'base_link', .2, 0, 1.15) is True   # 0.15 s old
+    assert c.local[1][0][:2] == pytest.approx((1., 2.))
+    c.local = None
+    assert c.on_local_path([(0., 0., 0, 1., 0.)], 'base_link', .2, 0, 1.5) is False   # 0.5 s old
+    assert c.local is None and c.dropped_local == 1
+    msg = build_snapshot(c, 1.6, stamp())
+    assert 'selected_path' in msg.stale_sources and msg.pose_valid          # pose itself still within stale_sec
+    # odom frame needs no pose; odom_fallback obeys the same age rule
+    assert c.on_local_path([(5., 6., 0, 1., 0.)], 'odom', .2, 0, 1.5) is True
+    d = core(odom_fallback=True)
+    d.on_odom(3., 4., 0., 1.)
+    assert d.on_local_path([(1., 0., 0, 1., 0.)], 'base_link', .2, 0, 1.1) is True
+    assert d.local[1][0][:2] == pytest.approx((4., 4.))
+    assert d.on_local_path([(1., 0., 0, 1., 0.)], 'base_link', .2, 0, 1.5) is False
