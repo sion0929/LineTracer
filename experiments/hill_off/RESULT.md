@@ -99,4 +99,38 @@ pose·카메라 피치·IMU 피치·elev로 재생하고, 실제 `PerceptionStag
 
 ## 5단계. 언덕 전용 코드 삭제
 
-(아래는 삭제 커밋 후 갱신)
+되돌리기 쉽게 기능별로 나눠 삭제했다.
+
+| 커밋 | 삭제 내용 |
+|---|---|
+| `c502383a [P]` | 언덕 보정 인지 플러그인 `perception/rule_hill.py`, `perception/rule_plane.py`와 `config/rule_hill.yaml`, `config/rule_plane.yaml` |
+| `0ff22a50 [P]` | `terrain.py`, `perception/slope.py`(SlopeTracker/HillMemory/크레스트 기하), `stage.py`의 경사 상태기·지형 투영·크레스트 가드·오르막/내리막/deck 시야·imu_floor·hill_memory·slope_y_half, `line_map.py`의 hill-line 보호·deck far 확인·램프 옆면 정리. 언덕 시험(`test_slope_tracker`, `test_deck_far`, `test_hill_elev_map`, `test_hill_off`) 삭제 및 나머지 시험 조정 |
+| `568521db [P]` | `node_core.py`의 고도 적분·바퀴 미끄러짐(imu_slip/climb_slip)·elev_deadband/elev_reset, 언덕 전용 파라미터 선언, 그리고 `rule.yaml`/`robot.yaml`의 해당 키 |
+
+삭제 후:
+- `PYTHONPATH=src/line_follower python3 -m pytest -q src/line_follower/test` → **203 passed, 6 skipped**.
+- 삭제 후 재생 결과 = 삭제 전 `hill_off+IMU`와 **정확히 동일**.
+
+| 대상 | 삭제 전 hill_off+IMU | 삭제 후 | 일치 |
+|---|---|---|---|
+| bag 091531 | 칸 6854 · 고립 289 · 폭 2.00 cm · 테이프 2.00 cm | 6854 · 289 · 2.00 · 2.00 | 예 |
+| bag 102336 | 4918 · 124 · 2.20 · 2.00 | 4918 · 124 · 2.20 · 2.00 | 예 |
+| bag cam_182612 | 1080 · 34 · 2.10 · 2.00 | 1080 · 34 · 2.10 · 2.00 | 예 |
+| bag teleop_192753 | 1177 · 37 · 2.00 · 2.00 | 1177 · 37 · 2.00 · 2.00 | 예 |
+| official AB | 12360 · 1 · 3.0 cm · 평균 경로 0.4901 m | 12360 · 1 · 3.0 · 0.4901 | 예 |
+| official BA | 8942 · 4 · 3.0 cm · 평균 경로 0.2340 m | 8942 · 4 · 3.0 · 0.2340 | 예 |
+
+남긴 것(삭제하지 않음): 판단(`planning/`)·제어(`control/`) 코드와 `v_hill`(제어 속도 상한),
+지도 `frozen`/`restored` 층, IMU 피치·롤 투영 보정(`pitch_at`, `rest_pitch_auto`,
+`rest_pitch_track_m`, `camera_pitch_source`, 카메라 마운트 피치/롤). `map_noline`/관측 출처의
+선택적 슬롯은 호출자가 넘긴 slope 라벨을 계속 기록하지만, 인지 단계는 항상 `flat`을 넘긴다.
+
+## 요약 (5줄)
+
+1. 언덕 처리 전체를 `[H] 언덕 전용` / `[I] IMU 투영 보정` / `[F] 평지 공용`으로 목록화했고, 실물 4 bag에서 언덕 상태는 **0프레임**이었다.
+2. `hill_off` 한 스위치(기본 false, 비트 동일)와 `hill_off_imu_proj`를 넣어 확인한 뒤, 기능별 3개 커밋으로 언덕 전용 코드를 삭제했다.
+3. 실물 bag에서 기본 == `hill_off+IMU`(지도 완전 동일), `noIMU`만 지도가 달라져 IMU 투영 보정은 유지 가치가 있음을 확인했다.
+4. official_real(AB/BA)에서도 기본 == `hill_off+IMU`, 삭제 후 결과가 삭제 전 `hill_off+IMU`와 수치·경로까지 동일했다.
+5. 최종 pytest 203 passed / 6 skipped, 지도 `frozen`/`restored`·판단·제어·IMU 투영 보정은 보존했다.
+
+H1_DONE
