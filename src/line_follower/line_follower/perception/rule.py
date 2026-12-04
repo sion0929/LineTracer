@@ -67,10 +67,12 @@ class RulePerception(Perception):
         n = getattr(node, 'board_frame', 0)
         node.board_frame = n + 1
         keep = getattr(node, 'board_keep', None)
-        if every == 1 or keep is None or n % every == 0 or keep.shape != line.shape:
+        if (every == 1 or keep is None or n % every == 0 or keep.shape != line.shape
+                or getattr(node, 'board_box', None) != box):
             bev_bgr, _ = vision.bev_warp(bgr, pitch, x_max)
             if box is not None:
                 bev_bgr = bev_bgr[box]
             keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
             node.board_keep = keep
+            node.board_box = box
         return board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))
