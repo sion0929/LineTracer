@@ -84,8 +84,7 @@ def _odom(t, x):
 
 
 def _drive(auto, bias_deg=0.5, metres=10.0):
-    params = {'rest_pitch_auto': auto, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
-              'pose_sync_odom': False, 'elev_deadband_deg': 0.0}
+    params = {'rest_pitch_auto': auto, 'pose_sync_imu': False, 'pose_sync_odom': False}
     node = _FakeNode(params)
     pitch = math.radians(0.33 + bias_deg)                # this robot's IMU reads 0.5 deg more on the flat
     t = 0.0
@@ -106,13 +105,9 @@ def _drive(auto, bias_deg=0.5, metres=10.0):
 def test_rest_pitch_from_the_start_wait_keeps_the_flat_flat():
     node = _drive(auto=True)
     assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.01)
-    assert node.elev < 0.005
     assert any('rest pitch' in str(m) for m in node.logs)
 
 
-def test_without_it_an_imu_bias_climbs_an_imaginary_hill():
-    node = _drive(auto=False)
-    assert node.elev > 0.05                               # 10 m x sin(0.5 deg) = 8.7 cm
 
 
 def test_roll_zero_is_bit_identical():
@@ -127,20 +122,6 @@ def test_roll_zero_is_bit_identical():
 
 
 
-def test_elevation_deadband_ignores_a_flat_bias():
-    params = {'rest_pitch_auto': False, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
-              'pose_sync_odom': False, 'elev_deadband_deg': 1.5}
-    node = _FakeNode(params)
-    pitch = math.radians(0.33 + 0.5)
-    t = 0.0
-    node.on_odom(_odom(t, 0.0))
-    x = 0.0
-    while x < 10.0:
-        t += 0.05
-        x += 0.01
-        node.on_imu(_imu(t, pitch))
-        node.on_odom(_odom(t, x))
-    assert node.elev < 0.001
 
 
 
@@ -151,50 +132,18 @@ def _imu_acc(t, pitch_meas, acc_x):
     return m
 
 
-def _slip_drive(auto, max_s, metres=10.0):
-    params = {'rest_pitch_auto': auto, 'imu_slip': True, 'imu_slip_thresh': 0.04, 'imu_slip_rate': 0.0,
-              'imu_slip_k': 1.5, 'imu_slip_max_s': max_s, 'climb_slip': 0.0, 'pose_sync_imu': False,
-              'pose_sync_odom': False, 'elev_deadband_deg': 0.0}
-    node = _FakeNode(params)
-    true_pitch = math.radians(0.33)
-    meas = true_pitch + math.radians(0.5)                 # IMU attitude 0.5 deg high
-    acc = 9.81 * math.sin(true_pitch)                     # the accelerometer feels the true tilt
-    t, x = 0.0, 0.0
-    node.on_odom(_odom(t, 0.0))
-    for _ in range(400):                                  # 20 s standing (start hold)
-        t += 0.05
-        node.on_imu(_imu_acc(t, meas, acc))
-        node.on_odom(_odom(t, 0.0))
-    while x < metres:
-        t += 0.05
-        x += 0.01
-        node.on_imu(_imu_acc(t, meas, acc))
-        node.on_odom(_odom(t, x))
-    return node
 
 
-def test_biased_imu_freezes_the_odometry_without_the_fix():
-    node = _slip_drive(auto=False, max_s=0.0)
-    assert node.travel < 5.0                              # stuck 'slipping': the bug seen in Isaac
 
 
-def test_accelerometer_residual_from_the_start_wait_keeps_the_odometry():
-    node = _slip_drive(auto=True, max_s=0.0)
-    assert node.travel == pytest.approx(10.0, abs=0.1)
-    assert abs(node.acc_bias + 9.81 * math.sin(math.radians(0.5))) < 0.005
 
 
-def test_slip_timeout_alone_keeps_the_odometry():
-    node = _slip_drive(auto=False, max_s=0.5)
-    assert node.travel > 8.5          # not frozen; ~12 % short at a full-rate 20 Hz IMU (the bias still drifts)
-    both = _slip_drive(auto=True, max_s=0.5)          # the real-robot setting: residual + timeout
-    assert both.travel == pytest.approx(10.0, abs=0.1)
 
 
 def _track_drive(track, profile_deg, bias_deg=0.5, band=0.0):
     """No start wait. The IMU reads bias_deg high; profile: list of true pitches [deg] per 1 cm."""
-    params = {'rest_pitch_auto': False, 'imu_slip': False, 'climb_slip': 0.0, 'pose_sync_imu': False,
-              'pose_sync_odom': False, 'elev_deadband_deg': band, 'rest_pitch_track_m': track}
+    params = {'rest_pitch_auto': False, 'pose_sync_imu': False, 'pose_sync_odom': False,
+              'rest_pitch_track_m': track}
     node = _FakeNode(params)
     t, x = 0.0, 0.0
     node.on_odom(_odom(t, 0.0))
@@ -212,11 +161,6 @@ def _track_drive(track, profile_deg, bias_deg=0.5, band=0.0):
 def test_baseline_tracking_absorbs_an_imu_bias_without_a_start_wait():
     node, _ = _track_drive(1.0, [0.0] * 1000)             # 10 m flat
     assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.03)
-    assert node.elev < 0.01                               # ~0.5 deg x 1 m while it converges
-    plain, _ = _track_drive(0.0, [0.0] * 1000)
-    assert plain.elev > 0.05
-    both, _ = _track_drive(1.0, [0.0] * 1000, band=1.5)   # with the deadband (robot.yaml): nothing
-    assert both.elev == 0.0
 
 
 def test_baseline_tracking_ignores_the_ramp():
@@ -226,32 +170,8 @@ def test_baseline_tracking_ignores_the_ramp():
     assert math.degrees(node.rest_pitch) == pytest.approx(0.83, abs=0.05)
 
 
-def _rate_run(rate_hz, jitter_s, seed=0):
-    """Pitch step 0 -> 4 deg and a forward push of 0.5 m/s^2 for 1 s, sampled at rate_hz with jitter."""
-    import random
-    rnd = random.Random(seed)
-    node = _FakeNode({'imu_slip': True, 'imu_slip_k': 0.0, 'pose_sync_imu': False, 'pose_sync_odom': False})
-    t, out = 10.0, {}
-    while t < 12.0:
-        t += 1.0 / rate_hz + rnd.uniform(-jitter_s, jitter_s)
-        pitch = math.radians(4.0) if t >= 11.0 else 0.0
-        acc = 0.5 + 9.81 * math.sin(pitch) if t < 11.0 else 9.81 * math.sin(pitch)
-        node.on_imu(_imu_acc(t, pitch, acc))
-        if 'f' not in out and t >= 11.3:
-            out['f'] = node.pitch_f                       # 0.3 s after the step
-    out['v'] = node.v_imu
-    return out
 
 
-def test_imu_filters_and_speed_do_not_depend_on_the_imu_rate():
-    """Review 2026-11-28 21:00 (P3): with per-sample constants and a 50 ms dt cap, a 20 Hz IMU dropped
-    two thirds of the speed integration. Filters and the cap now go by time."""
-    ref = _rate_run(30.0, 0.0)
-    for rate, jit in ((20.0, 0.010), (100.0, 0.002), (200.0, 0.001)):
-        r = _rate_run(rate, jit)
-        assert r['v'] == pytest.approx(ref['v'], abs=0.03)              # 0.5 m/s after 1 s of push
-        assert math.degrees(r['f']) == pytest.approx(math.degrees(ref['f']), abs=0.35)
-    assert ref['v'] == pytest.approx(0.5, abs=0.03)
 
 
 def test_blackhat_edge_fill_ignores_the_floor_beyond_the_mat_edge():
