@@ -1,0 +1,7 @@
+# Lighter variant of real_board_a.yaml for a slow Jetson (real-board trial, opt-in): the board
+# area is recomputed every 3rd frame and reused in between. Add after real_board_a.yaml:
+#   extra_params:=$CFG/real_board_a.yaml,$CFG/real_board_a_lite.yaml
+# Switch to it when the Jetson log shows perception mean > 25 ms or p95 > 33 ms.
+follower_node:
+  ros__parameters:
+    rule.board_every: 3

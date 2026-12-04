@@ -31,10 +31,14 @@ def component_filter(mask, min_span_cells=9, min_area=14, min_elong=1.6,
         area = int(stats[k, cv2.CC_STAT_AREA])
         if area < min_area:
             continue
-        ys, xs = np.nonzero(lab == k)
+        # look only inside the component's bounding box (same cells as lab == k over the image)
+        x0, y0 = int(stats[k, cv2.CC_STAT_LEFT]), int(stats[k, cv2.CC_STAT_TOP])
+        w, h = int(stats[k, cv2.CC_STAT_WIDTH]), int(stats[k, cv2.CC_STAT_HEIGHT])
+        sub = lab[y0:y0 + h, x0:x0 + w] == k
+        ys, xs = np.nonzero(sub)
         if len(xs) < 3:
             continue
-        cov = np.cov(np.vstack([xs.astype(np.float32), ys.astype(np.float32)]))
+        cov = np.cov(np.vstack([(xs + x0).astype(np.float32), (ys + y0).astype(np.float32)]))
         ev, _ = np.linalg.eigh(cov)
         span = 4.0 * math.sqrt(max(ev[-1], 1e-6)) + 1.0
         thick = area / max(span, 1.0)
@@ -43,7 +47,7 @@ def component_filter(mask, min_span_cells=9, min_area=14, min_elong=1.6,
             continue
         if span < min_span_cells or (elong < min_elong and span < curve_span):
             continue
-        out[lab == k] = 255
+        out[y0:y0 + h, x0:x0 + w][sub] = 255
     return out
 
 
@@ -75,13 +79,23 @@ def component_board_filter(mask, keep, min_inside=0.25):
     """Keep whole components with at least min_inside of their cells on the board."""
     binary = (mask > 0).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    if n <= 1:
+        return np.zeros_like(mask)
+    area = stats[:, cv2.CC_STAT_AREA].astype(np.float64)
+    inside = np.bincount(lab[keep > 0], minlength=n).astype(np.float64)
+    ok = np.zeros(n, bool)
+    ok[1:] = (area[1:] > 0) & (inside[1:] / np.maximum(area[1:], 1.0) >= min_inside)
     out = np.zeros_like(mask)
-    inside = keep > 0
-    for k in range(1, n):
-        a = int(stats[k, cv2.CC_STAT_AREA])
-        if a == 0:
-            continue
-        m = lab == k
-        if float((m & inside).sum()) / a >= min_inside:
-            out[m] = 255
+    out[ok[lab]] = 255
     return out
+
+
+def roi_box(valid, margin=16):
+    """Row / column slices around the seen cells plus `margin` cells (filters run only here)."""
+    rows = np.flatnonzero(valid.any(axis=1))
+    cols = np.flatnonzero(valid.any(axis=0))
+    if rows.size == 0:
+        return None
+    H, W = valid.shape
+    return (slice(max(0, rows[0] - margin), min(H, rows[-1] + 1 + margin)),
+            slice(max(0, cols[0] - margin), min(W, cols[-1] + 1 + margin)))

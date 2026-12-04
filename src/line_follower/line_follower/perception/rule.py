@@ -2,6 +2,8 @@
 
 Owner: rule-based teammate. Change freely; keep the PerceptionOutput contract.
 """
+import numpy as np
+
 from .. import vision
 from . import board
 from .base import Perception, PerceptionOutput
@@ -35,6 +37,13 @@ class RulePerception(Perception):
         shade = gp('rule.shade_ratio', 0.0)
         if shade > 0.0:
             line = vision.reject_shaded(line, valid, bgr, pitch, x_max, scale, ratio=shade)
+        # rule.roi_crop: run the filters below only on the seen view (+ margin), off by default
+        box = board.roi_box(valid) if gp('rule.roi_crop', False) else None
+        full_line = line
+        if box is not None:
+            line, valid_c = line[box], valid[box]
+        else:
+            valid_c = valid
         # rule.thin_open: drop marks thinner than this many cells (tile seams), 0 = off
         thin = int(gp('rule.thin_open', 0))
         if thin > 1:
@@ -43,7 +52,25 @@ class RulePerception(Perception):
         if gp('rule.comp_filter', False):
             line = board.component_filter(line)
         if gp('rule.board_mask', False):
-            bev_bgr, _ = vision.bev_warp(bgr, pitch, x_max)
-            keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
-            line = board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))
+            line = self._board_filter(line, valid_c, bgr, pitch, x_max, box, gp)
+        if box is not None:
+            full_line = np.zeros_like(full_line)
+            full_line[box] = line
+            line = full_line
         return PerceptionOutput(line=line, valid=valid, obstacle=None)
+
+    def _board_filter(self, line, valid, bgr, pitch, x_max, box, gp):
+        """rule.board_mask; rule.board_every N > 1 reuses the board area of the last computed
+        frame for N - 1 frames (lighter; the board area moves a few cm in that time)."""
+        node = self.node
+        every = max(1, int(gp('rule.board_every', 1)))
+        n = getattr(node, 'board_frame', 0)
+        node.board_frame = n + 1
+        keep = getattr(node, 'board_keep', None)
+        if every == 1 or keep is None or n % every == 0 or keep.shape != line.shape:
+            bev_bgr, _ = vision.bev_warp(bgr, pitch, x_max)
+            if box is not None:
+                bev_bgr = bev_bgr[box]
+            keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
+            node.board_keep = keep
+        return board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))

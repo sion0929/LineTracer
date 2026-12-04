@@ -1,6 +1,6 @@
 # Real-board preset A (2026-12-04, opt-in overlay, not evaluated against the gate yet).
 # Rule perception (V4 black-hat) plus the real-bag noise filters, flat ground only:
-#   thin marks out (3 cells), short / round fragments out, components mostly off the wood board out,
+#   filters run only on the seen view (rule.roi_crop); thin marks out (3 cells), short / round fragments out, components mostly off the wood board out,
 #   camera range 1.0 m (0.8 m: set x_far_flat 0.8). Logs the perception time every 30 frames.
 # Use (with the measured camera model):
 #   ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_near:=0.350 \
@@ -15,5 +15,6 @@ follower_node:
     rule.board_mask: true
     rule.board_margin_cm: 2.5
     rule.board_min_inside: 0.25
+    rule.roi_crop: true
     x_far_flat: 1.0
     perf_log_every: 30

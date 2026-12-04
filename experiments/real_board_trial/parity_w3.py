@@ -43,8 +43,10 @@ def w3_stage2(gray, bgr, pitch, x_far):
 
 
 class Node:
-    values = {'rule.method': 'blackhat', 'rule.thin_open': 3, 'rule.comp_filter': True,
-              'rule.board_mask': True, 'rule.board_margin_cm': 2.5, 'rule.board_min_inside': 0.25}
+    def __init__(self, roi):
+        self.values = {'rule.method': 'blackhat', 'rule.thin_open': 3, 'rule.comp_filter': True,
+                       'rule.board_mask': True, 'rule.board_margin_cm': 2.5, 'rule.board_min_inside': 0.25,
+                       'rule.roi_crop': roi}
 
     def has_parameter(self, k):
         return k in self.values
@@ -60,12 +62,13 @@ def frags(m, v):
 
 def main():
     seg = yaml.safe_load(open(HERE / 'in' / 'segments.yaml', encoding='utf-8'))
-    rule = RulePerception(Node())
+    rule = RulePerception(Node(False))
+    rule_roi = RulePerception(Node(True))
     pitch = vision.MOUNT_PITCH
     out = {}
     for name in ('teleop_20261204T192753', 'cam_20261204T182612', '20261204T102336_f3d4fa4d'):
         wins = seg['bags'][name]['use']
-        res = {x: dict(frames=0, same=0, frag_w3=[], frag_src=[]) for x in (1.3, 1.0, 0.8)}
+        res = {x: dict(frames=0, same=0, same_roi=0, frag_w3=[], frag_src=[]) for x in (1.3, 1.0, 0.8)}
         with AnyReader([HERE / 'in' / 'bags' / name]) as r:
             cam = [c for c in r.connections if c.topic == '/camera/image_raw'][0]
             t0 = r.start_time
@@ -85,9 +88,11 @@ def main():
                     r_ = res[x]
                     r_['frames'] += 1
                     r_['same'] += int(np.array_equal(mw > 0, o.line > 0))
+                    o2 = rule_roi.process(bgr, gray, pitch, x)
+                    r_['same_roi'] += int(np.array_equal(mw > 0, o2.line > 0))
                     r_['frag_w3'].append(frags(mw, vw))
                     r_['frag_src'].append(frags(o.line, o.valid))
-        out[name] = {str(x): dict(frames=v['frames'], identical_frames=v['same'],
+        out[name] = {str(x): dict(frames=v['frames'], identical_frames=v['same'], identical_frames_roi=v['same_roi'],
                                   frag_mean_w3=float(np.mean(v['frag_w3'])),
                                   frag_mean_src=float(np.mean(v['frag_src'])))
                      for x, v in res.items()}
