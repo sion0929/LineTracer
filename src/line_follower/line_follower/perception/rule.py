@@ -3,6 +3,7 @@
 Owner: rule-based teammate. Change freely; keep the PerceptionOutput contract.
 """
 from .. import vision
+from . import board
 from .base import Perception, PerceptionOutput
 
 
@@ -38,4 +39,11 @@ class RulePerception(Perception):
         thin = int(gp('rule.thin_open', 0))
         if thin > 1:
             line = vision.remove_thin(line, thin)
+        # real-board filters (perception/board.py), both off by default
+        if gp('rule.comp_filter', False):
+            line = board.component_filter(line)
+        if gp('rule.board_mask', False):
+            bev_bgr, _ = vision.bev_warp(bgr, pitch, x_max)
+            keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
+            line = board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))
         return PerceptionOutput(line=line, valid=valid, obstacle=None)

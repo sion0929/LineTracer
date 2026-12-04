@@ -1,0 +1,5 @@
+# Add after real_board_a.yaml to shorten the camera range to 0.8 m (real-board trial, opt-in):
+#   extra_params:=$CFG/real_board_a.yaml,$CFG/real_board_a_x08.yaml
+follower_node:
+  ros__parameters:
+    x_far_flat: 0.8
