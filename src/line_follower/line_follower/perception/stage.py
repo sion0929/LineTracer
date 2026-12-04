@@ -12,6 +12,7 @@ LineMap; in the split perception_node it is split.codec.FrameSink, which records
 and sends them to the map node as one PerceptionFrame (docs/architecture/NODE_SPLIT.md).
 """
 import math
+import time
 
 import cv2
 import numpy as np
@@ -141,6 +142,23 @@ class PerceptionStage:
 
     def process(self, msg):
         """One camera frame -> map update. Returns False when the frame was skipped."""
+        every = (int(self.node.get_parameter('perf_log_every').value)
+                 if self.node.has_parameter('perf_log_every') else 0)
+        if every <= 0:
+            return self._process(msg)
+        t0 = time.perf_counter()
+        ok = self._process(msg)
+        if ok:
+            times = self.node.perf_ms = getattr(self.node, 'perf_ms', [])
+            times.append((time.perf_counter() - t0) * 1000.0)
+            if len(times) >= every:
+                a = np.asarray(times)
+                self.node.get_logger().info(
+                    f'perception_ms n={a.size} mean={a.mean():.2f} p95={np.percentile(a, 95):.2f} max={a.max():.2f}')
+                times.clear()
+        return ok
+
+    def _process(self, msg):
         node = self.node
         if node.pose is None or node.done:
             return False
@@ -180,7 +198,8 @@ class PerceptionStage:
         shade = float(gp0('rule.shade_ratio').value) if node.has_parameter('rule.shade_ratio') else 0.0
         fband = bool(gp0('far_band').value and gp0('far_model').value) if (
             node.has_parameter('far_band') and node.has_parameter('far_model')) else False
-        if p_mode != 'rule' or shade > 0.0 or fband:
+        board_on = bool(gp0('rule.board_mask').value) if node.has_parameter('rule.board_mask') else False
+        if p_mode != 'rule' or shade > 0.0 or fband or board_on:
             bgr = vision.undistort(bgr)
         gray = vision.undistort(gray)
         ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
