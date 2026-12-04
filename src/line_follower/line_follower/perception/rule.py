@@ -2,6 +2,8 @@
 
 Owner: rule-based teammate. Change freely; keep the PerceptionOutput contract.
 """
+import numpy as np
+
 from .. import vision
 from . import board
 from .base import Perception, PerceptionOutput
@@ -35,6 +37,11 @@ class RulePerception(Perception):
         shade = gp('rule.shade_ratio', 0.0)
         if shade > 0.0:
             line = vision.reject_shaded(line, valid, bgr, pitch, x_max, scale, ratio=shade)
+        # From here on work on the ROI crop only (rows r0..end). The margin cells outside the
+        # written view are kept so the filters at the ROI edge see the same neighbourhood as the
+        # old full-frame path. Paste back into the full BEV to keep the output contract.
+        r0 = vision.roi_row0(x_max)
+        line, valid = line[r0:], valid[r0:]
         # rule.thin_open: drop marks thinner than this many cells (tile seams), 0 = off
         thin = int(gp('rule.thin_open', 0))
         if thin > 1:
@@ -43,7 +50,11 @@ class RulePerception(Perception):
         if gp('rule.comp_filter', False):
             line = board.component_filter(line)
         if gp('rule.board_mask', False):
-            bev_bgr, _ = vision.bev_warp(bgr, pitch, x_max)
+            bev_bgr, _, _ = vision.bev_roi(bgr, pitch, x_max, scale=1.0)
             keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
             line = board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))
-        return PerceptionOutput(line=line, valid=valid, obstacle=None)
+        full_line = np.zeros((vision.BH, vision.BW), np.uint8)
+        full_valid = np.zeros((vision.BH, vision.BW), np.uint8)
+        full_line[r0:] = line
+        full_valid[r0:] = valid
+        return PerceptionOutput(line=full_line, valid=full_valid, obstacle=None)
