@@ -3,3 +3,6 @@ in_bags_v4/
 tmp/
 out/
 __pycache__/
+in_bags*
+run*.log
+tmp/
