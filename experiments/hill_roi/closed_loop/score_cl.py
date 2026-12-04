@@ -518,7 +518,17 @@ def _med_curve(series, grid):
         return np.nanmedian(vals, axis=0)
 
 
-def _plot_lateral(path, stats, arms, directions, title):
+def _figure_frame(fig, axes, handles, labels, title, subtitle, bottom=0.30):
+    from matplotlib.lines import Line2D  # noqa: F401
+    top = 0.78 if subtitle else 0.82
+    head = title + ("\n" + subtitle if subtitle else "")
+    fig.suptitle(head, fontsize=10.5)
+    fig.legend(handles, labels, loc="lower center", ncol=min(max(len(labels), 1), 5),
+               fontsize=8, bbox_to_anchor=(0.5, 0.012), frameon=False)
+    fig.subplots_adjust(left=0.055, right=0.995, top=top, bottom=bottom, wspace=0.26)
+
+
+def _plot_lateral(path, stats, arms, directions, title, subtitle=""):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -529,7 +539,7 @@ def _plot_lateral(path, stats, arms, directions, title):
     # holding only the CAND runs that passed the fork, so the post-fork segment is
     # never mixed into the common comparison.
     panels = [("AB", "AB"), ("BA", "common"), ("BA", "full")]
-    fig, axes = plt.subplots(1, len(panels), figsize=(14.2, 4.3), layout="constrained",
+    fig, axes = plt.subplots(1, len(panels), figsize=(14.2, 5.0),
                              gridspec_kw={"width_ratios": [1.15, 1.15, 1.0]})
     handles, labels = [], []
 
@@ -558,7 +568,9 @@ def _plot_lateral(path, stats, arms, directions, title):
                         add_handle(h, "failed run end (departure)")
             ax.axvline(6.72, color="#555555", lw=0.8, ls=":")
             ax.set_xlim(5.0, 15.0)
-            ax.set_title(f"BA full range: CAND {n_pass} of 10 runs passed the fork", fontsize=9)
+            total = st["runs"] if st else 0
+            ax.set_title(f"BA full range: {arms[1]} {n_pass} of {total} runs passed the fork",
+                         fontsize=9)
         else:
             for arm in arms:
                 st = stats[arm].get(d)
@@ -594,22 +606,21 @@ def _plot_lateral(path, stats, arms, directions, title):
     from matplotlib.lines import Line2D
     add_handle(Line2D([], [], color="#777777", ls="--", lw=0.8), "±2 cm")
     add_handle(Line2D([], [], color="#a63f32", ls="--", lw=1.0), "±6 cm")
-    fig.suptitle(title + "  (y fixed to ±8 cm; excursions beyond are clipped)", fontsize=11)
-    fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 6), fontsize=8,
-               bbox_to_anchor=(0.5, -0.02), frameon=False)
-    fig.savefig(path, dpi=135, bbox_inches="tight")
+    _figure_frame(fig, axes, handles, labels,
+                  title + "  (y fixed to ±8 cm; excursions beyond are clipped)", subtitle)
+    fig.savefig(path, dpi=135, bbox_inches="tight", pad_inches=0.08)
     plt.close(fig)
     _strip(path)
 
 
-def _plot_view(path, stats, arms, directions, title):
+def _plot_view(path, stats, arms, directions, title, subtitle=""):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     colors = {arms[0]: "#1f4e9c", arms[1]: "#c0392b"}
     styles = {arms[0]: dict(ls="-", lw=0.42, alpha=0.12), arms[1]: dict(ls="--", lw=0.55, alpha=0.26)}
     med_styles = {arms[0]: dict(ls="-", lw=2.6), arms[1]: dict(ls="--", lw=1.35)}
-    fig, axes = plt.subplots(1, len(directions), figsize=(12.4, 4.1), layout="constrained")
+    fig, axes = plt.subplots(1, len(directions), figsize=(12.4, 4.8))
     if len(directions) == 1:
         axes = [axes]
     handles, labels = [], []
@@ -642,20 +653,18 @@ def _plot_view(path, stats, arms, directions, title):
         ax.set_xlim(0.0, 8.0 if d == "AB" else 7.0)
         ax.set_ylim(0.0, 1.4)
         ax.grid(alpha=0.16)
-    fig.suptitle(title, fontsize=11)
-    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=8,
-               bbox_to_anchor=(0.5, -0.02), frameon=False)
-    fig.savefig(path, dpi=135, bbox_inches="tight")
+    _figure_frame(fig, axes, handles, labels, title, subtitle)
+    fig.savefig(path, dpi=135, bbox_inches="tight", pad_inches=0.08)
     plt.close(fig)
     _strip(path)
 
 
-def _plot_progress(path, stats, arms, directions, title):
+def _plot_progress(path, stats, arms, directions, title, subtitle=""):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     colors = {arms[0]: "#1f4e9c", arms[1]: "#c0392b"}
-    fig, ax = plt.subplots(figsize=(7.8, 4.3), layout="constrained")
+    fig, ax = plt.subplots(figsize=(8.8, 4.8))
     positions = []
     labels = []
     x = 1.0
@@ -677,7 +686,8 @@ def _plot_progress(path, stats, arms, directions, title):
     ax.set_xticks(positions)
     ax.set_xticklabels(labels, fontsize=8)
     ax.set_ylabel("progress_m [m]")
-    ax.set_title(title)
+    head = title + ("\n" + subtitle if subtitle else "")
+    ax.set_title(head, fontsize=10.5)
     ax.grid(alpha=0.16, axis="y")
     from matplotlib.lines import Line2D
     handles = [
@@ -685,8 +695,10 @@ def _plot_progress(path, stats, arms, directions, title):
         Line2D([], [], marker="*", ls="", color="gray", markeredgecolor="black", label="complete"),
         Line2D([], [], color="gray", lw=2, label="median"),
     ]
-    ax.legend(handles=handles, loc="best", fontsize=8)
-    fig.savefig(path, dpi=135)
+    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1.0),
+              fontsize=8, frameon=False, borderaxespad=0.0)
+    fig.subplots_adjust(left=0.10, right=0.80, top=0.80, bottom=0.14)
+    fig.savefig(path, dpi=135, bbox_inches="tight", pad_inches=0.08)
     plt.close(fig)
     _strip(path)
 
@@ -795,6 +807,20 @@ def table_verdict(judge_res, directions):
     return lines
 
 
+def table_failures(payload, arms):
+    rows = [r for r in payload.get("failures", [])]
+    if not rows:
+        return ["실패 주행 없음."]
+    lines = ["| 팔 | 방향 | r | 멈춘 progress_m [m] | result.json reason |",
+             "|---|---|---:|---:|---|"]
+    for r in sorted(rows, key=lambda x: (x["arm"], x["direction"], x["name"])):
+        import re as _re
+        m = _re.search(r"_r(\d+)$", r["name"])
+        rr = m.group(1) if m else "—"
+        lines.append(f"| {r['arm']} | {r['direction']} | {rr} | {r['progress_m']:.3f} | {r['reason']} |")
+    return lines
+
+
 def table_rates(rate_rows):
     lines = ["| 주행 | 팔 | 방향 | fps_sim | gap_p99 [ms] | 프레임 | 무효 재주행 |",
              "|---|---|---|---:|---:|---:|---:|"]
@@ -810,7 +836,7 @@ def table_rates(rate_rows):
 # ---------------------------------------------------------------------- main
 def score_condition(label, v4_dir, v4_name, cand_dir, cand_name, maps_dir, gate_path,
                     directions, paired, invalid_log, make_figures, out_dir, fig_prefix,
-                    lateral_only=False):
+                    lateral_only=False, subtitle=""):
     v4_all = discover(v4_name, v4_dir)
     ca_all = discover(cand_name, cand_dir)
     if paired:
@@ -871,6 +897,10 @@ def score_condition(label, v4_dir, v4_name, cand_dir, cand_name, maps_dir, gate_
         rates=rate_rows,
         invalid=dict(log_exists=invalid_log_exists, log_lines=invalid_log_lines, dirs=invalid_dirs),
         common_end_m={d: common_interval(stats, d)[0] for d in present},
+        failures=[dict(name=r.directory.name, arm=r.arm, direction=r.direction,
+                       progress_m=float(r.result["progress_m"]),
+                       reason=str(r.result.get("reason", "")))
+                  for r in runs if not r.result.get("complete")],
     )
     # strip non-serialisable objects
     for a in arms:
@@ -882,15 +912,19 @@ def score_condition(label, v4_dir, v4_name, cand_dir, cand_name, maps_dir, gate_
         out_dir.mkdir(parents=True, exist_ok=True)
         lat_path = out_dir / (f"{fig_prefix}_lateral_supp.png" if lateral_only else f"{fig_prefix}_lateral.png")
         _plot_lateral(lat_path, {a: {d: _rehydrate(stats, a, d, runs) for d in present} for a in arms},
-                      arms, present, "body-centre lateral error")
+                      arms, present, "body-centre lateral error", subtitle)
         payload["figures"] = dict(lateral=str(lat_path.name))
         if not lateral_only:
             view_path = out_dir / f"{fig_prefix}_view.png"
             prog_path = out_dir / f"{fig_prefix}_progress.png"
             _plot_view(view_path, {a: {d: _rehydrate(stats, a, d, runs, view=True) for d in present} for a in arms},
-                       arms, present, "furthest valid BEV distance")
-            _plot_progress(prog_path, stats, arms, present, "progress_m per run")
+                       arms, present, "furthest valid BEV distance", subtitle)
+            _plot_progress(prog_path, stats, arms, present, "progress_m per run", subtitle)
             payload["figures"].update(view=str(view_path.name), progress=str(prog_path.name))
+        else:
+            prog_path = out_dir / f"{fig_prefix}_progress_supp.png"
+            _plot_progress(prog_path, stats, arms, present, "progress_m per run", subtitle)
+            payload["figures"].update(progress=str(prog_path.name))
     return payload, stats, judge_res, supp_lat, present, arms, runs
 
 
@@ -978,7 +1012,9 @@ def main():
     payload, stats, judge_res, supp_lat, present, arms, runs = score_condition(
         "본 배치(cl_123, 대회 조합 judge)", args.v4_dir, args.v4_name, args.cand_dir, args.cand_name,
         args.maps, args.gate, ("AB", "BA"), False, args.invalid_log, not args.no_fig,
-        args.out_dir, "fig_cl")
+        args.out_dir, "fig_cl", subtitle=("Isaac closed loop, official_real, main batch (planner "
+                                           "without fork handling): both arms stop at the fork "
+                                           "(AB 7.8 m, BA 6.7 m)"))
     md = render_markdown(payload, stats, judge_res, supp_lat, present, arms)
 
     # supplementary condition: same judge file on both trees, paired only
@@ -993,8 +1029,12 @@ def main():
             "보조 조건(cl_123s, 같은 판단 파일 fork_deadend — main 의 judge 아님)",
             args.supp_v4_dir, args.supp_v4_name, args.supp_cand_dir, args.supp_cand_name,
             args.maps, args.supp_gate, ("AB", "BA"), True, args.supp_invalid_log, not args.no_fig,
-            args.out_dir, "fig_cl", lateral_only=True)
+            args.out_dir, "fig_cl", lateral_only=True,
+            subtitle=("Isaac closed loop, official_real, supplementary batch (same fork-aware "
+                      "planner file on both arms): most runs continue past the fork"))
         supp_md = render_markdown(supp_payload, s_stats, s_judge, s_supp_lat, s_present, s_arms)
+        supp_md += ["", "**실패 주행의 멈춘 위치·result.json reason**", ""]
+        supp_md += table_failures(supp_payload, s_arms)
     else:
         supp_md = ["### 보조 조건(cl_123s, 같은 판단 파일 fork_deadend — main 의 judge 아님)", "",
                    f"- 상태: 진행 중 — 완료 짝 {n_pairs}. "
@@ -1015,6 +1055,12 @@ def main():
                                           cand_valid=len(supp_ca), v4_valid=len(supp_v4)))
     with open(args.json, "w") as f:
         json.dump(full, f, indent=1, ensure_ascii=False, default=str)
+    if supp_payload is not None:
+        supp_path = Path(args.json).with_name(Path(args.json).stem + "_supp.json")
+        with open(supp_path, "w") as f:
+            json.dump(dict(supplementary=supp_payload,
+                           supplementary_status=full["supplementary_status"]),
+                      f, indent=1, ensure_ascii=False, default=str)
     return 0
 
 
