@@ -42,7 +42,7 @@
 - 출력: `/perception/bev` = BEV 선 마스크 108×220(0.31–0.85 m, 먼 띠는 1.3 m까지), 유효 영역, 칸 신뢰도, 촬영 시각, 그 시각 Pose. `/perception/status` = 프레임 지연, 인지 버전, 백엔드(TensorRT/CPU), 폴백.
 - 결정: 기본 버전(지금 V0-NearRule640), 조명 강건화 방법(폭 필터·구역별 임계·혼합), 먼 띠 사용(0.85 m vs 1.3 m).
 - 할 일: 실물 카메라 영상으로 재검증, 규칙 파라미터 최적화 결과 반영. 상태: 있음.
-- 파일: `perception/stage.py`, `perception/rule.py`, `perception/depth.py`, `perception/hybrid.py`, `vision.py`, `terrain.py`, `far_band.py`, `trt_runner.py`.
+- 파일: `perception/stage.py`, `perception/rule.py`, `perception/depth.py`, `perception/hybrid.py`, `vision.py`, `far_band.py`, `trt_runner.py`.
 
 ## 1.5층 인지↔판단 경계 (코드는 인지 소유, 실행은 판단과 같은 프로세스)
 

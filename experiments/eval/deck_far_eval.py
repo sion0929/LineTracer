@@ -31,7 +31,6 @@ from scipy.spatial import cKDTree
 
 from line_follower import line_map as lm
 from line_follower.perception.log import load
-from line_follower.perception.slope import deck_far_connected
 from perception_log_tool import resolve_map
 from perception_map_eval import ground_truth
 
@@ -41,7 +40,7 @@ FIELDS = ('written', 'correct', 'target', 'visible', 'hit', 'visible_hit')
 PAIR_XY_M = 0.05
 PAIR_YAW_RAD = math.radians(10)
 MAP_DEFAULTS = dict(map_mode='legacy', map_near_priority=True, map_near_margin=0,
-                    map_far_confirm=3, map_hill_elev=False)
+                    map_far_confirm=3)
 MAP_KEYS = {name for name in signature(lm.LineMap).parameters
             if not name.startswith('map_path') and name != 'map_planning_layer'}
 
@@ -152,10 +151,6 @@ def score_run(job):
             station = deck.get(fi)
             valid = log['valid'][fi]
             line = log['line'][fi].astype(np.uint8) * 255
-            if connected and phase == 2:
-                line = deck_far_connected(line, xrow, lm.RES)
-                valid = valid.copy()
-                valid[xrow > 1.30 + 1e-6] &= line[xrow > 1.30 + 1e-6] > 0
             if station is not None:
                 j0 = round(pose[0] / lm.RES) + lm.C0 - lm.PATCH // 2
                 i0 = round(pose[1] / lm.RES) + lm.C0 - lm.PATCH // 2

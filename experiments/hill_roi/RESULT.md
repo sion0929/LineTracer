@@ -47,6 +47,8 @@
 | fwd_230704 | 889 | 7.67 → **6.76** | 8.97 → **8.07** |
 | teleop_192753 | 297 | 7.98 → 8.08 | 10.53 → **10.10** |
 
+표의 teleop 행은 `taskset` 미적용으로 측정했다(로그 `run.log:2875,2878`). GATE 대상인 fwd_222546은 `taskset -c 15` 적용(로그 `run.log:2881,2884`)이다.
+
 GATE의 G3 bag(`fwd_222546`)은 평균·p95 모두 감소 → 통과. teleop은 평균이 +0.10 ms(+1.3 %)
 늘었고 p95는 줄었다(프레임 297개, 차이 0.1 ms 수준). 시야 1.0 m에서 ROI가 영상 행의
 31–44 %만 남기 때문이다(아래). 시야 1.3 m 기본값(`rule.yaml`)에서는 잘라내는 행이 줄어
@@ -120,7 +122,7 @@ GATE의 G3 bag(`fwd_222546`)은 평균·p95 모두 감소 → 통과. teleop은 
   언덕 삭제 전(0.45 m) vs 후(1.0 m). 아래 띠에 첫 코너 전 4.8 s 시야.
 - [`fig_time.png`](fig_time.png) — bag별 프레임당 인지 시간 평균·p95 전후 막대.
 
-모두 512 KB 이하(`fig_roi_area.png` 296 KB가 가장 큼).
+모두 512 KB 이하(`fig_roi_area.png` 220 KB가 가장 큼).
 
 ## 돌린 명령
 
@@ -174,5 +176,25 @@ PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python -m p
   일정하다. 0.45 m 축소는 그 이전 코드(`hill_delete_v4/out/main_src`)를 회색 점선으로만 넣었다.
 - 실차 bag·Jetson·외장하드는 읽기 전용으로만 읽었다. push 하지 않았다. 폐루프 완주율은
   재지 않았다(리드 담당).
+
+## 검토 C2 반영 (C3, 2026-12-05)
+
+런타임 코드(`src/line_follower/line_follower/`)는 건드리지 않았다. 문서·실험 도구만 정리했다.
+
+| 항목 | 결과 |
+|---|---|
+| `PYTHONPATH=src/line_follower … -m pytest -q src/line_follower/test` | **214 passed, 6 skipped** (21.78 s) |
+| `python -m py_compile` 고친 도구 4개 (`realtime_map_video.py`, `map_identity.py`, `deckfar_cpu_eval.py`, `deck_far_eval.py`) | 통과 |
+| import 확인 | `realtime_map_video`, `deckfar_cpu_eval`, `deck_far_eval` import OK (`map_identity`는 `sys.argv`를 읽는 스크립트라 py_compile만) |
+| 지적 1 (실행 확인) | `docs/REAL_ROBOT_SETUP.md` `x_far_slope` → `x_far_flat` |
+| 지적 2 (시작 프롬프트) | `docs/prompts/perception.md`에서 `slope.py`·`terrain.py`·언덕 추적기 안내 제거, 시야 `x_far_flat` 하나 + `roi_view`/`bev_roi` ROI 잘라내기로 서술 |
+| 지적 3 (현재 상태) | `docs/PERCEPTION_STATUS.md`의 `crest_guard`·`tipped`·`map_hill_elev`·`terrain` 서술을 "삭제됨(12-05, 오너 지시)"으로 |
+| 지적 4 (구조 문서) | `ARCHITECTURE_SPEC.md`·`LAYERED_SPEC.md`에서 `terrain.py` 제거 |
+| 지적 5 (삭제 키/모듈) | `realtime_map_video.py`(`map_hill_elev`), `map_identity.py`(`map_hill_elev`, `hill_line`), `deckfar_cpu_eval.py`(`map_deck_far_confirm`, `deck_far_crossline`), `deck_far_eval.py`(`map_hill_elev`, `perception.slope.deck_far_connected`) 참조 제거 |
+| 지적 6 (언덕 전용 도구) | 후보 15개 중 12개 `git rm`. 3개는 남은 파일/테스트가 참조해 **삭제 보류·보고**: `hill_phase_eval.py`(→ `hillpack_failure_eval.py`, `hillpack_planner_ablation.py`, `test_hill_phase_eval.py`), `v10_hill_pathmap_eval.py`(→ `deckfar_cpu_eval.py`), `stage_bench.py`(→ `docs/JETSON_BENCH.md`) |
+| 지적 7 (RESULT 크기) | `fig_roi_area.png` 296 KB → 220 KB |
+| 지적 8 (G3 taskset) | teleop 행은 `taskset` 미적용 주석 추가 |
+
+`git rm` 12개: `v4_offline.py`, `climb_view_oracle.py`, `descent_exit_replay.py`, `terrain_isaac.py`, `hill_transition_eval.py`, `descent_view_offline.py`, `terrain_offline.py`, `crest_camera_eval.py`, `hill_cpu_eval.py`, `hill_deck_replay.py`, `hill_miss_diag.py`, `hill_lookahead.py`.
 
 C2_DONE
