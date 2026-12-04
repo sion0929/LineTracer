@@ -74,8 +74,7 @@ IMU 피치 시계열(빨간 점선 = ±3°)과 가운데 카메라/BEV(최대 |�
   IMU 투영 보정이 지도에 영향을 준다는 뜻 → `hill_off_imu_proj` 기본 true 유지 근거.
 - 선 BEV 폭은 세 조건 모두 실제 2 cm와 일치(중앙값 2.00 cm).
 
-그림: [`figs/fig_bag_20261204T091531_61cbb0d3.png`](figs/fig_bag_20261204T091531_61cbb0d3.png)
-외 3개 bag, 각 `_small.jpg`. 수치 원본 [`figs/summary_all.json`](figs/summary_all.json).
+그림: bag별 그림 4장(`figs/fig_bag_*.png`, 각 `_small.jpg`)은 실차 카메라 화면이 그대로 들어 있어(위쪽을 가리지 않았고 두 장에는 사람이 찍힘) 공개 가지에서 뺐다. 수치 원본 [`figs/summary_all.json`](figs/summary_all.json)은 그대로다. `replay_bags.py`로 그림을 다시 만들면 카메라 칸이 가려지지 않으니 그대로 올리지 않는다.
 
 ## 4단계. official_real 재생
 
