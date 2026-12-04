@@ -41,7 +41,7 @@ ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_n
 - 그래서 프레임 하나에 쓰는 실제 시간은 로그 값 + 판단 시간입니다. 판단 시간은 6장 표(PC 값)를 참고합니다.
 
 - 끄는 법: `extra_params`, `camera_calib`, `x_near`를 빼고 실행하면 main과 같습니다.
-- 시작 로그 `settings:` 줄에서 `rule.thin_open=3`, `rule.comp_filter=True`, `rule.board_mask=True`, `rule.roi_crop=True`, `x_far_flat=1.0`, `perf_log_every=30`을 확인합니다. lite면 `rule.board_every=3`, fork_deadend면 `planner=judge:fork_deadend`도 확인합니다.
+- 시작 로그 `settings:` 줄에서 `rule.thin_open=3`, `rule.comp_filter=True`, `rule.board_mask=True`, `rule.roi_crop=True`, `x_far_flat=1.0`, `perf_log_every=30`을 확인합니다. lite면 `rule.board_every=3`도 확인합니다. planner는 시작 로그에 찍히지 않으므로 fork_deadend는 `ros2 param get /follower_node planner`가 `judge:fork_deadend`인지로 확인합니다.
 - 값을 바꿀 때는 `-p` 대신 overlay 파일을 `extra_params` 끝에 더합니다(R7 함정).
 
 ## 3. 기록·확인할 것

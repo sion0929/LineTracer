@@ -1616,7 +1616,6 @@ class JudgePlanner(RulePlanner):
             if not alts:
                 continue
             # current committed branch = the ring cluster nearest the path's outgoing heading
-            rel_cur = [a for a in cands if abs(_wrap(h_out - ref) - a) <= self.FORK_SEP]
             cur_a = min(cands, key=lambda a: abs(_wrap(h_out - ref) - a))
             probes = {a: self._branch_probe(p[i][0], p[i][1], ref + a) for a in cands}
             cur = probes[cur_a]

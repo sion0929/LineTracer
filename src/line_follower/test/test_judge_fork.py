@@ -86,9 +86,10 @@ def test_fork_deadend_keeps_a_path_already_on_the_long_branch():
     assert node.path == before
 
 
-def test_other_stage1_tokens_are_not_in_this_build():
+@pytest.mark.parametrize('token', ['fork_edge', 'fork_turn', 'end_extend'])
+def test_other_stage1_tokens_are_not_in_this_build(token):
     with pytest.raises(ValueError):
-        JudgePlanner(Node(), off='fork_edge')
+        JudgePlanner(Node(), off=token)
 
 
 def test_no_fork_no_change():

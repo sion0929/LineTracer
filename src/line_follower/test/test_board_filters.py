@@ -65,3 +65,36 @@ def test_component_board_filter_keeps_whole_components_mostly_on_the_board():
     out = board.component_board_filter(m, keep, min_inside=0.25)
     assert out[5:35, 10:12].all()
     assert not out[5:35, 30:32].any()
+
+
+def test_board_every_recomputes_when_the_roi_box_moves():
+    calls = []
+
+    class _Node:
+        pass
+
+    node = _Node()
+    rp = RulePerception.__new__(RulePerception)
+    rp.node = node
+    orig = board.board_keep
+
+    def fake_keep(bev, valid, margin_cm=2.5):
+        calls.append(bev.shape)
+        return np.full(valid.shape, 255, np.uint8), 1.0
+
+    board.board_keep = fake_keep
+    orig_warp = vision.bev_warp
+    vision.bev_warp = lambda bgr, pitch, x_max: (np.zeros((40, 40, 3), np.uint8), None)
+    try:
+        gp = lambda n, d: {'rule.board_every': 3}.get(n, d)  # noqa: E731
+        line = np.zeros((10, 10), np.uint8)
+        valid = np.full((10, 10), 255, np.uint8)
+        box_a = (slice(0, 10), slice(0, 10))
+        box_b = (slice(5, 15), slice(0, 10))   # same size, moved
+        rp._board_filter(line, valid, None, 0.0, 1.0, box_a, gp)   # frame 0: compute
+        rp._board_filter(line, valid, None, 0.0, 1.0, box_a, gp)   # frame 1: reuse
+        rp._board_filter(line, valid, None, 0.0, 1.0, box_b, gp)   # frame 2: box moved -> compute
+        assert len(calls) == 2
+    finally:
+        board.board_keep = orig
+        vision.bev_warp = orig_warp
