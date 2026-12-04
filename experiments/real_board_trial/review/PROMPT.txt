@@ -1,0 +1,12 @@
+너는 검토자 R2다. 현재 작업 폴더가 저장소 루트다. cd 하지 말고 상대 경로만 쓴다. /tmp에 쓰지 않는다. 코드는 고치지 않는다. 빠르게(20분 안) 끝낸다.
+대상: experiments/real_board_trial/review/diff.patch (git diff origin/main..HEAD -- src docs). 실차 시험용 노이즈 필터 PR이다.
+확인할 것(각각 위반 여부만):
+1) 새 옵션(rule.comp_filter, rule.board_mask, rule.board_margin_cm, rule.board_min_inside, perf_log_every, robot.launch의 camera_calib/x_near)이 기본값에서 아무 동작도 바꾸지 않는가. 특히 stage.py의 process/_process 분리와 bgr undistort 조건.
+2) planning/, control/, competition.yaml, 속도 로직 변경이 없는가.
+3) 대회 맵 정보(선 위치, 판 크기, 출구 위치)를 쓰는 코드가 없는가.
+4) config/real_board_a.yaml, real_board_a_x08.yaml의 키 이름·타입(정수/실수/불)이 node_core.py 선언과 맞는가(타입이 다르면 ROS가 InvalidParameterTypeException).
+5) docs/REAL_BOARD_TRIAL.md 명령이 launch 인자·파일 이름과 맞는가. 로컬 경로(/home/...)·메일 주소가 없는가.
+결과를 experiments/real_board_trial/review/REVIEW_R2.md 에 표(# | 파일:줄 | 내용 | 심각도 높음/보통/사소/이상 없음)로 쓰고 마지막 줄에 "push 가능" 또는 "고칠 것 있음".
+커밋: git add experiments/real_board_trial/review/REVIEW_R2.md experiments/real_board_trial/review/PROMPT.txt experiments/real_board_trial/review/.gitignore 만,
+GIT_COMMITTER_NAME=wlsgur0317 GIT_COMMITTER_EMAIL=wlsgur0317@chungbuk.ac.kr git -c user.name=wlsgur0317 -c user.email=wlsgur0317@chungbuk.ac.kr commit -m "[T-우리] Review the real-board noise-filter PR" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+push 하지 않는다. 마지막 줄에 R2_DONE.
