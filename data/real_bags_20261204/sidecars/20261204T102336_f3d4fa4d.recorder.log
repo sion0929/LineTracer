@@ -1,0 +1,36 @@
+[INFO] [1796379817.287119474] [rosbag2_recorder]: Event publisher thread: Started
+[INFO] [1796379817.296525709] [rosbag2_recorder]: Starting recording to '20261204T102336_f3d4fa4d'
+[INFO] [1796379817.308813744] [rosbag2_recorder]: Listening for topics...
+[INFO] [1796379817.308917204] [rosbag2_recorder]: Recording...
+[INFO] [1796379817.308845265] [rosbag2_recorder]: Topics discovery started.
+[INFO] [1796379817.707255136] [rosbag2_recorder]: Subscribed to topic '/gcs/recording_status'
+[INFO] [1796379818.044464562] [rosbag2_recorder]: Subscribed to topic '/camera/image_raw'
+[INFO] [1796379818.048574325] [rosbag2_recorder]: Subscribed to topic '/lf/perception/frame'
+[INFO] [1796379818.051586979] [rosbag2_recorder]: Subscribed to topic '/lf/pose'
+[INFO] [1796379818.847203349] [rosbag2_recorder]: Subscribed to topic '/lf/path'
+[INFO] [1796379818.861832520] [rosbag2_recorder]: Subscribed to topic '/imu'
+[INFO] [1796379818.970759842] [rosbag2_recorder]: Subscribed to topic '/odom'
+[INFO] [1796379819.034930910] [rosbag2_recorder]: Subscribed to topic '/lf/map/patch'
+[INFO] [1796379819.039849383] [rosbag2_recorder]: Subscribed to topic '/lf/map'
+[INFO] [1796379820.042279599] [rosbag2_recorder]: Subscribed to topic '/cmd_vel'
+[INFO] [1796379820.170182379] [rosbag2_recorder]: Subscribed to topic '/gcs/command_events'
+[INFO] [1796379820.186640505] [rosbag2_recorder]: Subscribed to topic '/mission/gcs_snapshot'
+[INFO] [1796379820.189914837] [rosbag2_recorder]: Subscribed to topic '/mission/state'
+[INFO] [1796379862.398139863] [rosbag2_recorder]: Topics discovery stopped.
+[INFO] [1796379862.398568239] [rosbag2_recorder]: Pausing recording.
+[INFO] [1796379862.398686591] [rosbag2_cpp]: Writing remaining messages from cache to the bag. It may take a while
+[WARN] [1796379862.398812175] [rosbag2_cpp]: Cache buffers lost messages per topic: 
+	/lf/map: 2
+	/mission/state: 3
+	/mission/gcs_snapshot: 3
+	/camera/image_raw: 25
+	/lf/pose: 17
+	/gcs/recording_status: 4
+	/odom: 17
+	/imu: 17
+	/lf/map/patch: 28
+	/lf/perception/frame: 27
+Total lost: 143
+[INFO] [1796379862.427056100] [rosbag2_recorder]: Recording stopped
+[WARN] [1796379862.427131085] [rosbag2_recorder]: Number of messages lost on the transport layer: 2
+[INFO] [1796379862.428972863] [rosbag2_recorder]: Event publisher thread: Exited

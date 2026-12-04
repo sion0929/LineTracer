@@ -1,0 +1,23 @@
+[INFO] [1796375733.144546825] [rosbag2_recorder]: Event publisher thread: Started
+[INFO] [1796375733.169453009] [rosbag2_recorder]: Starting recording to '20261204T091531_61cbb0d3'
+[INFO] [1796375733.183311494] [rosbag2_recorder]: Subscribed to topic '/mission/state'
+[INFO] [1796375733.189725513] [rosbag2_recorder]: Subscribed to topic '/mission/gcs_snapshot'
+[INFO] [1796375733.193054945] [rosbag2_recorder]: Subscribed to topic '/lf/map/patch'
+[INFO] [1796375733.201267254] [rosbag2_recorder]: Subscribed to topic '/lf/map'
+[INFO] [1796375733.207208126] [rosbag2_recorder]: Subscribed to topic '/odom'
+[INFO] [1796375733.216288558] [rosbag2_recorder]: Subscribed to topic '/imu'
+[INFO] [1796375733.222474019] [rosbag2_recorder]: Subscribed to topic '/gcs/command_events'
+[INFO] [1796375733.229618925] [rosbag2_recorder]: Subscribed to topic '/cmd_vel'
+[INFO] [1796375733.232390545] [rosbag2_recorder]: Subscribed to topic '/lf/path'
+[INFO] [1796375733.236480780] [rosbag2_recorder]: Subscribed to topic '/camera/image_raw'
+[INFO] [1796375733.236783540] [rosbag2_recorder]: Listening for topics...
+[INFO] [1796375733.236815506] [rosbag2_recorder]: Recording...
+[INFO] [1796375733.238039505] [rosbag2_recorder]: Topics discovery started.
+[INFO] [1796375734.229066629] [rosbag2_recorder]: Subscribed to topic '/lf/pose'
+[INFO] [1796375734.231949288] [rosbag2_recorder]: Subscribed to topic '/lf/perception/frame'
+[INFO] [1796375734.237433764] [rosbag2_recorder]: Subscribed to topic '/gcs/recording_status'
+[INFO] [1796375766.936875536] [rosbag2_recorder]: Topics discovery stopped.
+[INFO] [1796375766.938064007] [rosbag2_recorder]: Pausing recording.
+[INFO] [1796375766.938360325] [rosbag2_cpp]: Writing remaining messages from cache to the bag. It may take a while
+[INFO] [1796375766.969626681] [rosbag2_recorder]: Recording stopped
+[INFO] [1796375767.017917055] [rosbag2_recorder]: Event publisher thread: Exited

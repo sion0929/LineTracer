@@ -1,0 +1,110 @@
+rosbag2_bagfile_information:
+  version: 9
+  storage_identifier: mcap
+  duration:
+    nanoseconds: 25400737698
+  starting_time:
+    nanoseconds_since_epoch: 1796387890038706370
+  message_count: 2033
+  topics_with_message_count:
+  - topic_metadata:
+      name: /lf/pose
+      type: line_follower_interfaces/msg/LfPose
+      serialization_format: cdr
+      offered_qos_profiles:
+      - history: unknown
+        depth: 0
+        reliability: reliable
+        durability: volatile
+        deadline:
+          sec: 9223372036
+          nsec: 854775807
+        lifespan:
+          sec: 9223372036
+          nsec: 854775807
+        liveliness: automatic
+        liveliness_lease_duration:
+          sec: 9223372036
+          nsec: 854775807
+        avoid_ros_namespace_conventions: false
+      type_description_hash: RIHS01_72f435dae608d04df4dd2d2fc6491f5e6796b110d9e51d52acbe1d0b3925dda3
+    message_count: 506
+  - topic_metadata:
+      name: /odom
+      type: nav_msgs/msg/Odometry
+      serialization_format: cdr
+      offered_qos_profiles:
+      - history: unknown
+        depth: 0
+        reliability: reliable
+        durability: volatile
+        deadline:
+          sec: 9223372036
+          nsec: 854775807
+        lifespan:
+          sec: 9223372036
+          nsec: 854775807
+        liveliness: automatic
+        liveliness_lease_duration:
+          sec: 9223372036
+          nsec: 854775807
+        avoid_ros_namespace_conventions: false
+      type_description_hash: RIHS01_3cc97dc7fb7502f8714462c526d369e35b603cfc34d946e3f2eda2766dfec6e0
+    message_count: 509
+  - topic_metadata:
+      name: /imu
+      type: sensor_msgs/msg/Imu
+      serialization_format: cdr
+      offered_qos_profiles:
+      - history: unknown
+        depth: 0
+        reliability: reliable
+        durability: volatile
+        deadline:
+          sec: 9223372036
+          nsec: 854775807
+        lifespan:
+          sec: 9223372036
+          nsec: 854775807
+        liveliness: automatic
+        liveliness_lease_duration:
+          sec: 9223372036
+          nsec: 854775807
+        avoid_ros_namespace_conventions: false
+      type_description_hash: RIHS01_7d9a00ff131080897a5ec7e26e315954b8eae3353c3f995c55faf71574000b5b
+    message_count: 509
+  - topic_metadata:
+      name: /battery_state
+      type: sensor_msgs/msg/BatteryState
+      serialization_format: cdr
+      offered_qos_profiles:
+      - history: unknown
+        depth: 0
+        reliability: reliable
+        durability: volatile
+        deadline:
+          sec: 9223372036
+          nsec: 854775807
+        lifespan:
+          sec: 9223372036
+          nsec: 854775807
+        liveliness: automatic
+        liveliness_lease_duration:
+          sec: 9223372036
+          nsec: 854775807
+        avoid_ros_namespace_conventions: false
+      type_description_hash: RIHS01_4bee5dfce981c98faa6828b868307a0a73f992ed0789f374ee96c8f840e69741
+    message_count: 509
+  compression_format: ''
+  compression_mode: ''
+  relative_file_paths:
+  - spin_cw_20261204T213808.mcap
+  files:
+  - path: spin_cw_20261204T213808.mcap
+    starting_time:
+      nanoseconds_since_epoch: 1796387890038706370
+    duration:
+      nanoseconds: 25400737698
+    message_count: 2033
+  custom_data: null
+  ros_distro: jazzy

@@ -1,0 +1,49 @@
+{
+  "closed_cleanly": true,
+  "code_config_sha256": "eecdbcd3b78ced62c0d3f32e796f648e9e419c9d8d082c430da38538249ff350",
+  "environment": {
+    "compression": "zstd_fast",
+    "gz_partition": null,
+    "platform": "Linux-6.8.12-1029-tegra-aarch64-with-glibc2.39",
+    "ros_distro": "jazzy",
+    "ros_domain_id": null,
+    "storage": "mcap"
+  },
+  "params_file": "LineTracer/install/line_follower_bringup/share/line_follower_bringup/config/competition.yaml",
+  "recorder_exit_code": 0,
+  "recorder_requests": [],
+  "run_id": "lf-20261204-091104",
+  "schema_version": 1,
+  "start": {
+    "ros_ns": 1796375464638027121,
+    "utc": "2026-12-04T09:11:04.638058+00:00",
+    "wall_monotonic": 601.444104724
+  },
+  "stop": {
+    "ros_ns": 1796375641565177225,
+    "utc": "2026-12-04T09:14:01.565464+00:00",
+    "wall_monotonic": 778.371641852
+  },
+  "stop_reason": "recorder node shutdown",
+  "topics": [
+    "/camera/image_raw",
+    "/clock",
+    "/imu",
+    "/odom",
+    "/cmd_vel",
+    "/lf/pose",
+    "/lf/path",
+    "/lf/local_path",
+    "/lf/map",
+    "/lf/map/patch",
+    "/lf/perception/frame",
+    "/lf/control/status",
+    "/line_follower/debug",
+    "/mission/state",
+    "/mission/gcs_snapshot",
+    "/gcs/command_events",
+    "/gcs/recording_status"
+  ],
+  "topics_file": "LineTracer/install/line_follower_gcs/share/line_follower_gcs/config/lf_record_topics.json",
+  "use_sim_time": false
+}

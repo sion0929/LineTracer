@@ -1,0 +1,29 @@
+[INFO] [1796375465.495261113] [rosbag2_recorder]: Event publisher thread: Started
+[INFO] [1796375465.507495553] [rosbag2_recorder]: Starting recording to '20261204T091104_b9fddc88'
+[INFO] [1796375465.511095366] [rosbag2_recorder]: Listening for topics...
+[INFO] [1796375465.511181215] [rosbag2_recorder]: Recording...
+[INFO] [1796375465.511258389] [rosbag2_recorder]: Topics discovery started.
+[INFO] [1796375465.630360493] [rosbag2_recorder]: Subscribed to topic '/lf/map'
+[INFO] [1796375466.000496424] [rosbag2_recorder]: Subscribed to topic '/lf/map/patch'
+[INFO] [1796375466.007149686] [rosbag2_recorder]: Subscribed to topic '/gcs/recording_status'
+[INFO] [1796375466.011385008] [rosbag2_recorder]: Subscribed to topic '/lf/path'
+[INFO] [1796375466.014763606] [rosbag2_recorder]: Subscribed to topic '/lf/perception/frame'
+[INFO] [1796375466.017265281] [rosbag2_recorder]: Subscribed to topic '/lf/pose'
+[INFO] [1796375466.038323620] [rosbag2_recorder]: Subscribed to topic '/imu'
+[INFO] [1796375466.044319478] [rosbag2_recorder]: Subscribed to topic '/odom'
+[INFO] [1796375466.546872491] [rosbag2_recorder]: Subscribed to topic '/camera/image_raw'
+[INFO] [1796375466.956453075] [rosbag2_recorder]: Subscribed to topic '/mission/gcs_snapshot'
+[INFO] [1796375466.966739471] [rosbag2_recorder]: Subscribed to topic '/mission/state'
+[INFO] [1796375467.062449003] [rosbag2_recorder]: Subscribed to topic '/gcs/command_events'
+[INFO] [1796375467.602917401] [rosbag2_recorder]: Subscribed to topic '/cmd_vel'
+[INFO] [1796375641.207154703] [rosbag2_recorder]: Topics discovery stopped.
+[INFO] [1796375641.207407113] [rosbag2_recorder]: Pausing recording.
+[INFO] [1796375641.207481592] [rosbag2_cpp]: Writing remaining messages from cache to the bag. It may take a while
+[INFO] [1796375641.225779146] [rosbag2_recorder]: Recording stopped
+[INFO] [1796375641.230100340] [rosbag2_recorder]: Event publisher thread: Exited
+Exception ignored in: <module 'threading' from '/usr/lib/python3.12/threading.py'>
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/threading.py", line 1573, in _shutdown
+    def _shutdown():
+    
+KeyboardInterrupt: 

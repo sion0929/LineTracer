@@ -1,0 +1,64 @@
+{
+  "closed_cleanly": true,
+  "code_config_sha256": "eecdbcd3b78ced62c0d3f32e796f648e9e419c9d8d082c430da38538249ff350",
+  "environment": {
+    "compression": "zstd_fast",
+    "gz_partition": null,
+    "platform": "Linux-6.8.12-1029-tegra-aarch64-with-glibc2.39",
+    "ros_distro": "jazzy",
+    "ros_domain_id": null,
+    "storage": "mcap"
+  },
+  "params_file": "LineTracer/install/line_follower_bringup/share/line_follower_bringup/config/competition.yaml",
+  "recorder_exit_code": 0,
+  "recorder_requests": [
+    {
+      "accepted": true,
+      "command": 0,
+      "reason": "20261204T102634_50bb7129",
+      "request_id": "8b91b57f-7aaf-4d1e-92e4-89aaab8f106c",
+      "sent_stamp_ns": 1796379994901310546
+    },
+    {
+      "accepted": false,
+      "command": 0,
+      "reason": "already recording",
+      "request_id": "7d286ae7-5fa8-4a3b-8d73-284d2c00364d",
+      "sent_stamp_ns": 1796380011845235884
+    }
+  ],
+  "run_id": "lf-20261204-102336",
+  "schema_version": 1,
+  "start": {
+    "ros_ns": 1796379994948974804,
+    "utc": "2026-12-04T10:26:34.949012+00:00",
+    "wall_monotonic": 1047.158672485
+  },
+  "stop": {
+    "ros_ns": 1796380042816746853,
+    "utc": "2026-12-04T10:27:22.816791+00:00",
+    "wall_monotonic": 1095.026455287
+  },
+  "stop_reason": "recording size/time limit reached",
+  "topics": [
+    "/camera/image_raw",
+    "/clock",
+    "/imu",
+    "/odom",
+    "/cmd_vel",
+    "/lf/pose",
+    "/lf/path",
+    "/lf/local_path",
+    "/lf/map",
+    "/lf/map/patch",
+    "/lf/perception/frame",
+    "/lf/control/status",
+    "/line_follower/debug",
+    "/mission/state",
+    "/mission/gcs_snapshot",
+    "/gcs/command_events",
+    "/gcs/recording_status"
+  ],
+  "topics_file": "LineTracer/install/line_follower_gcs/share/line_follower_gcs/config/lf_record_topics.json",
+  "use_sim_time": false
+}
