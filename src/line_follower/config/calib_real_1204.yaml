@@ -1,0 +1,10 @@
+# Real camera model measured on the robot (2026-12-04, estimate before a checkerboard calibration):
+# horizontal FOV 61.2 deg -> fx 541 px at 640 wide; camera 11.3 cm above the floor, 8.0 cm ahead
+# of the axle, centred; bottom image row = 0.27 m ahead of the lens.
+# pitch = atan(240/541) - atan(0.113/0.27) = 23.92 - 22.71 = +1.213 deg (nose up, 0.02117 rad).
+# Use with x_near 0.350 (= 0.08 + 0.27):
+#   ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_near:=0.350
+fx: 541.0
+cam_h: 0.113
+cam_x: 0.080
+pitch: 0.02117
