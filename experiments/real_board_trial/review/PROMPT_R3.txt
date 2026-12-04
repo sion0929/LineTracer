@@ -1,0 +1,14 @@
+너는 검토자 R3다. 현재 작업 폴더가 저장소 루트다. cd 하지 말고 상대 경로만 쓴다. /tmp에 쓰지 않는다. 코드는 고치지 않는다. 빠르게(25분 안) 끝낸다.
+대상: experiments/real_board_trial/review/diff_r3.patch (git diff e09e4a8f..HEAD -- src docs). 실차 시험용 PR의 추가분이다: 인지 ROI 자르기(rule.roi_crop), 필터 벡터화, rule.board_every(lite), 판단 제안 judge:fork_deadend.
+필요하면 전체 파일(src/line_follower/line_follower/perception/rule.py, board.py, planning/judge.py, node_core.py)도 읽는다.
+확인할 것(각각 위반 여부만):
+1) rule.roi_crop, rule.board_every 기본값(False, 1)에서 동작이 그대로인가. roi_crop을 켜도 결과 마스크가 끈 것과 같아야 한다(16칸 여유, 자른 뒤 원래 크기에 되붙이기). component_filter·component_board_filter 벡터화가 원래 반복문과 같은 결과를 내는가(bbox 안 좌표에 오프셋을 더한 cov 등).
+2) board_every 캐시(node.board_keep, node.board_frame)가 크기가 바뀌거나(ROI 상자가 프레임마다 다름) 첫 프레임일 때 안전한가. ROI 상자가 달라졌는데 같은 크기라서 캐시가 다른 위치에 쓰일 위험이 있는지 판단하라.
+3) judge.py: fork_deadend가 꺼져 있으면(기본) replan·straight_through 동작이 바이트 단위로 그대로인가. 켰을 때 예외가 나거나 무한 반복할 경로가 있는가. fork_edge/fork_turn/end_extend 토큰은 ValueError여야 한다.
+4) 대회 맵 정보(선 위치, 판 크기 3.0 m, 출구 위치)를 입력·사전 정보로 쓰는 코드가 없는가. 제어·속도 코드, competition.yaml 변경이 없는가.
+5) config/real_board_a.yaml, real_board_a_lite.yaml, real_board_fork.yaml의 키 이름·타입이 node_core.py 선언과 맞는가(planner는 문자열).
+6) docs/REAL_BOARD_TRIAL.md 명령·파일 이름이 실제와 맞는가. 로컬 경로(/home/...)·메일 주소·사람 이름이 없는가.
+결과를 experiments/real_board_trial/review/REVIEW_R3.md 에 표(# | 파일:줄 | 내용 | 심각도 높음/보통/사소/이상 없음)로 쓰고 마지막 줄에 "push 가능" 또는 "고칠 것 있음".
+커밋: git add experiments/real_board_trial/review/REVIEW_R3.md experiments/real_board_trial/review/PROMPT_R3.txt 만,
+GIT_COMMITTER_NAME=wlsgur0317 GIT_COMMITTER_EMAIL=wlsgur0317@chungbuk.ac.kr git -c user.name=wlsgur0317 -c user.email=wlsgur0317@chungbuk.ac.kr commit -m "[T-우리] Review the ROI, lite and fork_deadend additions" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+push 하지 않는다. 마지막 줄에 R3_DONE.
