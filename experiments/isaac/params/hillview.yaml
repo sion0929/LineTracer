@@ -1,33 +1,18 @@
-# V9 at current code + height-based deck view: direct view switching, deck range from height up to hill_far_equiv (run with ISAAC_X_FAR=2.2 ISAAC_Y_HALF=1.2) (2026-12-01)
 follower_node:
   ros__parameters:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
-    hill_blackhat: false
-    deck_crest_deg: 0.0
-    map_hill_elev: false
     map_path_map: false
     map_planning_layer: raw
     use_path_map_node: false
-    view_switch: direct
     x_far_flat: 1.3
-    hill_far_height: true
-    hill_far_equiv: 1.5     # deck: accept what level ground gives at 1.5 m (1.89 m at 6 cm, 2.16 m at 11 cm)
 /**:
   ros__parameters:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
-    hill_blackhat: false
-    deck_crest_deg: 0.0
-    map_hill_elev: false
     map_path_map: false
     map_planning_layer: raw
     use_path_map_node: false
-    view_switch: direct
     x_far_flat: 1.3
-    hill_far_height: true
-    hill_far_equiv: 1.5     # deck: accept what level ground gives at 1.5 m (1.89 m at 6 cm, 2.16 m at 11 cm)

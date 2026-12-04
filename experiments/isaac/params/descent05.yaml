@@ -1,8 +1,0 @@
-# Opt-in extension of the IMU floor model on a settled descent.
-# Layer on top of v9_raw.yaml to compare the view alone.
-follower_node:
-  ros__parameters:
-    x_far_descent: 0.50
-/**:
-  ros__parameters:
-    x_far_descent: 0.50

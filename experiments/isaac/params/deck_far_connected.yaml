@@ -1,7 +1,0 @@
-# Optional overlay. Compare against the same baseline and camera grid.
-follower_node:
-  ros__parameters:
-    deck_far_connected: true
-/**:
-  ros__parameters:
-    deck_far_connected: true

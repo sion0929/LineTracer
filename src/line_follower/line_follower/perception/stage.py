@@ -123,14 +123,14 @@ class PerceptionStage:
         pitch_cam = node.pitch_at(ts)
         gp = node.get_parameter
         hp = node.has_parameter
-        # body rocking on flat ground: the far band is written only when the body is steady
-        steady = node.rock < gp('steady_rock').value
-        node.rocking = not steady
+        # body rocking: node.rocking is still published for the control speed cap, but it no longer
+        # limits the view. The camera range is always the fixed x_far_flat (one view, no hill states).
+        node.rocking = node.rock >= gp('steady_rock').value
         x_far = min(vision.X_FAR, gp('x_far_flat').value) if hp('x_far_flat') else vision.X_FAR
         far = None
         node.far_stats = getattr(node, 'far_stats', [0, 0])
         node.far_stats[1] += 1
-        if hp('far_band') and gp('far_band').value and steady and x_far > gp('far_split').value:
+        if hp('far_band') and gp('far_band').value and x_far > gp('far_split').value:
             node.far_stats[0] += 1
             # dual resolution: near part from the plugin (low res), far band from full res
             split = gp('far_split').value

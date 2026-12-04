@@ -4,16 +4,14 @@
 
 ## 1. 기본값과 설정
 
-- **인지 기본값: V10-NearBlackhat640HillPathMap** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, 넓은 시야 0.31–1.3 m × ±0.8 m, 근거리 우선 + 먼 선 3프레임 확인, 경사로 꼭대기 보호(`crest_guard`), **IMU 고도 언덕 선 보호(`map_hill_elev: true`)**, **정제 지도 + 5노드 `path_map_node` (`map_path_map: true`, `map_planning_layer: path`, `use_path_map_node: true`)**.
+- **인지 기본값: V10-NearBlackhat640HillPathMap 계열** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, **고정 시야 하나**(`x_near..x_far_flat`, 좌우 ±`y_half`), 근거리 우선 + 먼 선 3프레임 확인. **2026-12-05 언덕 전용 시야 축소는 코드·설정에서 삭제**(`experiments/hill_delete_v4/RESULT.md`).
 - **실물 전용 설정 (`robot.yaml`에만 켬, 시뮬 `rule.yaml`은 끔):**
   - `rest_pitch_auto: true` — 출발 전 정지 동안 IMU 정지 피치·가속도 잔차 측정
   - `rest_pitch_track_m: 1.0` — 평지 주행 중 피치를 기준선으로 따라감(사용자 아이디어)
-  - `elev_deadband_deg: 1.5`, `elev_reset_after_m: 0.3` — 평지에서 고도 안 쌓음, 내리막 뒤 평지 복귀
-  - `imu_slip_max_s: 0.5` — 0.5 s 넘는 "미끄러짐"은 IMU 표류로 보고 바퀴를 믿음
   - `camera_pitch_source: lowpass` — 평지 카메라 피치를 거른 IMU 피치로(강한 잡음 0/8 → 8/8)
   - R3 20 s는 `robot.launch`의 `start_after`(20)가 지킴: 단일 노드는 `start_hold_s`를 launch가 강제(yaml 무관), 4노드는 판단·제어를 20 s에 띄움. 인지·지도는 `start_delay` 2 s에 떠서 정지 피치 측정. **판단·제어 팀에 알릴 것**(공용 launch 변경)
   - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
-- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3), `map_far_miss_keep`(먼 놓침이 선을 못 지움, V9 후보 169).
+- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3), `map_far_miss_keep`(먼 놓침이 선을 못 지움, V9 후보 169).
 - Isaac 오버레이: `experiments/isaac/params/` — `v7_map.yaml`, `v8_map.yaml`, `real_pose_guard.yaml`(실물 설정 묶음, 시뮬용 hold 3 s), `real_day1_nosync.yaml`, `calib_*.yaml`.
 
 ## 2. 오늘까지 확인한 것 (요약)

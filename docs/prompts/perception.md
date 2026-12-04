@@ -18,8 +18,7 @@
 1. **실물 기동:** Jetson Orin Nano + IMX219 카메라(CSI CAM0) + OpenCR. 카메라·OpenCR 물리 연결 뒤 `/camera/image_raw` 30 Hz, `/odom`, `/imu` 확인. `docs/REAL_ROBOT_SETUP.md`.
 2. **실물에서 언덕 추적기 확인:** IMU로 잰 경사·높이·정상 평지 끝이 맞는지(`perception/slope.py`, 시뮬레이터에서는 경사 7.75°, 끝 오차 0.5 cm).
 3. **처리 시간과 언어:** 분리 노드의 `[timing]` 로그로 PC와 Jetson에서 노드별 p50/p95를 재고, 가장 무거운 단계(예상: 지도 갱신, 규칙 BEV)를 C++로 옮긴 판과 비교한다(`NODE_SPLIT.md` 4장). 30 Hz 예산 33 ms.
-4. **언덕 위치 기억(`hill_memory`, 기본 켜짐):** 언덕을 처음 오르기 전에 앞·옆에서 본 경사로 옆선·그림자는 아직 못 막는다. 영상으로 경사로를 미리 알아채는 방법을 찾는다.
-5. 그림자 오검출(무작위 조명): 폭 필터는 오프라인 정밀도를 크게 올리지만 폐루프 이득이 없었다. 다시 볼 때는 폐루프로 판정한다.
+4. 그림자 오검출(무작위 조명): 폭 필터는 오프라인 정밀도를 크게 올리지만 폐루프 이득이 없었다. 다시 볼 때는 폐루프로 판정한다.
 
 ## 평가 방법
 - 지도 품질: Isaac 정답 경로 재생(`experiments/isaac/run_replay_eval.sh`) → `perception_map_eval.py`, 언덕 구간 `hill_zone_eval.py`. 이 '지도 정밀도'는 **한 번이라도 지도에 올라간 칸 전체** 기준이다. 최종 지도는 `log_filter_eval.py`로 잰다.
