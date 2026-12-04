@@ -1,0 +1,9 @@
+너는 검토자 RC2 다(작성자와 다른 인스턴스). 현재 폴더가 저장소 루트다. cd 하지 말고 상대 경로만, /tmp 쓰지 말 것. 코드·보고서는 고치지 않는다. 다른 AI 도구 호출 금지. 40분 안에.
+대상: git diff 1f80e3e5..HEAD 전체. 오너 지시 "언덕에서 시야 좁아지는 코드 싹 날리고 관심영역 밖은 처리조차 안 하게 잘라버려"의 구현(기본 동작 변경)과 experiments/hill_roi/GATE.md, RESULT.md, 그림.
+확인: (1) 시야를 줄이는 경로(x_far_slope, on_deck/deck_xfar, x_far_unsteady/rocking 시야 제한, crest_guard, 언덕 상태 기계)가 src·config·launch·experiments/isaac/params·docs 에 남았는지 grep(파일:줄). IMU 피치 투영은 남아야 함. node.rocking 은 제어 노드가 읽으므로 계산은 남아도 되지만 시야·지도 쓰기에는 안 쓰여야 함.
+(2) 관심영역 잘라내기: vision.py·rule.py 에서 BEV 변환·black-hat·필터·판 영역이 잘라낸 영역 안에서만 도는가, 전체 화면 경로가 남았는가, 호모그래피 평행이동 보정이 맞는가, 여유 칸 근거가 맞는가, 피치가 바뀔 때 영역 재계산이 되는가, 영역이 영상 밖으로 나가는 경우 처리(clip).
+(3) 지운 키를 쓰던 yaml/시험/다른 노드(split perception_node, map_node, planning_node, direct_follower_client, isaac 도구)에서 KeyError·AttributeError 가 날 곳이 없는가. PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python -m pytest -q src/line_follower/test 결과.
+(4) GATE G1~G4 숫자가 RESULT.md 와 결과 파일에서 재현되는가(일부 재실행).
+결과: experiments/hill_roi/REVIEW_C2.md 표(# | 파일:줄 | 지적 | 심각도), 마지막 줄 "통과" 또는 "고칠 것 있음". 커밋: git add experiments/hill_roi/REVIEW_C2.md experiments/hill_roi/PROMPT_REVIEW.txt 만,
+GIT_COMMITTER_NAME=wlsgur0317 GIT_COMMITTER_EMAIL=wlsgur0317@chungbuk.ac.kr git -c user.name=wlsgur0317 -c user.email=wlsgur0317@chungbuk.ac.kr commit -m "[T-우리] Review hill view deletion and ROI crop" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+push 금지. 마지막 줄 RC2_DONE.
