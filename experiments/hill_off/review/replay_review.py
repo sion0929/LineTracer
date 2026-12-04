@@ -6,7 +6,7 @@ Runs with whatever `line_follower` package is first on PYTHONPATH:
   * current HEAD:           PYTHONPATH=src/line_follower:experiments
 
 One condition per process. Writes per-bag metrics + per-frame traces to the --out JSON.
-Metrics: hill-active frame fraction, effective view (max valid distance), tape BEV width,
+Metrics: hill-active frame fraction, effective view (max valid distance), line BEV width,
 final map line cells / isolated components / line width, processing time mean/p95.
 
     PYTHONPATH=... taskset -c 0-7 nice -n 10 <lf_b_dl python> \

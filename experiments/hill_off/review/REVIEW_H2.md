@@ -59,9 +59,9 @@ H1의 RESULT.md 수치와 일치한다. 삭제된 시험(`test_slope_tracker`, `
 
 ### 3.2 결과 표 (use 구간 전체)
 
-테이프 실제 2 cm. 처리 시간은 `PerceptionStage.process` 1프레임.
+선 실제 2 cm. 처리 시간은 `PerceptionStage.process` 1프레임.
 
-| bag | 조건 | 프레임 | hill-active | 시야 p05/중앙 [m] | 테이프 중앙 [cm] | 지도 선 칸 | 고립 조각 | 선 폭 [cm] | 처리 ms 평균/p95 |
+| bag | 조건 | 프레임 | hill-active | 시야 p05/중앙 [m] | 선 중앙 [cm] | 지도 선 칸 | 고립 조각 | 선 폭 [cm] | 처리 ms 평균/p95 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 091531 (자율) | 삭제 전 기본 | 145 | 0 | 1.28/1.28 | 2.00 | 6725 | 267 | 2.00 | 4.88/5.27 |
 | 091531 (자율) | 삭제 후 기본 | 145 | 0 | 1.28/1.28 | 2.00 | 6725 | 267 | 2.00 | 4.84/5.89 |
@@ -80,7 +80,7 @@ H1의 RESULT.md 수치와 일치한다. 삭제된 시험(`test_slope_tracker`, `
   최대 |IMU 피치| 1.68/1.97/1.90/2.58°로 `steady_pitch_deg` 3° 미만, 최대 filtered rock
   0.037/0.050/0.060/0.054 rad/s로 `steady_rock` 0.08 미만, 최대 elev 0/0.0011/0/0.0013 m.
   즉 이 구간들에서도 언덕 상태기·시야 축소·고도 보호는 한 번도 켜지지 않았다.
-- **삭제 전 기본 == 삭제 후 기본**: 4 bag 모두 지도 선 칸·고립·선 폭·테이프 폭이 완전히 같고,
+- **삭제 전 기본 == 삭제 후 기본**: 4 bag 모두 지도 선 칸·고립·선 폭이 완전히 같고,
   프레임별 유효 시야도 **최대 차이 0.0 m, 다른 프레임 0개**(공통 145/310/1184/1463).
 - **피치 보정 끔(rest)**: 지도가 달라진다(칸 −231 ∼ +294, 선 폭 2.0→2.2 cm 등). H1의 noIMU
   방향과 일치하며, 평지에서도 IMU 투영 보정이 지도에 영향을 준다는 뜻이다.
@@ -92,7 +92,7 @@ H1의 RESULT.md 수치와 일치한다. 삭제된 시험(`test_slope_tracker`, `
 | 그림 | 내용 |
 |---|---|
 | [`figs/fig_view_use_segments.png`](figs/fig_view_use_segments.png) ([small](figs/fig_view_use_segments_small.jpg)) | bag별 use 구간 유효 시야(삭제 전/후/피치보정 끔). 삭제 전·후 선이 완전히 겹친다 |
-| [`figs/fig_metrics_use_segments.png`](figs/fig_metrics_use_segments.png) ([small](figs/fig_metrics_use_segments_small.jpg)) | 지도 칸·고립·테이프 폭·처리 시간 3조건 비교 |
+| [`figs/fig_metrics_use_segments.png`](figs/fig_metrics_use_segments.png) ([small](figs/fig_metrics_use_segments_small.jpg)) | 지도 칸·고립·선 폭·처리 시간 3조건 비교 |
 
 ### 3.4 지적 1의 코드 경로 확인(합성 민감도, 기본값 아님)
 
@@ -109,7 +109,7 @@ H1의 RESULT.md 수치와 일치한다. 삭제된 시험(`test_slope_tracker`, `
 
 ## 4. 결론
 
-- 삭제 전/후 기본값은 실물 4 bag의 use 구간 전체에서 **지도·테이프·시야가 동일**했다. H1의
+- 삭제 전/후 기본값은 실물 4 bag의 use 구간 전체에서 **지도·선·시야가 동일**했다. H1의
   "삭제 후 == 삭제 전 hill_off+IMU" 주장은 이 구간들에서 성립한다.
 - 다만 `x_far` 축소 경로(지적 1)와 `far_add_unsteady`(지적 2)는 평지에서도 켜질 수 있는
   코드가 함께 사라졌다. 기본 bag에서는 발동하지 않았지만, 실제 주행에서 몸이 더 흔들리면
@@ -121,7 +121,7 @@ H1의 RESULT.md 수치와 일치한다. 삭제된 시험(`test_slope_tracker`, `
 
 1. `src` diff를 읽고 삭제 속성을 전수 grep한 결과, 판단·제어·split에 `AttributeError` 위험은 없었고 `src` config/launch에 삭제 키도 없었다.
 2. 가장 중요한 지적은 `stage.py`의 `x_far_unsteady` 축소 경로 삭제(보통)다. 기본값 4 bag에서는 rock<0.08이라 발동 0회였지만, `steady_rock=0.001` 민감도에서 삭제 전 0.50 m/1864칸 vs 삭제 후 1.28 m/6725칸으로 갈렸다.
-3. use 구간 전체 재측정에서 삭제 전 기본과 삭제 후 기본은 4 bag 모두 지도 칸·고립·선 폭·테이프 폭·프레임별 시야가 완전히 같았고, 언덕 활성 프레임은 삭제 전에도 0 %였다.
+3. use 구간 전체 재측정에서 삭제 전 기본과 삭제 후 기본은 4 bag 모두 지도 칸·고립·선 폭·프레임별 시야가 완전히 같았고, 언덕 활성 프레임은 삭제 전에도 0 %였다.
 4. `camera_pitch_source=rest`로 IMU 피치 보정을 끄면 지도가 달라져(칸 −231∼+294) 평지에서도 IMU 투영 보정이 유효함을 확인했다. pytest는 203 passed / 6 skipped였다.
 5. 남은 정리는 `experiments/isaac/params`의 삭제 키 30+ 파일(보통)과 `REAL_ROBOT_SETUP.md`·`PERCEPTION_STATUS.md`·`VERSIONS.md`의 낡은 안내(보통/사소)다.
 

@@ -8,7 +8,7 @@ sampled at a few Hz. Conditions:
     hill_off+IMU    hill_off=True, hill_off_imu_proj=True  (keep IMU projection correction)
     hill_off noIMU  hill_off=True, hill_off_imu_proj=False (fixed mount pitch)
 
-Reports, per bag and condition: hill-active frame fraction by state, view shrink, tape BEV
+Reports, per bag and condition: hill-active frame fraction by state, view shrink, line BEV
 width (true 2 cm), final map line cells / isolated components / line width, processing time.
 Writes figures (Korean labels) and a small JSON summary under experiments/hill_off/out.
 
@@ -256,7 +256,7 @@ def small_jpg(png, jpg, max_w=1500, quality=80):
 
 
 def draw_bag(name, results, nodes, state, scene, out):
-    """Pitch time series + camera/BEV scene + 3 final maps and tape widths."""
+    """Pitch time series + camera/BEV scene + 3 final maps and line widths."""
     rec = state['기본']['rec']
     ts = np.array([x['t'] for x in rec])
     pitch = np.array([x['body'] for x in rec])

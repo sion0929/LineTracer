@@ -41,14 +41,23 @@ def test_new_calibration_yaml_matches_vision():
     calib_path = CONFIG / 'calib_real_1205.yaml'
     calib = yaml.safe_load(calib_path.read_text(encoding='utf-8'))
     values = _run({'LF_CAMERA_CALIB': str(calib_path)})
-    assert values['FX'] == pytest.approx(calib['fx'])
-    assert values['CX'] == pytest.approx(calib['cx'])
-    assert values['CY'] == pytest.approx(calib['cy'])
-    assert values['CAM_H'] == pytest.approx(calib['cam_h'])
-    assert values['CAM_X'] == pytest.approx(calib['cam_x'])
-    assert values['MOUNT_PITCH'] == pytest.approx(calib['pitch'])
-    assert values['MOUNT_ROLL'] == pytest.approx(calib['roll'])
-    assert values['DIST'] == pytest.approx(calib['dist'])
+    expected = {
+        'fx': 499.60165,
+        'cx': 318.08724,
+        'cy': 250.93945,
+        'cam_h': 0.1141,
+        'cam_x': 0.080,
+        'pitch': 0.011877,
+        'roll': -0.006789,
+        'dist': [0.150301, -0.263672, -0.000922, 0.001680, 0.0],
+    }
+    vision_keys = {'fx': 'FX', 'cx': 'CX', 'cy': 'CY', 'cam_h': 'CAM_H',
+                   'cam_x': 'CAM_X', 'pitch': 'MOUNT_PITCH', 'roll': 'MOUNT_ROLL',
+                   'dist': 'DIST'}
+    for key, want in expected.items():
+        assert calib[key] == pytest.approx(want)
+        assert values[vision_keys[key]] == pytest.approx(want)
+    assert calib['pitch'] == pytest.approx(math.radians(1.0715 - 0.391), abs=1e-6)
     assert values['CALIB_FILE'] == str(calib_path)
 
 
