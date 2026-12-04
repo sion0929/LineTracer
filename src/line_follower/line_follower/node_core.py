@@ -177,6 +177,13 @@ def declare_follower_parameters(node):
     node.declare_parameter('rule.shade_ratio', 0.0)    # drop line cells more saturated than this x the ground (shadows on a coloured mat), 0 = off
     node.declare_parameter('rule.bh_edge_fill', 0)     # black-hat outside the view: 0 median ground, 1 nearest seen pixel
     node.declare_parameter('rule.thin_open', 0)        # drop BEV line marks thinner than this disc [cells] (tile seams), 0 = off
+    # real-board filters (perception/board.py), off by default
+    node.declare_parameter('rule.comp_filter', False)  # drop short / round / thick BEV fragments
+    node.declare_parameter('rule.board_mask', False)   # keep only components mostly on the wood board
+    node.declare_parameter('rule.board_margin_cm', 2.5, rng(0.0, 10.0, 'board rim removed before the board test [cm]'))
+    node.declare_parameter('rule.board_min_inside', 0.25, rng(0.0, 1.0, 'share of a component that must lie on the board'))
+    # perf_log_every: log the per-frame perception time (mean / p95 / max) every N frames, 0 = off
+    node.declare_parameter('perf_log_every', 0)
     node.declare_parameter('rule.bh_kernel2', 0)       # second, larger black-hat disc [cells] for wider tape, 0 = off
     node.declare_parameter('hill_blackhat', False)     # hill / deck terrain projections use the black-hat test too (rule.method blackhat)
     node.declare_parameter('hybrid.mode', 'rule_gated')  # 'and' | 'rule_gated'
@@ -612,7 +619,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_deck_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_path_every', 'map_path_tiles', 'map_hill_elev', 'map_obs_layers', 'map_obs_pending_max_age', 'map_p_line', 'map_noline', 'map_noline_weak_keep', 'map_planning_layer', 'local_endpoint_every', 'use_path_map_node', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'deck_crest_deg', 'obstacle_detect', 'view_switch', 'x_far_flat', 'hill_far_height', 'hill_far_equiv', 'x_far_descent', 'x_far_climb', 'climb_up_len', 'x_far_slope', 'x_far_unsteady',
+SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_deck_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_path_every', 'map_path_tiles', 'map_hill_elev', 'map_obs_layers', 'map_obs_pending_max_age', 'map_p_line', 'map_noline', 'map_noline_weak_keep', 'map_planning_layer', 'local_endpoint_every', 'use_path_map_node', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'rule.comp_filter', 'rule.board_mask', 'perf_log_every', 'hill_blackhat', 'crest_guard', 'deck_crest_deg', 'obstacle_detect', 'view_switch', 'x_far_flat', 'hill_far_height', 'hill_far_equiv', 'x_far_descent', 'x_far_climb', 'climb_up_len', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'deck_ramp_len_prior', 'deck_prior_near', 'deck_far_crossline', 'deck_far_connected', 'crest_up_view', 'descent_exit_guard', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
                 'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
 
