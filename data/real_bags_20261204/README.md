@@ -49,16 +49,16 @@ bag마다 들어 있는 토픽이 조금씩 다르다. **원본에 있던 작은
 
 | 토픽 | 타입 | 대략 주기 | 무엇인가 |
 |---|---|---:|---|
-| `/imu` | `sensor_msgs/msg/Imu` | 18–20 Hz | 자이로·가속도. 기울기와 회전 확인 |
-| `/odom` | `nav_msgs/msg/Odometry` | 18–20 Hz | 바퀴 오도메트리 위치·속도. 원점 문제는 아래 주의 사항 참고 |
-| `/lf/odom0` | `nav_msgs/msg/Odometry` | 20 Hz | `odom_zero.py`로 원점을 보정한 odom. `fwd_v4_20261204T230704`에만 있다 |
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | 17–25 Hz | 제어가 내보낸 명령(선속도·각속도) |
-| `/lf/cmd_vel_gated` | `geometry_msgs/msg/Twist` | 23–25 Hz | 미션 게이트를 지난 뒤 실제로 베이스로 가는 명령. V4 bag에 있다 |
-| `/lf/pose` | `line_follower_interfaces/msg/LfPose` | 17–20 Hz | odom 기준 자세, 누적 주행 거리, IMU 피치·고도 |
-| `/lf/path` | `line_follower_interfaces/msg/LinePath` | 2–14 Hz | 판단이 만든 지역 경로(점 목록, 종점 상태) |
-| `/battery_state` | `sensor_msgs/msg/BatteryState` | 약 1 Hz | 배터리 전압·전류·잔량 |
-| `/mission/state` | `line_follower_interfaces/msg/MissionState` | 약 2–3 Hz | 미션 상태, 주행 가능 여부, `run_id` |
-| `/mission/gcs_snapshot` | `line_follower_interfaces/msg/GcsSnapshot` | 약 2–3 Hz | GCS용 미션·경로·안전 상태 묶음 |
+| `/imu` | `sensor_msgs/msg/Imu` | 약 20 Hz | 자이로·가속도. 기울기와 회전 확인 |
+| `/odom` | `nav_msgs/msg/Odometry` | 약 20 Hz | 바퀴 오도메트리 위치·속도. 원점 문제는 아래 주의 사항 참고 |
+| `/lf/odom0` | `nav_msgs/msg/Odometry` | 약 20 Hz | `odom_zero.py`로 원점을 보정한 odom. `fwd_v4_20261204T230704`에만 있다 |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | 약 50 Hz (구간에 따라 20–50 Hz) | 제어가 내보낸 명령(선속도·각속도) |
+| `/lf/cmd_vel_gated` | `geometry_msgs/msg/Twist` | 약 50 Hz | 미션 게이트를 지난 뒤 실제로 베이스로 가는 명령. V4 bag에 있다 |
+| `/lf/pose` | `line_follower_interfaces/msg/LfPose` | 약 20 Hz | odom 기준 자세, 누적 주행 거리, IMU 피치·고도 |
+| `/lf/path` | `line_follower_interfaces/msg/LinePath` | 약 30 Hz | 판단이 만든 지역 경로(점 목록, 종점 상태) |
+| `/battery_state` | `sensor_msgs/msg/BatteryState` | 약 20 Hz | 배터리 전압·전류·잔량 |
+| `/mission/state` | `line_follower_interfaces/msg/MissionState` | 약 3 Hz | 미션 상태, 주행 가능 여부, `run_id` |
+| `/mission/gcs_snapshot` | `line_follower_interfaces/msg/GcsSnapshot` | 약 3 Hz | GCS용 미션·경로·안전 상태 묶음 |
 | `/gcs/recording_status` | `line_follower_interfaces/msg/RecordingStatus` | 약 5 Hz | 녹화 상태. `bag_path`는 bag 이름만 남기게 고쳤다 |
 | `/gcs/command_events` | `line_follower_interfaces/msg/GcsCommandEvent` | 이벤트 | GCS 명령 기록 |
 | `/joy` | `sensor_msgs/msg/Joy` | — | 이 14개 bag에는 없다 |
@@ -105,7 +105,7 @@ ros2 bag play data/real_bags_20261204/4_v4_autonomous/fwd_v4_20261204T222546 --c
 | `20261204T091104_b9fddc88` | `/odom` 첫 위치가 **(−3477.51, 7822.17) m**였다. 10.25 s에 (−11234.81, 7987.50) m로 7,759 m 점프하고, 68.60 s에 (0, 0)으로 13,785 m 점프한다. 주행 시작 위치가 0이 아니다 |
 | `fwd_v4_20261204T230356` | `/odom` 첫 위치가 **(12.68, 7.30) m**다. 지도가 ±6 m라 지도 0점 밖이 되어 제자리 회전했다 |
 | `fwd_v4_20261204T230704` | `/odom` 첫 위치는 (12.69, 7.27) m지만, `/lf/odom0` 첫 위치는 **(−0.25, −0.06) m**다. `odom_zero.py` 보정 전후를 같이 볼 수 있다 |
-| `v4_20261204T221725` | 안내받은 "198 s 부근 0.9 m 점프"는 **이 bag에서 확인하지 못했다.** 대신 `/odom` 위치 최대 계단은 0.061 m(196.2 s), `/lf/pose`는 0.102 m(59.2 s)였고, 87.2 s에 `/odom` 선속도가 1.87 m/s로 튀었다. SD 카드 쓰기 포화로 0.5 s 센서 끊김이 17회 있었다 |
+| `v4_20261204T221725` | 안내받은 "198 s 부근 0.9 m 점프"는 **이 bag에서 확인하지 못했다.** 대신 `/odom` 위치 최대 계단은 0.061 m(95.9 s, 0.5 s 끊김 구간), 끊김을 뺀 정상 구간에서는 0.040 m(87.2 s), `/lf/pose`는 0.102 m(59.2 s)였고, 87.2 s에 `/odom` 선속도가 1.87 m/s로 튀었다. SD 카드 쓰기 포화로 0.5 s 센서 끊김은 원본 BAGS_INDEX에 17회로 적혀 있으나, 이 공유본의 `/odom`·`/imu`에서는 0.5 s 이상 끊김이 11회 보였다(17회는 확인 못 함) |
 
 ### (c) `5_v4_failed`는 실패 기록이다
 
