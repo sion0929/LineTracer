@@ -17,7 +17,7 @@ import pytest
 from line_follower import vision
 from line_follower.line_map import C0, RES, LineMap
 from line_follower.perception import noline_lut as nl
-from test_hill_elev_map import bev_masks, cell
+from _bev_helpers import bev_masks, cell
 from test_linemap_far_confirm import observation
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,15 +58,14 @@ def _same(a, b):
     return np.array_equal(a, b)
 
 
-LAYERS = ('grid', 'seen', 'conf', 'frozen', 'restored', 'near', 'miss', 'pend', 'hill_line',
+LAYERS = ('grid', 'seen', 'conf', 'frozen', 'restored', 'near', 'miss', 'pend',
           'hits', 'src', 'age', 'p_line', 'path', 'path_state', 'logodds', 'obstacle')
 
 
 def test_off_is_bit_identical_to_07427890(tmp_path):
     ref = _load_ref(tmp_path)
     options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                   map_hill_elev=True, map_obs_layers=True, map_miss_confirm=2,
-                   map_deck_far_confirm=1)
+                   map_obs_layers=True, map_miss_confirm=2)
     pairs = [
         (ref.LineMap(**options), LineMap(**options)),
         (ref.LineMap(**options, map_p_line=True), LineMap(**options, map_p_line=True)),
@@ -95,7 +94,7 @@ def test_off_is_bit_identical_to_07427890(tmp_path):
 
 def test_map_noline_does_not_change_existing_layers():
     options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                   map_hill_elev=True, map_obs_layers=True)
+                   map_obs_layers=True)
     off = LineMap(**options)
     on = LineMap(**options, map_noline=True)
     for k in range(36):
@@ -106,7 +105,7 @@ def test_map_noline_does_not_change_existing_layers():
         rect_off = off.update(line, valid, pose, slope=slope)
         rect_on = on.update(line, valid, pose, slope=slope)
         assert rect_off == rect_on, k
-        for name in ('grid', 'seen', 'conf', 'near', 'miss', 'hill_line', 'hits'):
+        for name in ('grid', 'seen', 'conf', 'near', 'miss', 'hits'):
             assert _same(getattr(off, name), getattr(on, name)), (k, name)
     assert on.n_empty is not None and math.isnan(off.empty_probability(0.0, 0.0))
 

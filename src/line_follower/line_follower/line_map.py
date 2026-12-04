@@ -54,7 +54,6 @@ class LineMap:
     near_erase = 0
     far_confirm = 0
     far_conf = 180
-    deck_far_confirm = 0
     miss_confirm = 0
     miss = None
     edge_guard = 0
@@ -78,17 +77,14 @@ class LineMap:
     # whole-patch warp (test_linemap_equivalence checks the whole-patch path bit for bit)
     fast_warp = True
     _path_calls = 0
+    # optional provenance / no-line tags still label a caller-supplied slope; the perception stage
+    # always passes 'flat' now that there is no hill handling.
+    _OBS_SOURCES = {'flat': 1, 'climb': 2, 'deck': 3, 'descent': 4}
     path_every = 1
     path_tiles = 0
     _plan = None    # the layer hit / snap / trace / confidence read (None = grid)
-    # hill-line protection (map_hill_elev): class defaults so a map without it has no extra attributes
-    hill_line = None
-    _hill_mem = None
-    _climb_dist = 0.0
-    _last_pose = None
     src = age = hits = None
     _obs_tick = 0
-    _OBS_SOURCES = {'flat': 1, 'climb': 2, 'deck': 3, 'descent': 4}
     _OBS_MAX_AGE = 127
     _OBS_PERIOD = 2 * _OBS_MAX_AGE
     _OBS_UNSET = 254
@@ -98,8 +94,8 @@ class LineMap:
                  map_l_min=-2.0, map_l_max=3.5, map_l_thresh=0.6, map_near_priority=False,
                  map_near_margin=20, map_near_erase=0, map_far_confirm=0, map_far_conf=180,
                  map_miss_confirm=0, map_edge_guard=0, map_far_miss_keep=0,
-                 map_path_map=False, map_planning_layer='raw', map_hill_elev=False, map_path_every=1,
-                 map_path_tiles=0, map_deck_far_confirm=0, map_obs_layers=False,
+                 map_path_map=False, map_planning_layer='raw', map_path_every=1,
+                 map_path_tiles=0, map_obs_layers=False,
                  map_obs_pending_max_age=0, map_p_line=False,
                  map_noline=False, map_noline_weak_keep=False):
         if map_mode not in ('legacy', 'logodds'):
@@ -150,7 +146,6 @@ class LineMap:
             self.near_erase = int(map_near_erase)
             self.far_confirm = int(map_far_confirm)
             self.far_conf = int(map_far_conf)
-            self.deck_far_confirm = max(0, int(map_deck_far_confirm))
             if self.far_confirm > 1:
                 self.pend = np.zeros((SIZE, SIZE), np.uint8)
             # miss confirmation: a line cell is erased only after map_miss_confirm misses in a row
@@ -164,12 +159,8 @@ class LineMap:
             # quarter of the wide view finds only 31 % of the lines running across it (one pixel row
             # or less; docs/VERSIONS.md "먼 시야 재현율"), so its misses are weak evidence
             self.far_miss_keep = int(map_far_miss_keep)
-            if self.miss_confirm > 1 or map_hill_elev:
+            if self.miss_confirm > 1:
                 self.miss = np.zeros((SIZE, SIZE), np.uint8)
-        if map_hill_elev:
-            from .perception.slope import HillMemory
-            self.hill_line = np.zeros((SIZE, SIZE), np.uint8)
-            self._hill_mem = HillMemory()
         if map_planning_layer not in ('raw', 'path'):
             raise ValueError(f'Unknown map_planning_layer {map_planning_layer!r}')
         if map_planning_layer == 'path' and not map_path_map:
@@ -572,8 +563,6 @@ class LineMap:
         if obs_layers:
             source = self._OBS_SOURCES.get(sl_name, 0)
             age_win = self.age[world]
-        is_hill = self.hill_line is not None and ((sl_name != 'flat') or (float(elev) >= 0.015))
-        raw_seen = seen.copy() if self.hill_line is not None else None
 
         win = self.grid[world]
         cwin = self.conf[world]
@@ -598,34 +587,6 @@ class LineMap:
                 seen &= cobs >= nwin
             else:
                 seen &= cobs.astype(np.int16) + self.near_margin >= nwin
-        if self.hill_line is not None and width:
-            # hill-line protection (map_hill_elev): on the hill / deck the ramp surface is trusted,
-            # and a line confirmed there is not erased by a flat frame's miss
-            hwin = self.hill_line[world]
-            if is_hill:
-                on_surf = raw_seen & (cobs >= 195)             # near / mid surface of the ramp or deck
-                hit_h = on_surf & obs
-                if hit_h.any():
-                    first_h = hit_h & (hwin == 0)
-                    seen |= first_h
-                    if self.near is not None:
-                        nwin[first_h] = 0
-                    if getattr(self, 'pend', None) is not None:
-                        self.pend[world][hit_h] = max(self.far_confirm, 3)
-                        if obs_layers:
-                            age_win[hit_h & (win == 0)] = self._OBS_UNSET
-                    hwin[hit_h] = 255
-                # near empty floor on the hill: a flat-frame false line there is erased
-                empty_h = raw_seen & (~obs) & (cobs >= 225) & (hwin == 0) & (win > 0)
-                if empty_h.any():
-                    seen |= empty_h
-                    if self.near is not None:
-                        nwin[empty_h] = 0
-            else:
-                # flat frame: a confirmed hill line is not erased by a flat miss
-                prot = (~obs) & (hwin > 0)
-                if prot.any():
-                    seen &= ~prot
         if add_only is not None:
             add = val if add_only is bev_valid else cv2.warpAffine(
                 add_only, m, warp_size, flags=cv2.INTER_NEAREST)
@@ -659,13 +620,10 @@ class LineMap:
                     # Eligible add-only hits accumulate until they cross the line threshold.
                     seen[box] |= new
 
-        deck_far_add = self.deck_far_confirm > 0 and sl_name == 'deck'
         if width and self.near is not None and self.far_confirm > 1:
             # a line seen only from far away enters the map after far_confirm consecutive sightings
             # (shadows / glints flicker from frame to frame, a painted line does not)
-            req = min(self.far_confirm, 2) if (self.hill_line is not None and sl_name == 'deck') else self.far_confirm
-            if deck_far_add:
-                req = min(req, self.deck_far_confirm)
+            req = self.far_confirm
             pwin = self.pend[world]
             far_new = obs & seen & (win == 0) & (cobs < self.far_conf)
             np.add(pwin, far_new.astype(np.uint8), out=pwin, where=far_new)
@@ -675,9 +633,6 @@ class LineMap:
                 age_win[seen & (win == 0) & (age_win != self._OBS_UNSET)] = self._OBS_UNSET
                 age_win[held] = self._obs_tick
             obs = obs & ~held
-        if width and deck_far_add:
-            # A deck far miss cannot erase ink or raise the near-priority threshold.
-            seen &= obs | (cobs >= self.far_conf)
         if width and self.near is not None and self.edge_guard > 0:
             k = 2 * self.edge_guard + 1
             inner = cv2.erode((bev_valid > 0).astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0)
@@ -685,7 +640,7 @@ class LineMap:
             seen &= ~(~obs & (win > 0) & ~inner)                 # edge misses keep the line
         if width and self.near is not None and self.far_miss_keep > 0:
             seen &= ~(~obs & (win > 0) & (cobs < self.far_miss_keep))   # far misses keep the line
-        miss_req = max(self.miss_confirm, 2) if (self.hill_line is not None and sl_name == 'deck') else self.miss_confirm
+        miss_req = self.miss_confirm
         if width and self.near is not None and miss_req > 1:
             mwin = self.miss[world]
             missed = seen & ~obs & (win > 0)
@@ -744,61 +699,6 @@ class LineMap:
         # every layer this call wrote lies in this window (map rows / cols): the split map node
         # sends it to planning (map.last's seen is narrowed in place above, so it can be smaller)
         rect = (oy + y, ox + x, height, width)
-        if self.hill_line is not None:
-            # ramp-side cleanup (map_hill_elev): the false lines on the ramp's sides (edges / shadow
-            # about 0.3 m to each side) that were written from flat ground are removed once the
-            # climb / deck is known; confirmed hill line and high-confidence real line stay
-            ds_step = (math.hypot(pose[0] - self._last_pose[0], pose[1] - self._last_pose[1])
-                       if self._last_pose is not None else 0.0)
-            self._last_pose = (float(pose[0]), float(pose[1]), float(pose[2]))
-            if sl_name == 'climb':
-                self._climb_dist = ((self._climb_dist + ds_step)
-                                    if self._hill_mem._prev == 'climb' else ds_step)
-            up_est = max(0.30, min(0.80, self._climb_dist)) if self._climb_dist > 0.05 else 0.44
-            self._hill_mem.update(sl_name, pose, up_len=up_est)
-            if sl_name in ('climb', 'deck') and self._hill_mem.hills:
-                x0, y0, h, length = self._hill_mem.hills[-1]
-                r_cells = int(math.ceil((length + 0.5) / RES))
-                ci, cj = int(round(y0 / RES)) + C0, int(round(x0 / RES)) + C0
-                a0, a1 = max(0, ci - r_cells), min(SIZE, ci + r_cells + 1)
-                b0, b1 = max(0, cj - r_cells), min(SIZE, cj + r_cells + 1)
-                sub_g = self.grid[a0:a1, b0:b1]
-                sub_h = self.hill_line[a0:a1, b0:b1]
-                sub_c = self.conf[a0:a1, b0:b1]
-                ii, jj = np.nonzero((sub_g > 0) & (sub_h == 0) & (sub_c < 235))
-                if len(ii):
-                    wx, wy = (jj + b0 - C0) * RES, (ii + a0 - C0) * RES
-                    ch, sh = math.cos(h), math.sin(h)
-                    along = (wx - x0) * ch + (wy - y0) * sh
-                    across = -(wx - x0) * sh + (wy - y0) * ch
-                    side = ((along > 0.10) & (along < length - 0.18)
-                            & (np.abs(across) >= 0.26) & (np.abs(across) <= 0.37))
-                    if side.any():
-                        si, sj = ii[side], jj[side]
-                        sub_g[si, sj] = 0
-                        sub_c[si, sj] = 0
-                        if self.near is not None:
-                            self.near[a0:a1, b0:b1][si, sj] = 0
-                        if getattr(self, 'pend', None) is not None:
-                            self.pend[a0:a1, b0:b1][si, sj] = 0
-                        if obs_layers:
-                            self.src[a0:a1, b0:b1][si, sj] = 0
-                            self.age[a0:a1, b0:b1][si, sj] = self._OBS_UNSET
-                            self.hits[a0:a1, b0:b1][si, sj] = 0
-                        if self.p_line is not None:
-                            self.p_line[a0:a1, b0:b1][si, sj] = 0
-                            if self._p_line_own_hits:
-                                self.hits[a0:a1, b0:b1][si, sj] = 0
-                        # extend rect so update_path reflects the cleanup
-                        di0, dj0 = int(si.min()) + a0, int(sj.min()) + b0
-                        di1, dj1 = int(si.max()) + a0 + 1, int(sj.max()) + b0 + 1
-                        if rect[2] <= 0 or rect[3] <= 0:
-                            rect = (di0, dj0, di1 - di0, dj1 - dj0)
-                        else:
-                            ri0, rj0 = rect[0], rect[1]
-                            ri1, rj1 = ri0 + rect[2], rj0 + rect[3]
-                            rect = (min(ri0, di0), min(rj0, dj0),
-                                    max(ri1, di1) - min(ri0, di0), max(rj1, dj1) - min(rj0, dj0))
         if self.path is not None:
             self.update_path(rect)
         return rect

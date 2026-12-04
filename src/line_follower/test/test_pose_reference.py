@@ -13,19 +13,6 @@ from line_follower.node_core import PoseEstimator
 
 @pytest.mark.parametrize('blackhat', [None, {'kernel': 9, 'kernel2': 17, 'edge_fill': 2}])
 @pytest.mark.parametrize('roll', [0., .02])
-def test_shared_terrain_projection_matches_full_profiles(blackhat, roll, monkeypatch):
-    from line_follower import terrain
-
-    monkeypatch.setattr(vision, 'MOUNT_ROLL', roll)
-    gray = np.random.default_rng(46).integers(15, 230, (vision.H, vision.W), dtype=np.uint8)
-    prior = lambda xs: np.maximum(-.06, -.14 * np.maximum(0., xs - .42))
-    legacy = lambda xs: np.maximum(-.06, -.14 * np.maximum(0., xs - .34))
-    for profiles in ((prior, legacy), (legacy, legacy)):
-        pair = terrain.line_mask_profile_pair(gray, .006, *profiles, .50, blackhat=blackhat)
-        for result, profile in zip(pair, profiles):
-            expected = terrain.line_mask_profile(gray, .006, profile, .50, blackhat=blackhat)
-            for got, want in zip(result, expected):
-                np.testing.assert_array_equal(got, want)
 
 
 def _calibration_module():
@@ -134,31 +121,10 @@ def test_roll_zero_is_bit_identical():
     assert u == pytest.approx(vision.CX) and v == pytest.approx(vision.CY + 10.0)
 
 
-def _hill(level_reset):
-    """Climb 7.8 deg, deck, descent, then 3 m flat; the IMU reads 1 deg high; elevation integrated
-    with the node's 1.5 deg deadband. The ramps leave ~1.5 cm of false height behind."""
-    from line_follower.perception.slope import SlopeTracker
-    tracker = SlopeTracker(level_reset=level_reset)
-    elev, bias, slope, band = 0.0, math.radians(1.0), math.radians(7.8), math.radians(1.5)
-    states = []
-    for p in [slope] * 44 + [0.0] * 44 + [-slope] * 44 + [0.0] * 300:     # 1 cm steps
-        dp = p + bias
-        elev = max(0.0, elev + 0.01 * math.sin(dp if abs(dp) >= band else 0.0))
-        states.append(tracker.update(0.01, p + bias, elev))
-        if tracker.elev_reset:
-            elev, tracker.elev_reset = 0.0, False
-    return states, elev
 
 
-def test_level_after_descent_returns_to_the_floor():
-    states, elev = _hill(0.3)
-    assert 'deck' in states and 'descent' in states
-    assert states[-1] == 'flat' and elev == 0.0
 
 
-def test_without_the_reset_a_biased_imu_stays_on_the_hill():
-    states, elev = _hill(0.0)
-    assert states[-1] == 'descent' and elev > 0.01
 
 
 def test_elevation_deadband_ignores_a_flat_bias():
@@ -177,20 +143,6 @@ def test_elevation_deadband_ignores_a_flat_bias():
     assert node.elev < 0.001
 
 
-def test_terrain_profile_blackhat_matches_the_plane_on_flat_ground():
-    import cv2
-    from line_follower import terrain
-    img = np.full((vision.H, vision.W), 200, np.uint8)
-    for x in np.arange(0.35, 1.25, 0.005):                         # a 2 cm line straight ahead
-        for y in (-0.01, 0.0, 0.01):
-            u, v = vision.ground_to_image(x, y, 0.0)
-            cv2.circle(img, (int(round(u)), int(round(v))), 1, 30, -1)
-    plane, valid_plane = vision.line_mask_blackhat(img, 0.0)
-    prof, valid_prof = terrain.line_mask_profile(img, 0.0, lambda xs: np.zeros_like(xs),
-                                                 blackhat=dict(kernel=9, min_diff=30.0, rel=0.25))
-    both = (valid_plane > 0) & (valid_prof > 0)
-    agree = ((plane > 0) == (prof > 0))[both].mean()
-    assert agree > 0.995 and (prof > 0).sum() > 100
 
 
 def _imu_acc(t, pitch_meas, acc_x):
@@ -353,63 +305,10 @@ def test_hybrid_camera_pitch_follows_fast_changes_and_smooths_jitter():
     assert abs(node.pitch_at(t + 1.0 / 30) - V.MOUNT_PITCH) < math.radians(0.05)   # raw (level), as 'imu'
 
 
-def test_crest_guard_flags_a_tipped_frame_before_the_filter_follows():
-    """Isaac tile maps: over the deck -> descent crest the raw pitch is -5.5 / -7.8 deg while the
-    filtered pitch is still -0.7 deg; those frames drew a false straight line to the view's end."""
-    from line_follower.perception.stage import tipped
-    rest = math.radians(0.33)
-    assert tipped(math.radians(-7.8), rest, math.radians(-0.7), 3.0)          # crest frame
-    assert tipped(math.radians(7.4), rest, math.radians(1.0), 3.0)            # foot of a climb
-    assert not tipped(math.radians(-7.8), rest, math.radians(-5.0), 3.0)      # on the ramp: hill state has it
-    assert not tipped(math.radians(1.5), rest, math.radians(0.3), 3.0)        # flat ground jitter
 
 
-def test_level_pitch_matches_pitch_f_at_simulator_rest():
-    from line_follower.perception.stage import REST_PITCH, level_pitch
-    node = SimpleNamespace(pitch_f=math.radians(4.2), rest_pitch=REST_PITCH)
-    assert level_pitch(node) == node.pitch_f
-    unset = SimpleNamespace(pitch_f=math.radians(-2.0))
-    assert level_pitch(unset) == unset.pitch_f
 
 
-def test_biased_imu_hill_recovers_flat_with_level_pitch():
-    from line_follower.perception.slope import SlopeTracker
-    from line_follower.perception.stage import REST_PITCH, level_pitch
-
-    rest = REST_PITCH + math.radians(1.6)                # IMU reads 1.6 deg high on the flat
-    profile = ([math.radians(7.8)] * 44 + [0.0] * 44 + [math.radians(-7.8)] * 44 + [0.0] * 300)
-    band = math.radians(1.5)
-
-    def run(fn):
-        tracker = SlopeTracker(level_reset=0.3)
-        elev, states = 0.0, []
-        for true_p in profile:
-            meas = true_p + rest
-            dp = meas - rest
-            elev = max(0.0, elev + 0.01 * math.sin(dp if abs(dp) >= band else 0.0))
-            states.append(tracker.update(0.01, fn(meas), elev))
-            if tracker.elev_reset:
-                elev, tracker.elev_reset = 0.0, False
-        return states, elev
-
-    raw_states, _ = run(lambda meas: meas)               # the unfixed filtered pitch
-    assert raw_states[-1] != 'flat'
-
-    states, elev = run(lambda meas: level_pitch(SimpleNamespace(pitch_f=meas, rest_pitch=rest)))
-    assert 'deck' in states and 'descent' in states
-    assert states[-1] == 'flat' and elev == 0.0
-
-    node = _FakeNode({'camera_pitch_source': 'lowpass'})
-    node.rest_pitch = rest
-    node.pitch_f = rest
-    node.imu = [(0.0, 0.0)]
-    assert node.pitch_at(0.0) == node.pitch_f + vision.MOUNT_PITCH
-    slip_node = _FakeNode({'climb_slip': 0.5})
-    slip_node.rest_pitch = rest
-    slip_node.pitch_f = rest
-    slip_node.on_odom(_odom(0.0, 0.0))
-    slip_node.on_odom(_odom(0.05, 0.01))
-    assert slip_node.travel == pytest.approx(0.01)       # flat: climb_slip does not bite
 
 
 class _ParamNode:
@@ -423,21 +322,6 @@ class _ParamNode:
         return SimpleNamespace(value=self.params[name])
 
 
-def test_shape_filters_preserves_when_off_and_drops_thin_seams():
-    from line_follower.perception.stage import _shape_filters
-
-    mask = np.zeros((40, 40), np.uint8)
-    mask[18:22, :] = 255                                 # the 4-cell (2 cm) line
-    mask[:16, 30] = 255                                  # a 1-cell tile seam
-
-    no_params = _ParamNode({})
-    assert _shape_filters(no_params, mask) is mask
-    off = _ParamNode({'rule.max_width_m': 0.0, 'rule.thick_cut_m': 0.0, 'rule.thin_open': 0})
-    assert _shape_filters(off, mask) is mask
-
-    thin = _shape_filters(_ParamNode({'rule.thin_open': 3}), mask)
-    assert thin[:16, 30].sum() == 0                      # seam removed
-    assert (thin[18:22, :] > 0).all()                    # line stays
 
 
 def test_log_settings_includes_x_near_and_view_erode():

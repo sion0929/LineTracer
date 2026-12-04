@@ -13,33 +13,6 @@ from line_follower.perception.log import load
 from test_linemap_far_confirm import observation
 
 
-def test_deck_source_updates_on_flat_confirmation_and_hits_saturate():
-    mapping = LineMap(map_obs_layers=True, map_hill_elev=True)
-    pose = (0.0, 0.0, 0.0)
-    x = 0.4
-    line, valid = observation(x, hit=True)
-    index = C0, C0 + round(x / RES)
-
-    mapping.update(line, valid, pose, slope='deck')
-    assert mapping.source(x, 0.0) == 3
-    assert mapping.hits[index] == 1
-    assert mapping.observation_hits(x, 0.0) == 1
-    assert mapping.observation_age(x, 0.0) == 0
-    initial_certainty = mapping.certainty(x, 0.0)
-
-    mapping.update(np.zeros_like(line), valid, pose, slope='flat')
-    assert mapping.source(x, 0.0) == 3
-    assert mapping.observation_age(x, 0.0) == 1
-    assert mapping.certainty(x, 0.0) < initial_certainty
-
-    mapping.update(line, valid, pose, slope=0)
-    assert mapping.source(x, 0.0) == 1
-    assert mapping.hits[index] == 2
-    assert mapping.observation_age(x, 0.0) == 0
-    for _ in range(256):
-        mapping.update(line, valid, pose, slope='flat')
-    assert mapping.hits[index] == 255
-    assert mapping.observation_hits(x, 0.0) == 255
 
 
 def test_old_deck_sighting_does_not_become_fresh_when_clock_wraps():
@@ -158,11 +131,11 @@ def test_observation_layers_replay():
     assert meta['grid']['shape'] == [vision.BH, vision.BW]
     frames = np.flatnonzero(data['used'])
     assert len(frames) > 0
-    options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3, map_hill_elev=True)
+    options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3)
     maps = (baseline.LineMap(**options), LineMap(**options),
             LineMap(**options, map_obs_layers=False), LineMap(**options, map_obs_layers=True))
     assert all(m.src is None and m.age is None and m.hits is None for m in maps[1:3])
-    layers = ('grid', 'seen', 'conf', 'near', 'pend', 'miss', 'hill_line')
+    layers = ('grid', 'seen', 'conf', 'near', 'pend', 'miss')
     timings = [[] for _ in maps]
     num_threads = cv2.getNumThreads()
     cv2.setNumThreads(1)

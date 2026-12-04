@@ -207,7 +207,7 @@ def replay(bag_dir, every, max_s, want_scene=True):
                 s['rec'].append(dict(t=ct - t0 / 1e9, state=node.slope_state, elev=float(getattr(node, 'elev', 0.0)),
                                      body=float(body * DEG), pitch=float(obs.pitch * DEG),
                                      view=view, rocking=bool(node.rocking),
-                                     rise=node.rise_cut, on_deck=bool(getattr(node, 'on_deck', False))))
+                                     rise=getattr(node, 'rise_cut', None), on_deck=bool(getattr(node, 'on_deck', False))))
                 s['tape'] += tape_runs(obs.line)
                 if name == conds[0] and want_scene:
                     if s['best'] is None or abs(body) > s['best'][0]:
