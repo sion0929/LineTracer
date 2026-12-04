@@ -1,0 +1,172 @@
+{
+ "before": {
+  "blackhat": [
+   0.79,
+   0.86
+  ],
+  "thin": [
+   0.02,
+   0.03
+  ],
+  "fragment": [
+   0.9,
+   1.65
+  ],
+  "board": [
+   4.74,
+   5.27
+  ],
+  "map": [
+   0.37,
+   0.43
+  ],
+  "total": [
+   6.83,
+   8.14
+  ]
+ },
+ "noroi": {
+  "blackhat": [
+   0.79,
+   0.87
+  ],
+  "thin": [
+   0.02,
+   0.03
+  ],
+  "fragment": [
+   0.54,
+   0.82
+  ],
+  "board": [
+   4.75,
+   5.24
+  ],
+  "map": [
+   0.37,
+   0.45
+  ],
+  "total": [
+   6.47,
+   7.28
+  ]
+ },
+ "A": {
+  "blackhat": [
+   0.78,
+   0.83
+  ],
+  "thin": [
+   0.05,
+   0.06
+  ],
+  "fragment": [
+   0.44,
+   0.72
+  ],
+  "board": [
+   3.23,
+   3.53
+  ],
+  "map": [
+   0.36,
+   0.4
+  ],
+  "total": [
+   4.86,
+   5.37
+  ]
+ },
+ "lite": {
+  "blackhat": [
+   0.77,
+   0.84
+  ],
+  "thin": [
+   0.05,
+   0.06
+  ],
+  "fragment": [
+   0.43,
+   0.71
+  ],
+  "board": [
+   1.25,
+   3.49
+  ],
+  "map": [
+   0.36,
+   0.39
+  ],
+  "total": [
+   2.87,
+   5.2
+  ]
+ },
+ "categories": {
+  "cv2": 71.5,
+  "numpy": 12.9,
+  "python": 15.6
+ },
+ "top": [
+  [
+   2.048,
+   "~:<medianBlur>"
+  ],
+  [
+   0.89,
+   "~:<warpPerspective>"
+  ],
+  [
+   0.276,
+   "board.py:board_keep"
+  ],
+  [
+   0.254,
+   "~:<connectedComponentsWithStats>"
+  ],
+  [
+   0.187,
+   "~:<warpAffine>"
+  ],
+  [
+   0.121,
+   "board.py:component_board_filter"
+  ],
+  [
+   0.115,
+   "vision.py:blackhat_bev"
+  ],
+  [
+   0.092,
+   "board.py:component_filter"
+  ],
+  [
+   0.09,
+   "line_map.py:update"
+  ],
+  [
+   0.083,
+   "~:<morphologyEx>"
+  ],
+  [
+   0.082,
+   "~:<method 'reduce' of 'numpy.ufunc' objects>"
+  ],
+  [
+   0.079,
+   "~:<cvtColor>"
+  ]
+ ],
+ "judge_fork_guard_ms": {
+  "갈림 있음": [
+   4.623,
+   4.945
+  ],
+  "갈림 없음": [
+   0.262,
+   0.294
+  ]
+ },
+ "frames": 600
+}

@@ -1,0 +1,67 @@
+{
+ "note": "V4 arm (judge), open-loop replay of recorded Isaac runs with this branch judge; branch = last plan before the fork",
+ "real": {
+  "base": {
+   "AB": [
+    0,
+    8,
+    0,
+    0
+   ],
+   "BA": [
+    1,
+    8,
+    6,
+    0
+   ],
+   "BA_arrival": {
+    "rows": 311,
+    "beyond": 1,
+    "on_T_arm": 310,
+    "runs_with_rows": 2
+   }
+  },
+  "fork_deadend": {
+   "AB": [
+    8,
+    8,
+    0,
+    264
+   ],
+   "BA": [
+    8,
+    8,
+    0,
+    456
+   ],
+   "BA_arrival": {
+    "rows": 311,
+    "beyond": 1,
+    "on_T_arm": 310,
+    "runs_with_rows": 2
+   }
+  }
+ },
+ "official": {
+  "base": {
+   "runs": 8,
+   "short": 0.04331,
+   "wrong": 0.06849,
+   "events": 5,
+   "behind": 0.0,
+   "finish_t": 64.271,
+   "complete": 8,
+   "n_fork_deadend": 0
+  },
+  "fork_deadend": {
+   "runs": 8,
+   "short": 0.04325,
+   "wrong": 0.06849,
+   "events": 5,
+   "behind": 0.0,
+   "finish_t": 64.275,
+   "complete": 8,
+   "n_fork_deadend": 268
+  }
+ }
+}

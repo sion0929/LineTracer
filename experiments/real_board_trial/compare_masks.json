@@ -1,0 +1,118 @@
+{
+ "20261204T091531_61cbb0d3": {
+  "a_noroi": {
+   "frames": 145,
+   "same_frames": 145,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 0.966,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "a": {
+   "frames": 145,
+   "same_frames": 145,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 0.966,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "lite": {
+   "frames": 145,
+   "same_frames": 143,
+   "same_frac": 0.9862,
+   "iou": 0.997,
+   "frags_mean": 0.972,
+   "dfrag_mean": 0.021,
+   "dfrag_max": 2
+  }
+ },
+ "20261204T102336_f3d4fa4d": {
+  "a_noroi": {
+   "frames": 310,
+   "same_frames": 310,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 1.194,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "a": {
+   "frames": 310,
+   "same_frames": 310,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 1.194,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "lite": {
+   "frames": 310,
+   "same_frames": 252,
+   "same_frac": 0.8129,
+   "iou": 0.9629,
+   "frags_mean": 1.403,
+   "dfrag_mean": 0.229,
+   "dfrag_max": 4
+  }
+ },
+ "teleop_20261204T192753": {
+  "a_noroi": {
+   "frames": 1184,
+   "same_frames": 1184,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 1.763,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "a": {
+   "frames": 1184,
+   "same_frames": 1184,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 1.763,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "lite": {
+   "frames": 1184,
+   "same_frames": 1116,
+   "same_frac": 0.9426,
+   "iou": 0.9929,
+   "frags_mean": 1.823,
+   "dfrag_mean": 0.07,
+   "dfrag_max": 4
+  }
+ },
+ "cam_20261204T182612": {
+  "a_noroi": {
+   "frames": 1463,
+   "same_frames": 1463,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 1.411,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "a": {
+   "frames": 1463,
+   "same_frames": 1463,
+   "same_frac": 1.0,
+   "iou": 1.0,
+   "frags_mean": 1.411,
+   "dfrag_mean": 0.0,
+   "dfrag_max": 0
+  },
+  "lite": {
+   "frames": 1463,
+   "same_frames": 1387,
+   "same_frac": 0.9481,
+   "iou": 0.9904,
+   "frags_mean": 1.474,
+   "dfrag_mean": 0.066,
+   "dfrag_max": 4
+  }
+ }
+}
