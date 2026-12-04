@@ -1,0 +1,10 @@
+# Judge proposal for the real-board trial (opt-in, closed loop NOT verified): fork_deadend.
+# At a line fork ahead, trace each branch on the map built while driving; when the chosen
+# (straightest) branch ends within 0.75 m and the other runs at least 0.10 m longer, take the
+# other one. Uses no competition-map prior. Switches only near a fork; elsewhere the judge is
+# unchanged. Selects the judge planner, so put it after competition.yaml:
+#   extra_params:=$CFG/competition.yaml,$CFG/real_board_a.yaml,$CFG/real_board_fork.yaml
+# Off: drop this file (planner falls back to whatever the earlier files set).
+follower_node:
+  ros__parameters:
+    planner: judge:fork_deadend

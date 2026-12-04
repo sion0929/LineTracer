@@ -198,6 +198,21 @@ class JudgePlanner(RulePlanner):
     # Same 1.5 cm tolerance as the offline wrong-join metric (half the painted line's width).
     FIX_SNAP_R = 0.015
 
+    # ---- exit-line fork (proposal, OFF by default: off = main bit-identical) -----------------
+    # At a fork the map trace takes the straightest branch (line_map.trace: min |a|).  On the
+    # competition board the line the robot came in on continues into a short exit branch that
+    # leaves the board, while the route turns 90 deg.  fork_deadend traces every branch at a
+    # mapped fork and refuses one that ends short while another branch goes on further.  It
+    # uses only the map built while driving (no track layout).
+    FORK_DEADEND = False
+    FORK_AHEAD = 0.85       # only a fork this far along the planned path [m]
+    FORK_RADIUS = 0.045     # map ring radius that sees both branches at the fork [m]
+    FORK_SEP = math.radians(35)   # branches closer than this are one line, not a fork
+    FORK_TRACE = 1.20       # trace each branch this far to compare lengths [m]
+    FORK_PATH_LEN = 0.80    # keep the rebuilt path about as long as rule's trace (0.8 m)
+    FORK_SHORT = 0.75       # a branch shorter than this that ends is a dead end [m]
+    FORK_MIN_GAIN = 0.10    # ... and the alternative must be at least this much longer [m]
+
     def __init__(self, node, off=''):
         super().__init__(node)
         opts = [o.strip() for o in off.split(',') if o.strip()]
@@ -224,7 +239,7 @@ class JudgePlanner(RulePlanner):
         conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink', 'fixlinks'}))
         legacy = {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
                   'bridge', 'nobridge', 'nolink', 'seencut'}
-        unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks'})
+        unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks', 'fork_deadend'})
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
         self.BLIND_ON = 'noblind' not in off and self.BLIND_ON
@@ -254,6 +269,7 @@ class JudgePlanner(RulePlanner):
                     setattr(self, attr, False)
             self.KINK_GUARD = 'nokink' not in off
         self.FIX_LINKS = 'fixlinks' in off
+        self.FORK_DEADEND = 'fork_deadend' in off or self.FORK_DEADEND
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
@@ -264,7 +280,9 @@ class JudgePlanner(RulePlanner):
                      'CONE_MIN_TRACE', 'CONE_OWN', 'CONE_SEEN_EMPTY', 'BRANCH_LEN',
                      'BRANCH_MARGIN', 'BRANCH_EMPTY', 'CONF_BRIDGE_MAX', 'CONF_BRIDGE_HALF',
                      'CONF_BRIDGE_ALIGN', 'CONF_BRIDGE_MIN_TRACE', 'FIX_BRIDGE_MAX',
-                     'FIX_OFF_RUN', 'FIX_OFF_LEAD', 'FIX_OFF_KEEP'):
+                     'FIX_OFF_RUN', 'FIX_OFF_LEAD', 'FIX_OFF_KEEP',
+                     'FORK_AHEAD', 'FORK_RADIUS', 'FORK_SEP', 'FORK_TRACE', 'FORK_PATH_LEN',
+                     'FORK_SHORT', 'FORK_MIN_GAIN'):
             key = 'judge.' + name.lower()
             if node.has_parameter(key):
                 setattr(self, name, type(getattr(self, name))(node.get_parameter(key).value))
@@ -279,6 +297,8 @@ class JudgePlanner(RulePlanner):
         self.n_corner = 0
         self.n_cross = 0
         self.n_retrace = 0
+        self.n_fork_deadend = 0
+        self._prev_pose = None        # last replan pose: travel direction at i == 0
         self.n_conf_cone = 0        # (가) cone links
         self.n_conf_branch = 0      # (다) a crossing turn kept instead of the straight switch
         self.n_conf_bridge = 0      # (나) hole / unseen bridges
@@ -1082,6 +1102,8 @@ class JudgePlanner(RulePlanner):
                 continue                            # a blob (shadow), not a painted line
             if a is None:
                 continue
+            if self.FORK_DEADEND and self._branch_probe(X, Y, h_in)['bad_dead']:
+                continue                            # the straight arm is a short dead-end stub
             ext, end = node.map.trace(a[0], a[1], h_in)
             if path_len(ext) < 0.15 and end != 't':
                 continue
@@ -1469,9 +1491,158 @@ class JudgePlanner(RulePlanner):
         out += p[k:]
         return out if len(out) >= 2 else p
 
+    # ---- exit-line fork (proposal, off by default) ------------------------------------------
+    def _branch_probe(self, x, y, heading):
+        """Trace one branch from the fork and report where / how it ends."""
+        # start 5 cm along the branch: at a fork the path can end 1-2 cm before the branch
+        # point (B->A false T), and a trace from the branch point itself stops on the bar
+        sx = x + 0.05 * math.cos(heading)
+        sy = y + 0.05 * math.sin(heading)
+        le = self.node.map.local_endpoint(sx, sy, heading, length=self.FORK_TRACE)
+        kind = le['kind']
+        length = float(le['length']) + 0.05
+        finish_ok = True
+        if kind == 'finish':
+            # trace's T is only a real finish if finish_shape accepts it; at a fork the board
+            # edge / a cross bar can look like a T (official_real BA: a 0.2 m false T)
+            finish_ok = bool(self.finish_shape([tuple(map(float, q)) for q in le['points']])[0])
+        dead = kind == 'ends' or (kind == 'finish' and not finish_ok)
+        gone = {'x': le['end'][0], 'y': le['end'][1]}
+        bad_dead = dead and length < self.FORK_SHORT
+        return dict(kind=kind, length=length, points=le['points'], heading=heading,
+                    finish_ok=finish_ok, bad_dead=bool(bad_dead), **gone)
+
+    def _rebuild_on_branch(self, p, i, probe):
+        """Keep the path to the fork, then follow the chosen branch; same length as before."""
+        node = self.node
+        apex = np.asarray(p[i], float)
+        ext = [tuple(map(float, q)) for q in probe['points']]
+        if not ext:
+            return False
+        gap = math.hypot(ext[0][0] - apex[0], ext[0][1] - apex[1])
+        n = max(1, int(gap / 0.02))
+        link = [(apex[0] + (ext[0][0] - apex[0]) * k / n,
+                 apex[1] + (ext[0][1] - apex[1]) * k / n) for k in range(1, n)]
+        new = [tuple(map(float, q)) for q in p[:i + 1]] + link + ext
+        target = min(self.FORK_TRACE, max(self.FORK_PATH_LEN, path_len(p)))
+        cum = 0.0
+        out = [new[0]]
+        for a, b in zip(new, new[1:]):
+            d = math.hypot(b[0] - a[0], b[1] - a[1])
+            if cum + d > target:
+                f = (target - cum) / max(d, 1e-12)
+                out.append((a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])))
+                break
+            out.append(b)
+            cum += d
+        if path_len(out) < 0.12 or len(out) < 3:
+            return False
+        truncated = cum >= target - 1e-9
+        end = 'len' if truncated else {'finish': 't', 'len': 'len'}.get(probe['kind'], 'open')
+        node.path = out
+        node.path_end = end
+        return True
+
+    def _fork_near(self, p):
+        """Cheap gate: a coarse sample of the path sees two branches.  Most frames are far
+        from any fork, where the full per-point scan below would only burn CPU."""
+        n = len(p)
+        idx = list(range(0, n, 5))
+        if n - 1 not in idx:
+            idx.append(n - 1)
+        for i in idx:
+            k = min(n - 1, i + 1)
+            if k == i:
+                k = i - 1
+            if k < 0:
+                continue
+            h = math.atan2(p[k][1] - p[i][1], p[k][0] - p[i][0])
+            c = self.node.map._clusters(p[i][0], p[i][1], h, self.FORK_RADIUS)
+            if any(self.FORK_SEP <= abs(a) <= math.radians(135) for a in c):
+                return True
+        return False
+
+    def _fork_guard(self):
+        """Trace every branch at a mapped fork and refuse a dead-ending one.
+
+        Scans only path points that actually sit on the fork (the map ring sees two branches
+        separated by > FORK_SEP); points on the approach see one line and are left alone, so the
+        guard cannot fight itself after it has switched.  Off by default.
+        """
+        node = self.node
+        if node.t_point is not None or len(node.path) < 3 or node.pose is None:
+            return False
+        if not self.FORK_DEADEND:
+            return False
+        p = np.asarray(node.path, float)
+        if not self._fork_near(p):
+            return False
+        seg = np.hypot(*np.diff(p, axis=0).T)
+        acc = np.concatenate(([0.0], np.cumsum(seg)))
+        for i in range(0, len(p)):
+            if acc[i] > self.FORK_AHEAD:
+                break
+            # incoming and outgoing headings (skip repeated points).  At i == 0 the robot yaw
+            # stands in for the approach: on official_real B->A the path can begin right at the
+            # fork after a false T there, and the decision still has to be made.
+            j = i - 1
+            while j > 0 and math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]) < 0.05:
+                j -= 1
+            if i == 0 or math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]) < 0.04:
+                if i != 0:
+                    continue
+                if self._prev_pose is not None and \
+                        math.hypot(node.pose[0] - self._prev_pose[0], node.pose[1] - self._prev_pose[1]) > 0.03:
+                    h_in = math.atan2(node.pose[1] - self._prev_pose[1],
+                                      node.pose[0] - self._prev_pose[0])
+                else:
+                    h_in = node.pose[2]
+            else:
+                h_in = math.atan2(p[i][1] - p[j][1], p[i][0] - p[j][0])
+            k = i + 1
+            while k < len(p) - 1 and math.hypot(p[k][0] - p[i][0], p[k][1] - p[i][1]) < 0.05:
+                k += 1
+            if i < len(p) - 1 and math.hypot(p[k][0] - p[i][0], p[k][1] - p[i][1]) >= 0.04:
+                h_out = math.atan2(p[k][1] - p[i][1], p[k][0] - p[i][0])
+            elif i == len(p) - 1:
+                # the path ends exactly on the fork (B->A false T): no outgoing branch yet,
+                # judge from the incoming heading and choose one
+                h_out = h_in
+            else:
+                continue
+            ref = h_in
+            cands = node.map._clusters(p[i][0], p[i][1], ref, self.FORK_RADIUS)
+            alts = [a for a in cands if self.FORK_SEP <= abs(a) <= math.radians(135)]
+            if not alts:
+                continue
+            # current committed branch = the ring cluster nearest the path's outgoing heading
+            rel_cur = [a for a in cands if abs(_wrap(h_out - ref) - a) <= self.FORK_SEP]
+            cur_a = min(cands, key=lambda a: abs(_wrap(h_out - ref) - a))
+            probes = {a: self._branch_probe(p[i][0], p[i][1], ref + a) for a in cands}
+            cur = probes[cur_a]
+            alt = None
+            for a in alts:
+                pr = probes[a]
+                gain = pr['length'] - cur['length']
+                # the alternative only has to be longer; it may still end in the not-yet-seen
+                # map (kind 'unseen'/'ends': at B->A the true branch was mapped 0.57 m vs 0.41 m)
+                good = not (pr['kind'] == 'finish' and not pr['finish_ok'])
+                if not good:
+                    continue
+                if self.FORK_DEADEND and cur['bad_dead'] and gain >= self.FORK_MIN_GAIN:
+                    alt = pr if alt is None or pr['length'] > alt['length'] else alt
+            if alt is not None and self._rebuild_on_branch(p, i, alt):
+                self.n_fork_deadend += 1
+                return True
+        return False
+
     def replan_map(self):
         self._reacquiring = False
         self._replan_map_core()
+        if self.FORK_DEADEND:
+            self._fork_guard()
+            if self.node.pose is not None:
+                self._prev_pose = (float(self.node.pose[0]), float(self.node.pose[1]))
         if len(self.node.path) >= 3:
             self.node.path = self._clean_leading_kink(self.node.path)
         if self.ROUND_ON and self.node.t_point is None and len(self.node.path) >= 7:
