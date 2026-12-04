@@ -12,7 +12,9 @@ Per frame it records view (furthest valid BEV row), slope state, mask sha256, fr
 (components >= 16 cells), IMU/body pitch, rock, and, for the after code, one node per
 camera_pitch_source mode (imu / rest / lowpass) on the same frames.
 
-    PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python \
+Run with `python`, the experiment environment that has rosbags and cv2 installed.
+
+    PYTHONPATH=src/line_follower python \
       experiments/hill_delete_v4/replay_hill_delete.py --label after --bags v4_20261204T221725 \
       --preset src/line_follower/config/real_board_a.yaml --pitch-modes imu rest lowpass \
       --out experiments/hill_delete_v4/out/after.json

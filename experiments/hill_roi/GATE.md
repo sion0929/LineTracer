@@ -3,7 +3,7 @@
 브랜치 `p/remove-hill-v4-20261205`. 기준 코드는 **이 문서를 커밋한 시점의 HEAD**
 (`0e1884da`, main V4 `1f80e3e5` + 언덕 알고리즘 삭제)이고, 시야는 `config/real_board_a.yaml`의
 `x_far_flat: 1.0`으로 고정한다. 실차 bag은 읽기 전용 symlink(`experiments/hill_roi/in_bags*`)로
-`/home/rvlab/26_robotprogramming_project/`의 원본을 쓴다.
+`<저장소 밖 bag 폴더>`의 원본을 쓴다.
 
 ## G1 — 마스크·지도 동등성 (ROI 안)
 

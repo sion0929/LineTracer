@@ -2,7 +2,7 @@
 
 검토자 RC2(작성자와 다른 인스턴스). 대상: `git diff 1f80e3e5..HEAD` 전체(127파일, +5738/−2418),
 `experiments/hill_roi/{GATE.md,RESULT.md,*.png}`, `test_*.py`. 코드·설정·보고서는 고치지 않았다.
-환경: 이 저장소 루트, `/home/rvlab/miniforge3/envs/lf_b_dl/bin/python`. 실차 bag은 읽기 전용 symlink.
+환경: 이 저장소 루트, `python`(rosbags·cv2 가 있는 실험용 환경). 실차 bag은 읽기 전용 symlink.
 
 ## 1. 시야를 줄이던 경로 (grep)
 

@@ -38,7 +38,7 @@ def load(name, label):
 
 
 def save(fig, name):
-    fig.savefig(HERE / name, dpi=110, bbox_inches='tight')
+    fig.savefig(HERE / name, dpi=110, bbox_inches='tight', metadata={'Software': None})
     plt.close(fig)
     print(name, (HERE / name).stat().st_size)
 
@@ -56,7 +56,7 @@ def fig_view_series():
             if p.exists():
                 d = np.load(p)
                 ax.plot(d['t'], d['view'], lw=1.0, color='0.45', ls=':',
-                        label='before hill deletion (0.36-0.50 m)')
+                        label='before hill deletion (main V4)')
             ax.text(corner - 4.8, 1.16, '4.8 s', fontsize=8, color='0.35')
         ax.set_title(short)
         ax.set_ylim(0.0, 1.32)
@@ -64,7 +64,12 @@ def fig_view_series():
         ax.grid(alpha=0.3)
     axes[0, 0].set_ylabel('view (furthest valid) [m]')
     axes[1, 0].set_ylabel('view (furthest valid) [m]')
-    handles, labels = axes[1, 1].get_legend_handles_labels()
+    handles, labels = [], []
+    for ax in axes.flat:
+        for h, lab in zip(*ax.get_legend_handles_labels()):
+            if lab not in labels:
+                handles.append(h)
+                labels.append(lab)
     fig.legend(handles, labels, loc='lower center', ncol=3, frameon=False)
     fig.suptitle('Fixed view after deleting the hill range switches; ROI crop keeps it', y=1.00)
     fig.tight_layout(rect=(0, 0.06, 1, 1))

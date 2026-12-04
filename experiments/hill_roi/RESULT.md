@@ -3,7 +3,7 @@
 브랜치 `p/remove-hill-v4-20261205`. 기준 = `GATE.md`를 커밋한 시점의 HEAD(언덕 알고리즘은 이미
 앞 커밋에서 삭제됨). 설정 `config/real_board_a.yaml`, 카메라 `calib_real_1204.yaml`,
 `LF_X_NEAR=0.350`, 시야 `x_far_flat=1.0`. 실차 bag은 읽기 전용 symlink
-(`experiments/hill_roi/in_bags*` → `/home/rvlab/26_robotprogramming_project/...`)로 읽었다.
+(`experiments/hill_roi/in_bags*` → `<저장소 밖 bag 폴더>`)로 읽었다.
 
 **한 줄 결론:** 시야를 줄이는 마지막 경로(흔들림에 따른 먼 띠 게이트)를 지우고, 카메라 영상에서
 관심 영역이 투영되는 행만 잘라 BEV 변환·블랙햇·얇은표시·조각·판 필터를 그 안에서만 돌렸다.
@@ -105,7 +105,7 @@ GATE의 G3 bag(`fwd_222546`)은 평균·p95 모두 감소 → 통과. teleop은 
 
 ### 남은 키가 시작 오류를 내는지
 
-이 PC에는 rclpy/ROS 2가 없다(`/home/rvlab/miniforge3/envs/lf_b_dl/bin/python -c "import rclpy"`
+이 PC에는 rclpy/ROS 2가 없다(`python -c "import rclpy"`
 → `ModuleNotFoundError`). 그래서 `ros2 launch`를 직접 돌려 확인하지는 못했다. launch는 yaml을
 노드의 `parameter_overrides`로 넘기고, rclpy는 선언된 이름에 대해서만 override를 읽으므로
 선언 안 된 키는 무시된다(오류 아님). 대신 `test_fixed_view.py`가 (1) 배포 config 5개에 지운
@@ -126,6 +126,8 @@ GATE의 G3 bag(`fwd_222546`)은 평균·p95 모두 감소 → 통과. teleop은 
 
 ## 돌린 명령
 
+`python` 은 rosbags·cv2 가 있는 실험용 환경이다.
+
 ```bash
 # 기준 소스 스냅샷
 mkdir -p experiments/hill_roi/tmp
@@ -133,7 +135,7 @@ git archive 0e1884da src/line_follower | tar -x -C experiments/hill_roi/tmp --on
 
 # G1/G2/G3: bag별 마스크·지도·시간 덤프 (old = 기준, new = 이 코드)
 PYTHONPATH=experiments/hill_roi/tmp/main_src/src/line_follower \
-  /home/rvlab/miniforge3/envs/lf_b_dl/bin/python experiments/hill_roi/roi_dump.py \
+  python experiments/hill_roi/roi_dump.py \
   --label old --bags v4_20261204T221725 fwd_v4_20261204T222546 rev_v4_20261204T224028 \
   fwd_v4_20261204T230704 teleop_20261204T192753 \
   --preset src/line_follower/config/real_board_a.yaml --out experiments/hill_roi/out
@@ -143,13 +145,13 @@ PYTHONPATH=experiments/hill_roi/tmp/main_src/src/line_follower \
 #   ... --label prehill --bags fwd_v4_20261204T222546
 
 # G1 비교표
-PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python \
+PYTHONPATH=src/line_follower python \
   experiments/hill_roi/compare_roi.py --old experiments/hill_roi/out \
   --new experiments/hill_roi/out --out experiments/hill_roi/out/compare.json
 
 # G4 official_real (기본 rule.yaml)
 for lbl in old new; do
-  PYTHONPATH=<old|new> /home/rvlab/miniforge3/envs/lf_b_dl/bin/python \
+  PYTHONPATH=<old|new> python \
     experiments/hill_roi/official_roi.py --label $lbl --out experiments/hill_roi/out/official_$lbl.json
 done
 
@@ -159,10 +161,10 @@ PYTHONPATH=src/line_follower python experiments/hill_roi/corner_snap.py --label 
 PYTHONPATH=experiments/hill_delete_v4/out/main_src/src/line_follower python \
   experiments/hill_roi/corner_snap.py --label prehill --out experiments/hill_roi/out/snap_prehill.npz \
   --preset src/line_follower/config/real_board_a.yaml
-/home/rvlab/miniforge3/envs/lf_b_dl/bin/python experiments/hill_roi/make_figs.py
+python experiments/hill_roi/make_figs.py
 
 # 회귀
-PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python -m pytest -q src/line_follower/test
+PYTHONPATH=src/line_follower python -m pytest -q src/line_follower/test
 ```
 
 ## 미확인 / 한계
@@ -223,3 +225,22 @@ C2_DONE
 **안 돌림:** Isaac 기록이 없어 `stage_bench.py` 실제 벤치, 폐루프 완주율, Jetson 실측은 돌리지 않았다.
 G4 시간(AB 1.17 ms, BA 1.16 ms)은 1회 실행이라 부하 의존 = **미확인**. G1 해시는 저장된
 `out/*.npz` 재계산이고 새 bag 덤프가 아니다.
+
+## 공개 전 정리 (C6, 2026-12-05)
+
+`git diff 1f80e3e5..HEAD`의 추가 줄에서 공개 저장소에 넣으면 안 되는 값을 찾아 고쳤다. 런타임
+코드·설정·기본값은 바꾸지 않았고 push·PR도 하지 않았다.
+
+| 항목 | 결과 |
+|---|---|
+| 홈 절대 경로 `…/miniforge3/envs/lf_b_dl/bin/python` (18줄) | `python`으로. 해당 문서·스크립트에 "`python` 은 rosbags·cv2 가 있는 실험용 환경"을 한 줄씩 명시: `hill_delete_v4/RESULT.md`, `replay_hill_delete.py`, `hill_off/RESULT.md`, `hill_off/review/REVIEW_H2.md`, `hill_roi/RESULT.md`, `hill_roi/REVIEW_C2.md` |
+| 저장소 절대 경로 `…/26_robotprogramming_project/...` (2줄) | `<저장소 밖 bag 폴더>` 자리 표시로: `hill_roi/GATE.md:6`, `hill_roi/RESULT.md:6` |
+| 메일 주소가 든 커밋 명령 | 내부 작업 지시문 2개를 `git rm`으로 추적에서 뺌: `experiments/hill_delete_v4/PROMPT.txt`, `experiments/hill_roi/PROMPT_REVIEW.txt`. 다른 추적 문서가 이들을 가리키는 곳 0(확인). 추적 안 된 `PROMPT_C3~C6.txt`·`PROMPT.txt`는 건드리지 않음 |
+| 파이썬 코드 기본 인자 | 절대 경로 없음(변경 없음). `replay_hill_delete.py` 독스트링 예시 1줄만 `python`으로 |
+| 미디어 경로, IP 주소, 호스트 이름 | 추가 줄에 0 |
+| 그림 `fig_view_series.png` | 회색 점선 범례에 "before hill deletion (main V4)" 추가, `out/*.npz`로 재생성. 80,520 bytes(≤ 512 KB), PNG 메타데이터 없음 |
+| 재검색 | 같은 검색(추가 줄의 홈 절대 경로·미디어 경로·메일·IP·호스트 이름) 결과 **0**, 남긴 것 0 |
+| pytest | `PYTHONPATH=src/line_follower python -m pytest -q src/line_follower/test` → **217 passed, 6 skipped** (24.19 s) |
+| py_compile | `experiments/hill_delete_v4/replay_hill_delete.py`, `experiments/hill_roi/make_figs.py` 통과 |
+
+고친 줄 22(경로 20 + 메일 2), 남긴 것 0.

@@ -48,8 +48,8 @@ H1의 RESULT.md 수치와 일치한다. 삭제된 시험(`test_slope_tracker`, `
 - 카메라 프레임은 3프레임마다(≈10 Hz) 처리. odom/imu는 각 처리 프레임 시각까지 전부 실제
   `PoseEstimator`에 넣었다.
 - 환경: `LF_CAMERA_CALIB=experiments/hill_off/in/calib_c.yaml`, `LF_X_NEAR=0.350`.
-- 실행: `taskset -c 0-7 nice -n 10 /home/rvlab/miniforge3/envs/lf_b_dl/bin/python`,
-  `PYTHONPATH=src/line_follower:experiments`.
+- 실행: `taskset -c 0-7 nice -n 10 python`,
+  `PYTHONPATH=src/line_follower:experiments`. (`python` 은 rosbags·cv2 가 있는 실험용 환경)
 - 3조건
   1. **삭제 전 기본**: `git archive e8e51267 src/line_follower`를 `review/out/old_src/`에 풀어
      `PYTHONPATH=review/out/old_src/line_follower:experiments`로 같은 스크립트 실행(삭제 전 `robot.yaml` 그대로).

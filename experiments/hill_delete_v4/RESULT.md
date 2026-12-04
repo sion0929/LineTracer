@@ -99,7 +99,7 @@
 
 ## 4. 회귀
 
-- `PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python -m pytest -q src/line_follower/test`
+- `PYTHONPATH=src/line_follower python -m pytest -q src/line_follower/test`
   → **207 passed, 6 skipped** (32.4 s).
 - Isaac official_real 영상(`in/rbt121/in/runs_video/V4_official_real_{AB,BA}_r101`)을 2프레임마다
   재생한 마스크 해시:
@@ -125,6 +125,8 @@
 
 ## 실제로 돌린 명령
 
+`python` 은 rosbags·cv2 가 있는 실험용 환경이다.
+
 ```bash
 # 삭제 전 소스
 mkdir -p experiments/hill_delete_v4/out/main_src
@@ -133,17 +135,17 @@ git archive 1f80e3e5 src/line_follower | tar -x -C experiments/hill_delete_v4/ou
 
 # 1) 삭제 전/후 재생 (preset A, 2프레임마다)
 PYTHONPATH=experiments/hill_delete_v4/out/main_src/src/line_follower \
-  /home/rvlab/miniforge3/envs/lf_b_dl/bin/python experiments/hill_delete_v4/replay_hill_delete.py \
+  python experiments/hill_delete_v4/replay_hill_delete.py \
   --label before --preset src/line_follower/config/real_board_a.yaml \
   --out experiments/hill_delete_v4/out/before.json
-PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python \
+PYTHONPATH=src/line_follower python \
   experiments/hill_delete_v4/replay_hill_delete.py --label after \
   --preset src/line_follower/config/real_board_a.yaml --pitch-modes imu rest lowpass \
   --out experiments/hill_delete_v4/out/after.json
 
 # fwd_222546 시야 축소 프레임 정확 수 (모든 프레임)
 PYTHONPATH=experiments/hill_delete_v4/out/main_src/src/line_follower \
-  /home/rvlab/miniforge3/envs/lf_b_dl/bin/python experiments/hill_delete_v4/replay_hill_delete.py \
+  python experiments/hill_delete_v4/replay_hill_delete.py \
   --label before_every1 --bags fwd_v4_20261204T222546 --every 1 \
   --preset src/line_follower/config/real_board_a.yaml --out experiments/hill_delete_v4/out/before_fwd_every1.json
 
@@ -157,10 +159,10 @@ for bag in 20261204T091531_61cbb0d3 20261204T102336_f3d4fa4d teleop_20261204T192
 done
 
 # 표/그림/metrics
-/home/rvlab/miniforge3/envs/lf_b_dl/bin/python experiments/hill_delete_v4/analyze_hill_delete.py
+python experiments/hill_delete_v4/analyze_hill_delete.py
 
 # 3) 회귀
-PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python -m pytest -q src/line_follower/test
+PYTHONPATH=src/line_follower python -m pytest -q src/line_follower/test
 for code in before after; do for cfg in default a; do
   PYTHONPATH=<before|src>/line_follower python experiments/hill_delete_v4/official_frames_hill_delete.py \
     --label ${code}_${cfg} [--preset src/line_follower/config/real_board_a.yaml] \

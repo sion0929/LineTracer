@@ -27,10 +27,13 @@
 커밋 `3fdc9a40 [P] Add hill_off switch ...`.
 
 명령(오프라인 재생):
+
+`python` 은 rosbags·cv2 가 있는 실험용 환경이다.
+
 ```bash
 PYTHONPATH=src/line_follower:experiments \
   LF_CAMERA_CALIB=experiments/hill_off/in/calib_c.yaml LF_X_NEAR=0.350 \
-  taskset -c 0-7 nice -n 10 /home/rvlab/miniforge3/envs/lf_b_dl/bin/python \
+  taskset -c 0-7 nice -n 10 python \
   experiments/hill_off/replay_bags.py --out experiments/hill_off/out
 ```
 
