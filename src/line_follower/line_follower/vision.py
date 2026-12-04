@@ -139,6 +139,13 @@ def _roi_box(theta, x_max, margin=ROI_MARGIN):
             vs.append(v)
     if not all(math.isfinite(w) for w in us + vs):
         return 0, W, 0, H
+    # A corner at or behind the camera plane (e.g. X_NEAR below CAM_X) makes the projected box
+    # spuriously wide/full. The full-frame warp already covers such a ground point, so fall back
+    # to the whole frame to stay bit-identical to bev_warp.
+    for gx in (x_far, x_near):
+        for gy in (y, -y):
+            if (gx - CAM_X) * math.cos(theta) - CAM_H * math.sin(theta) <= 0.0:
+                return 0, W, 0, H
     u0 = max(0, int(math.floor(min(us))) - 2)
     u1 = min(W, int(math.ceil(max(us))) + 3)
     v0 = max(0, int(math.floor(min(vs))) - 2)
@@ -162,6 +169,12 @@ def roi_view(img, theta=0.0, x_max=X_FAR, scale=1.0, margin=ROI_MARGIN):
     source is translated to the crop origin, so the BEV coordinates do not change.
     """
     u0, u1, v0, v1 = _roi_box(theta, x_max, margin)
+    if scale != 1.0:
+        # INTER_AREA reduction averages whole blocks aligned to pixel 0; start the crop on a
+        # block boundary so crop->resize matches the full-frame resize->warp result exactly.
+        blk = max(1, int(round(1.0 / scale)))
+        u0 -= u0 % blk
+        v0 -= v0 % blk
     crop = img[v0:v1, u0:u1]
     if scale != 1.0:
         crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
