@@ -10,7 +10,7 @@
 1. `AGENTS.md` — 팀 규칙 R1–R10, 현재 상태
 2. `docs/NODE_DEV_GUIDE.md`, `docs/architecture/NODE_SPLIT.md` — 노드와 토픽 계약
 3. `docs/PERCEPTION_HANDOFF.md` — 판단에 넘기는 것, 품질 수치
-4. `docs/VERSIONS.md` — 인지 버전 이름표(지금 기본 **V7-NearBlackhat640Wide**), 비교용 설정 오버레이
+4. `docs/VERSIONS.md` — 인지 버전 이름표(지금 기본 **V10-NearBlackhat640HillPathMap** 계열: 2026-12-05 언덕 시야 축소 삭제, `rule.yaml`·`robot.yaml`에서 `path_map`·언덕 키는 기본 꺼짐), 비교용 설정 오버레이
 5. `docs/MAPS.md`, `docs/PERCEPTION_LOG.md` — 맵 세트, 인지 로그
 6. `src/line_follower/line_follower/perception/stage.py`, `rule.py`, `vision.py`(ROI 잘라내기), `line_map.py`, `split/perception_node.py`, `split/map_node.py`
 
