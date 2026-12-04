@@ -1,0 +1,32 @@
+# Real-robot camera model measured on 2026-12-05 (default on the real robot).
+# Launch without arguments to use it; revert with camera_calib:=calib_real_1204.yaml.
+#
+# Intrinsics: checkerboard calibration of 126 images, 640x480, plumb_bob
+# (fx 499.60165, fy 496.95377, cx 318.08724, cy 250.93945, distortion below).
+# Mount: floor checkerboard in front of the robot, solvePnP against those intrinsics:
+# camera height 0.1141 m above the floor, 0.080 m ahead of the axle (mechanically measured),
+# roll -0.006789 rad.
+#
+# pitch = camera-to-floor angle measured on the floor checkerboard (1.0715 deg)
+#         minus the body rest tilt (0.391 deg, IMU median while standing still),
+#         because the runtime adds the IMU body pitch to this value
+#         (node_core.pitch_at: body pitch + vision.MOUNT_PITCH).
+#         1.0715 - 0.391 = 0.6805 deg = 0.011877 rad.
+# The floor angle came from the 40 cm seat (24.0 mm squares, 126 frames, solvePnP); the
+# 60 cm seat gave 0.974 deg, a 0.10 deg seat-to-seat spread. The body rest tilt was the
+# median IMU pitch of a physical-stop segment measured closest to the calibration capture.
+#
+# Sign: vision.MOUNT_PITCH is positive nose up, and the floor solvePnP depression is
+# positive looking down, so pitch = -depression. roll uses the same sign as MOUNT_ROLL.
+# fy is not a format key: vision.py builds K with (FX, FX), so the fx/fy 0.53 % difference
+# is not applied (+0.19/+0.32/+0.53 cm forward at 0.35/0.6/1.0 m, within the 2 cm target).
+#
+# Recorded here for reference: fy 496.95377, cx 318.08724, cy 250.93945.
+fx: 499.60165
+cx: 318.08724
+cy: 250.93945
+dist: [0.150301, -0.263672, -0.000922, 0.001680, 0.0]
+cam_h: 0.1141
+cam_x: 0.080
+pitch: 0.011877
+roll: -0.006789

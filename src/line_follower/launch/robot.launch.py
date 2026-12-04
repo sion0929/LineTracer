@@ -3,7 +3,11 @@
     ros2 launch line_follower robot.launch.py [mode:=single|split] [control:=python|cpp] [camera:=true] [base:=true]
                                               [start_after:=20.0] [start_delay:=2.0] [params_file:=<robot.yaml>]
                                               [extra_params:=<a.yaml>,<b.yaml>]
-                                              [camera_calib:=calib_real_1204.yaml] [x_near:=0.350]
+                                              [camera_calib:=calib_real_1205.yaml] [x_near:=0.350]
+
+- camera_calib / x_near default to the real-robot model measured on 2026-12-05
+                (calib_real_1205.yaml, x_near 0.350); camera_calib:=calib_real_1204.yaml
+                switches back to the 12-04 estimate, and '' leaves the environment as it is.
 
 - extra_params  overlays on top of robot.yaml (later wins): give only the keys that change.
                 params_file REPLACES robot.yaml - a partial file there silently falls back to the
@@ -49,7 +53,8 @@ def _nodes(context):
     if profile and not os.environ.get('FASTRTPS_DEFAULT_PROFILES_FILE'):
         out.append(SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE', profile))
     # camera_calib / x_near: real-camera model for vision.py (read at import, so set before the
-    # nodes start). '' (default) leaves the environment as it is.
+    # nodes start). Defaults are the real-robot model measured on 2026-12-05; '' leaves the
+    # environment as it is.
     calib = lc('camera_calib')
     if calib:
         if os.sep not in calib:   # a bare name: a file in the package config folder
@@ -116,10 +121,10 @@ def generate_launch_description():
         DeclareLaunchArgument('mode', default_value='single', description='single | split'),
         DeclareLaunchArgument('control', default_value='python',
                               description='python | cpp (C++ local_path_controller, config/local_cpp.yaml)'),
-        DeclareLaunchArgument('camera_calib', default_value='',
+        DeclareLaunchArgument('camera_calib', default_value='calib_real_1205.yaml',
                               description="camera model yaml (sets LF_CAMERA_CALIB); a bare name is looked up "
                                           "in the package config folder, e.g. calib_real_1204.yaml. '' = unchanged"),
-        DeclareLaunchArgument('x_near', default_value='',
+        DeclareLaunchArgument('x_near', default_value='0.350',
                               description="nearest ground written [m] (sets LF_X_NEAR), e.g. 0.350. '' = unchanged"),
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),

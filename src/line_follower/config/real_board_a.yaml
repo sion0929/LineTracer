@@ -2,8 +2,8 @@
 # Rule perception (V4 black-hat) plus the real-bag noise filters, flat ground only:
 #   thin marks out (3 cells), short / round fragments out, components mostly off the wood board out,
 #   camera range 1.0 m (0.8 m: set x_far_flat 0.8). Logs the perception time every 30 frames.
-# Use (with the measured camera model):
-#   ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_near:=0.350 \
+# Use (with the measured camera model; the launch defaults to this file and x_near 0.350):
+#   ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1205.yaml x_near:=0.350 \
 #     extra_params:=$(ros2 pkg prefix line_follower)/share/line_follower/config/real_board_a.yaml
 # Later files win: put competition.yaml before this file if both are wanted.
 follower_node:

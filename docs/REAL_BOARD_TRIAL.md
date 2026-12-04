@@ -7,7 +7,7 @@ Jetson 실차 시험용입니다. 새 옵션은 모두 **기본 꺼짐**입니�
 
 | 항목 | 켜는 법 | 내용 |
 |---|---|---|
-| 실측 카메라 모델 | `camera_calib:=calib_real_1204.yaml x_near:=0.350` | fx 541 px, 카메라 높이 0.113 m, 차축 앞 0.080 m, 피치 +1.213°. 체커보드 보정 전 추정값(`config/calib_real_1204.yaml`) |
+| 실측 카메라 모델(기본) | 인자 없이 실행(기본 `calib_real_1205.yaml`, `x_near:=0.350`) | 12-05 체커보드 실측: fx 499.6 px, cx 318.1, cy 250.9, 왜곡 계수 5개, 높이 0.1141 m, 차축 앞 0.080 m, 장착 피치 +0.6805°(런타임 IMU가 차체 기울기를 더함), 롤 −0.006789 rad. 되돌리려면 `camera_calib:=calib_real_1204.yaml` |
 | 사전 설정 A | `config/real_board_a.yaml` | V4 블랙햇에 넷을 더함: ① 얇은 자국 지우기 3칸(`rule.thin_open: 3`) ② 짧은·둥근·두꺼운 조각 지우기(`rule.comp_filter`) ③ 나무판 위에 25 % 미만만 걸친 조각 지우기(`rule.board_mask`, 가장자리 2.5 cm) ④ 시야 1.0 m(`x_far_flat: 1.0`) |
 | 시야 0.8 m | `config/real_board_a_x08.yaml`을 A 뒤에 더함 | `x_far_flat: 0.8` |
 | 처리 시간 로그 | `perf_log_every: 30` (A에 들어 있음) | 인지 1프레임 처리 시간을 30프레임마다 `perception_ms n=30 mean=… p95=… max=…`로 찍음 |
@@ -21,14 +21,14 @@ git fetch origin p/real-board-perception-20261204 && git checkout p/real-board-p
 colcon build --packages-select line_follower && source install/setup.bash
 CFG=$(ros2 pkg prefix line_follower)/share/line_follower/config
 # A (시야 1.0 m)
-ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_near:=0.350 extra_params:=$CFG/real_board_a.yaml
+ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1205.yaml x_near:=0.350 extra_params:=$CFG/real_board_a.yaml
 # A + 시야 0.8 m
-ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_near:=0.350 extra_params:=$CFG/real_board_a.yaml,$CFG/real_board_a_x08.yaml
+ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1205.yaml x_near:=0.350 extra_params:=$CFG/real_board_a.yaml,$CFG/real_board_a_x08.yaml
 # 대회 조합과 같이: competition.yaml을 앞에 둠(뒤 파일이 이김)
-ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1204.yaml x_near:=0.350 extra_params:=$CFG/competition.yaml,$CFG/real_board_a.yaml
+ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1205.yaml x_near:=0.350 extra_params:=$CFG/competition.yaml,$CFG/real_board_a.yaml
 ```
 
-- 끄는 법: `extra_params`, `camera_calib`, `x_near`를 빼고 실행하면 main과 같습니다.
+- 끄는 법: `extra_params`를 빼면 인지 기본으로 돌아갑니다. 12-04 추정 모델로 되돌리려면 `camera_calib:=calib_real_1204.yaml`, 시야 거리를 바꾸지 않으려면 `x_near:=''`를 씁니다.
 - 시작 로그 `settings:` 줄에서 `rule.thin_open=3`, `rule.comp_filter=True`, `rule.board_mask=True`, `x_far_flat=1.0`, `perf_log_every=30`을 확인합니다.
 - 값을 바꿀 때는 `-p` 대신 overlay 파일을 `extra_params` 끝에 더합니다(R7 함정).
 
