@@ -81,8 +81,8 @@ def fig_roi_area():
     dim[:, :u0] = (dim[:, :u0] * 0.30).astype(np.uint8)
     dim[:, u1:] = (dim[:, u1:] * 0.30).astype(np.uint8)
     cv2.rectangle(dim, (u0, v0), (u1 - 1, v1 - 1), (0, 220, 0), 2)
-    k = max(1, int(round(0.45 * bgr.shape[0])))
-    dim[:k] = cv2.GaussianBlur(dim[:k], (41, 41), 0)          # cover people in the upper camera part
+    k = max(1, v0 - 3)                                        # everything above the ROI
+    dim[:k] = 60                                              # hide the upper camera part (people)
     crop = bgr[v0:v1, u0:u1].copy()
     kc = max(1, int(round(0.25 * crop.shape[0])))
     crop[:kc] = cv2.GaussianBlur(crop[:kc], (41, 41), 0)
