@@ -720,7 +720,10 @@ class JudgePlanner(RulePlanner):
         self.last_local = None
         self._hold = None
         stamp_msg, valid_msg = self._message_times(now_obj)
-        self._publish_fields({'points': [], 'target': (0.0, 0.0, 0.0), 'speed_limit': 0.0,
+        # speed belongs to control (owner, 2026-12-04): the empty path carries no stop request of
+        # ours, only the neutral value an unrestricted path gets (v_max); control decides what to do
+        self._publish_fields({'points': [], 'target': (0.0, 0.0, 0.0),
+                              'speed_limit': par('v_max', 0.25),
                               'mode': lp.MEMORY_TRACKING}, stamp_msg, valid_msg)
         self._pub_record('empty', now_s, 0.0, 0)
 

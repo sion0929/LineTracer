@@ -186,3 +186,15 @@ def test_local_valid_override_sets_the_valid_until_horizon(monkeypatch):
     assert j1.LOCAL_VALID == 0.5
     stamp, valid = j1._message_times(FakeTime(10.0))
     assert stamp == 10.0 and valid == 10.5
+
+
+def test_empty_path_carries_no_stop_request():
+    """Speed is control's job: the explicit empty path sends the neutral v_max, not 0.0."""
+    node = straight_node()
+    node.params['v_max'] = 0.22
+    j = JudgePlanner(node, off='noround,hold_last_path_s=2.0')
+    sent = []
+    j._publish_fields = lambda fields, *a, **k: sent.append(fields)
+    j.publish_local_path()                             # no path ever built -> explicit empty path
+    assert j.local_pub_kind == 'empty'
+    assert sent[-1]['points'] == [] and sent[-1]['speed_limit'] == 0.22
