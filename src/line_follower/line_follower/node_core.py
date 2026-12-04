@@ -169,6 +169,12 @@ def declare_follower_parameters(node):
         description='flat list of (s_from, s_to, v) triples, s = distance driven [m]'))
     node.declare_parameter('debug_image', False)
     # plugins: who sees the line, who drives (see TEAM_GUIDE.md)
+    # no hills on the real track: hill_off skips every hill-only perception / map handling and
+    # drives the flat-ground path only. Default False keeps the previous behaviour bit-identical.
+    node.declare_parameter('hill_off', False)
+    # with hill_off: keep the IMU pitch/roll projection correction (flat body tilt still matters);
+    # False = use the fixed mount pitch (REST_PITCH + MOUNT_PITCH), no IMU dynamics.
+    node.declare_parameter('hill_off_imu_proj', True)
     node.declare_parameter('perception', 'rule')    # rule | hybrid | depth | dl
     # rule.max_width_m: remove rule-mask components thicker than this [m] (0 = off)
     node.declare_parameter('rule.max_width_m', 0.0, rng(0.0, 0.5,
@@ -227,6 +233,10 @@ class PoseEstimator(Frames):
         self.pitch_f = 0.0          # lightly filtered pitch, used to notice the hill
         self.travel = 0.0
         self.rocking = False        # body rocking on flat ground (camera range is cut)
+        try:
+            self.hill_off = bool(self.get_parameter('hill_off').value)
+        except Exception:           # pure-math callers without the parameter
+            self.hill_off = False
         self.v_cmd = 0.0
         self.w_cmd = 0.0
         # body pitch standing on flat ground: REST_PITCH (Isaac) until rest_pitch_auto measures it
@@ -295,7 +305,7 @@ class PoseEstimator(Frames):
             t_od = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             dt_od = t_od - getattr(self, 't_odom', t_od)
             self.t_odom = t_od
-            if self.get_parameter('imu_slip').value and 0.0 < dt_od < 0.2:
+            if self.get_parameter('imu_slip').value and 0.0 < dt_od < 0.2 and not self.hill_off:
                 self.v_enc = ds / dt_od
                 v_imu = getattr(self, 'v_imu', self.v_enc)
                 self.slipping = self.v_enc - v_imu > self.get_parameter('imu_slip_thresh').value
@@ -318,7 +328,7 @@ class PoseEstimator(Frames):
                     ds = max(0.0, min(ds, v_imu * dt_od))
                     self.slip_events = getattr(self, 'slip_events', 0) + 1
             slip = self.get_parameter('climb_slip').value
-            if slip > 0.0 and (self.pitch_f - (getattr(self, 'rest_pitch', REST_PITCH) - REST_PITCH)) > math.radians(2.0) and ds > 0.0:
+            if slip > 0.0 and not self.hill_off and (self.pitch_f - (getattr(self, 'rest_pitch', REST_PITCH) - REST_PITCH)) > math.radians(2.0) and ds > 0.0:
                 # climbing: the wheels spin a little, /odom overstates the distance (~6-7 %
                 # measured against ground truth on 4-9 deg ramps). Left uncorrected it shifts
                 # the map along the track, which becomes a sideways offset after a turn.
@@ -349,7 +359,8 @@ class PoseEstimator(Frames):
             dp = pitch_now - self.rest_pitch
             if abs(dp) < math.radians(self.get_parameter('elev_deadband_deg').value):
                 dp = 0.0                 # flat-ground rocking / IMU bias: no height change
-            self.elev = max(0.0, getattr(self, 'elev', 0.0) + ds * math.sin(dp))
+            if not self.hill_off:
+                self.elev = max(0.0, getattr(self, 'elev', 0.0) + ds * math.sin(dp))
         self.odom_xy, self.odom_yaw = (p.position.x, p.position.y), oyaw
         self.hist.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, self.pose))
         if len(self.hist) > 100:
@@ -614,7 +625,8 @@ def spin(node, finalize=()):
 
 SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority', 'map_near_margin', 'map_far_confirm', 'map_deck_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_path_every', 'map_path_tiles', 'map_hill_elev', 'map_obs_layers', 'map_obs_pending_max_age', 'map_p_line', 'map_noline', 'map_noline_weak_keep', 'map_planning_layer', 'local_endpoint_every', 'use_path_map_node', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio', 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'hill_blackhat', 'crest_guard', 'deck_crest_deg', 'obstacle_detect', 'view_switch', 'x_far_flat', 'hill_far_height', 'hill_far_equiv', 'x_far_descent', 'x_far_climb', 'climb_up_len', 'x_far_slope', 'x_far_unsteady',
                 'deck_model', 'deck_xfar', 'deck_ramp_len_prior', 'deck_prior_near', 'deck_far_crossline', 'deck_far_connected', 'crest_up_view', 'descent_exit_guard', 'hill_memory', 'rise_cut_ds', 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'elev_deadband_deg', 'elev_reset_after_m', 'pose_sync_imu', 'pose_sync_odom', 'image_delay',
-                'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time')
+                'imu_floor', 'imu_slip', 'imu_slip_max_s', 'start_hold_s', 'restore_model', 'use_sim_time',
+                'hill_off', 'hill_off_imu_proj')
 
 
 def code_version():
