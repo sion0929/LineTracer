@@ -1,0 +1,2011 @@
+{
+ "main": {
+  "label": "본 배치(cl_123, 대회 조합 judge)",
+  "gate_sha256_16": "025cc437b076d84b",
+  "pairs": 20,
+  "arms": {
+   "V4": {
+    "runs": 20
+   },
+   "CAND": {
+    "runs": 20
+   }
+  },
+  "directions": [
+   "AB",
+   "BA"
+  ],
+  "stats": {
+   "V4": {
+    "AB": {
+     "runs": 10,
+     "progress": [
+      7.768,
+      7.767,
+      7.768,
+      7.766,
+      7.769,
+      7.768,
+      7.768,
+      7.766,
+      7.766,
+      7.768
+     ],
+     "progress_median": 7.768,
+     "progress_std": 0.0010749676997730767,
+     "complete": 0,
+     "complete_each": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lat_p95": [
+      3.45,
+      3.58,
+      3.5700000000000003,
+      3.56,
+      3.46,
+      3.45,
+      3.55,
+      3.51,
+      3.49,
+      3.55
+     ],
+     "lat_p95_median": 3.53,
+     "lat_mean": [
+      1.3599999999999999,
+      1.39,
+      1.3599999999999999,
+      1.38,
+      1.37,
+      1.3599999999999999,
+      1.37,
+      1.3599999999999999,
+      1.37,
+      1.37
+     ],
+     "lat_mean_median": 1.37,
+     "failures": [
+      7.768,
+      7.767,
+      7.768,
+      7.766,
+      7.769,
+      7.768,
+      7.768,
+      7.766,
+      7.766,
+      7.768
+     ],
+     "lateral_complete": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lateral_progress": [
+      7.768,
+      7.767,
+      7.768,
+      7.766,
+      7.769,
+      7.768,
+      7.768,
+      7.766,
+      7.766,
+      7.768
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    },
+    "BA": {
+     "runs": 10,
+     "progress": [
+      6.721,
+      6.721,
+      6.719,
+      6.718,
+      6.719,
+      6.719,
+      6.72,
+      6.719,
+      6.719,
+      6.721
+     ],
+     "progress_median": 6.719,
+     "progress_std": 0.0010749676997730767,
+     "complete": 0,
+     "complete_each": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lat_p95": [
+      4.46,
+      4.52,
+      4.51,
+      4.3999999999999995,
+      4.29,
+      4.47,
+      4.45,
+      4.43,
+      4.41,
+      4.35
+     ],
+     "lat_p95_median": 4.4399999999999995,
+     "lat_mean": [
+      1.59,
+      1.58,
+      1.59,
+      1.58,
+      1.58,
+      1.6,
+      1.6,
+      1.6,
+      1.6,
+      1.58
+     ],
+     "lat_mean_median": 1.59,
+     "failures": [
+      6.721,
+      6.721,
+      6.719,
+      6.718,
+      6.719,
+      6.719,
+      6.72,
+      6.719,
+      6.719,
+      6.721
+     ],
+     "lateral_complete": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lateral_progress": [
+      6.721,
+      6.721,
+      6.719,
+      6.718,
+      6.719,
+      6.719,
+      6.72,
+      6.719,
+      6.719,
+      6.721
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    }
+   },
+   "CAND": {
+    "AB": {
+     "runs": 10,
+     "progress": [
+      7.769,
+      7.768,
+      7.769,
+      7.767,
+      7.767,
+      7.768,
+      7.767,
+      7.767,
+      7.769,
+      7.766
+     ],
+     "progress_median": 7.7675,
+     "progress_std": 0.0010593499054713147,
+     "complete": 0,
+     "complete_each": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lat_p95": [
+      3.5700000000000003,
+      3.49,
+      3.49,
+      3.61,
+      3.5900000000000003,
+      3.45,
+      3.46,
+      3.36,
+      3.5700000000000003,
+      3.61
+     ],
+     "lat_p95_median": 3.5300000000000002,
+     "lat_mean": [
+      1.3599999999999999,
+      1.3599999999999999,
+      1.3599999999999999,
+      1.37,
+      1.37,
+      1.38,
+      1.3599999999999999,
+      1.3599999999999999,
+      1.38,
+      1.37
+     ],
+     "lat_mean_median": 1.365,
+     "failures": [
+      7.769,
+      7.768,
+      7.769,
+      7.767,
+      7.767,
+      7.768,
+      7.767,
+      7.767,
+      7.769,
+      7.766
+     ],
+     "lateral_complete": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lateral_progress": [
+      7.769,
+      7.768,
+      7.769,
+      7.767,
+      7.767,
+      7.768,
+      7.767,
+      7.767,
+      7.769,
+      7.766
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    },
+    "BA": {
+     "runs": 10,
+     "progress": [
+      6.72,
+      14.358,
+      14.357,
+      14.255,
+      6.721,
+      6.719,
+      6.718,
+      6.721,
+      6.72,
+      6.719
+     ],
+     "progress_median": 6.7204999999999995,
+     "progress_std": 3.6730030039011226,
+     "complete": 2,
+     "complete_each": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lat_p95": [
+      4.52,
+      4.26,
+      4.19,
+      5.83,
+      4.41,
+      4.5,
+      4.5,
+      4.590000000000001,
+      4.390000000000001,
+      4.52
+     ],
+     "lat_p95_median": 4.5,
+     "lat_mean": [
+      1.59,
+      1.24,
+      1.22,
+      1.54,
+      1.5699999999999998,
+      1.6,
+      1.6,
+      1.59,
+      1.59,
+      1.59
+     ],
+     "lat_mean_median": 1.59,
+     "failures": [
+      6.72,
+      14.255,
+      6.721,
+      6.719,
+      6.718,
+      6.721,
+      6.72,
+      6.719
+     ],
+     "lateral_complete": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lateral_progress": [
+      6.72,
+      14.358,
+      14.357,
+      14.255,
+      6.721,
+      6.719,
+      6.718,
+      6.721,
+      6.72,
+      6.719
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    }
+   }
+  },
+  "judge": {
+   "AB": {
+    "progress": {
+     "v4": 7.768,
+     "cand": 7.7675,
+     "diff": -0.0004999999999997229,
+     "threshold": -0.3,
+     "p": 0.6683625971551668,
+     "pass_": true
+    },
+    "complete": {
+     "v4": "0/10",
+     "cand": "0/10",
+     "v4_n": 0,
+     "cand_n": 0,
+     "p": 1.0,
+     "pass_": true
+    },
+    "lateral": {
+     "p95_v4": 3.53,
+     "p95_cand": 3.5300000000000002,
+     "p95_diff": 4.440892098500626e-16,
+     "mean_v4": 1.37,
+     "mean_cand": 1.365,
+     "mean_diff": -0.0050000000000001155,
+     "pass_": true
+    },
+    "failure": {
+     "v4_failures": [
+      7.768,
+      7.767,
+      7.768,
+      7.766,
+      7.769,
+      7.768,
+      7.768,
+      7.766,
+      7.766,
+      7.768
+     ],
+     "cand_failures": [
+      7.769,
+      7.768,
+      7.769,
+      7.767,
+      7.767,
+      7.768,
+      7.767,
+      7.767,
+      7.769,
+      7.766
+     ],
+     "new_locations": [],
+     "new_clusters": [],
+     "repeated_new": [],
+     "pass_": true
+    },
+    "view": {
+     "v4": 1.2850000000000001,
+     "cand": 1.2850000000000001,
+     "diff": 0.0,
+     "below_v4": 0.0,
+     "below_cand": 0.0,
+     "below_diff": 0.0,
+     "pass_": true
+    },
+    "pass": true
+   },
+   "BA": {
+    "progress": {
+     "v4": 6.719,
+     "cand": 6.7204999999999995,
+     "diff": 0.0014999999999991687,
+     "threshold": -0.3,
+     "p": 0.18677607222498863,
+     "pass_": true
+    },
+    "complete": {
+     "v4": "0/10",
+     "cand": "2/10",
+     "v4_n": 0,
+     "cand_n": 2,
+     "p": 0.47368421052631576,
+     "pass_": true
+    },
+    "lateral": {
+     "p95_v4": 4.4399999999999995,
+     "p95_cand": 4.5,
+     "p95_diff": 0.0600000000000005,
+     "mean_v4": 1.59,
+     "mean_cand": 1.59,
+     "mean_diff": 0.0,
+     "pass_": true
+    },
+    "failure": {
+     "v4_failures": [
+      6.721,
+      6.721,
+      6.719,
+      6.718,
+      6.719,
+      6.719,
+      6.72,
+      6.719,
+      6.719,
+      6.721
+     ],
+     "cand_failures": [
+      6.72,
+      14.255,
+      6.721,
+      6.719,
+      6.718,
+      6.721,
+      6.72,
+      6.719
+     ],
+     "new_locations": [
+      14.255
+     ],
+     "new_clusters": [
+      [
+       14.255
+      ]
+     ],
+     "repeated_new": [],
+     "pass_": true
+    },
+    "view": {
+     "v4": 1.2850000000000001,
+     "cand": 1.2850000000000001,
+     "diff": 0.0,
+     "below_v4": 0.0,
+     "below_cand": 0.0,
+     "below_diff": 0.0,
+     "pass_": true
+    },
+    "pass": true
+   }
+  },
+  "supplementary_lateral": {
+   "AB": {
+    "common_end_m": 7.766,
+    "stat_end_m": 7.266,
+    "V4": {
+     "median": 0.4200723034606002,
+     "p95": 2.0771680940335266,
+     "max": 3.8227283424068013,
+     "run_median": 0.004207407341700803,
+     "run_p95": 0.020728347467116416,
+     "runs": 10
+    },
+    "CAND": {
+     "median": 0.41844503175911263,
+     "p95": 2.077794952654874,
+     "max": 3.723405800836452,
+     "run_median": 0.004106087104725015,
+     "run_p95": 0.02071887851740458,
+     "runs": 10
+    }
+   },
+   "BA": {
+    "common_end_m": 6.718,
+    "stat_end_m": 6.218,
+    "V4": {
+     "median": 0.36486975904959085,
+     "p95": 2.0493202809687503,
+     "max": 5.028373234320687,
+     "run_median": 0.003631377609461861,
+     "run_p95": 0.02048095357399581,
+     "runs": 10
+    },
+    "CAND": {
+     "median": 0.35598054081895647,
+     "p95": 2.0618302764161642,
+     "max": 5.077487996985908,
+     "run_median": 0.0035653590748259954,
+     "run_p95": 0.02055650396026327,
+     "runs": 10
+    }
+   }
+  },
+  "rates": [
+   {
+    "name": "V4_official_real_AB_r1",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 28.72277227694334,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.3333329999995,
+     "frames": 967,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r10",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.701789263823027,
+     "gap_p99_ms": 66.66666599999971,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 996,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r2",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 28.955223880597014,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 970,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r3",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.494047619047617,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 991,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r4",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.52333664320235,
+     "gap_p99_ms": 66.66666611000288,
+     "gap_max_ms": 99.99999999999964,
+     "frames": 991,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r5",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.671968190264973,
+     "gap_p99_ms": 66.66666599999971,
+     "gap_max_ms": 66.66666700000002,
+     "frames": 995,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r6",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.643211099511532,
+     "gap_p99_ms": 66.6666660499997,
+     "gap_max_ms": 99.99999999999787,
+     "frames": 997,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r7",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.73134328358209,
+     "gap_p99_ms": 35.333333920003135,
+     "gap_max_ms": 66.66666700000002,
+     "frames": 996,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r8",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.821251241014686,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1001,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_AB_r9",
+    "arm": "V4",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.91044776119403,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1002,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r1",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.5114006514658,
+     "gap_p99_ms": 66.66666599999971,
+     "gap_max_ms": 99.99999999999964,
+     "frames": 906,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r10",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.6413043475039,
+     "gap_p99_ms": 64.33333275999819,
+     "gap_max_ms": 133.3333329999995,
+     "frames": 909,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r2",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.447453954177167,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.3333329999995,
+     "frames": 906,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r3",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.18918918855807,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 900,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r4",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.60954446790435,
+     "gap_p99_ms": 66.66666599999971,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 910,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r5",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.80456026058632,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666700000002,
+     "frames": 915,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r6",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.935064935064936,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 922,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r7",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.96742671009772,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666600000148,
+     "frames": 920,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r8",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.869989165440195,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 100.00000000000009,
+     "frames": 919,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4_official_real_BA_r9",
+    "arm": "V4",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.706840390879478,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 99.99999999999964,
+     "frames": 912,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r1",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.642502482327284,
+     "gap_p99_ms": 66.66666599999995,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 995,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r10",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.432835820895523,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 986,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r2",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.19402985074627,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 978,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r3",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.223880597014926,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 979,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r4",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.701789263823027,
+     "gap_p99_ms": 33.333334000005266,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 996,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r5",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.28358208955224,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 981,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r6",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.88083416057715,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 1003,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r7",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.880597014925375,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666700000002,
+     "frames": 1001,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r8",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.821251241014686,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 99.99999999999787,
+     "frames": 1001,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_AB_r9",
+    "arm": "CAND",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.791252484497193,
+     "gap_p99_ms": 33.333334000005266,
+     "gap_max_ms": 66.66666700000067,
+     "frames": 999,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r1",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.447453954177167,
+     "gap_p99_ms": 66.6666669599998,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 906,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r10",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.68814968784108,
+     "gap_p99_ms": 33.333334000005266,
+     "gap_max_ms": 100.00000000000009,
+     "frames": 1904,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r2",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.44757033233019,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1919,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r3",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.180887371871375,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000853,
+     "frames": 1995,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r4",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.379084967320264,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.3333329999995,
+     "frames": 899,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r5",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.67462038981183,
+     "gap_p99_ms": 63.33333279999915,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 912,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r6",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.804983748322808,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 917,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r7",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.93492407744176,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 920,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r8",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.805405404760965,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666700000023,
+     "frames": 919,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CAND_official_real_BA_r9",
+    "arm": "CAND",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.773706895910053,
+     "gap_p99_ms": 33.33333400000171,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 921,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   }
+  ],
+  "invalid": {
+   "log_exists": false,
+   "log_lines": 0,
+   "dirs": {
+    "runs_v4": [],
+    "runs_cand": []
+   }
+  },
+  "common_end_m": {
+   "AB": 7.766,
+   "BA": 6.718
+  },
+  "figures": {
+   "lateral": "fig_cl_lateral.png",
+   "view": "fig_cl_view.png",
+   "progress": "fig_cl_progress.png"
+  }
+ },
+ "supplementary": {
+  "label": "보조 조건(cl_123s, 같은 판단 파일 fork_deadend — main 의 judge 아님)",
+  "gate_sha256_16": "bc71091f83bd78de",
+  "pairs": 11,
+  "arms": {
+   "V4F": {
+    "runs": 11
+   },
+   "CANDF": {
+    "runs": 11
+   }
+  },
+  "directions": [
+   "AB",
+   "BA"
+  ],
+  "stats": {
+   "V4F": {
+    "AB": {
+     "runs": 6,
+     "progress": [
+      14.354,
+      14.323,
+      14.355,
+      14.358,
+      14.356,
+      14.357
+     ],
+     "progress_median": 14.3555,
+     "progress_std": 0.013546217184143877,
+     "complete": 4,
+     "complete_each": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+     ],
+     "lat_p95": [
+      4.01,
+      4.01,
+      3.61,
+      3.73,
+      3.73,
+      3.58
+     ],
+     "lat_p95_median": 3.73,
+     "lat_mean": [
+      1.3599999999999999,
+      1.79,
+      1.15,
+      1.18,
+      1.17,
+      1.15
+     ],
+     "lat_mean_median": 1.1749999999999998,
+     "failures": [
+      14.354,
+      14.323
+     ],
+     "lateral_complete": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+     ],
+     "lateral_progress": [
+      14.354,
+      14.323,
+      14.355,
+      14.358,
+      14.356,
+      14.357
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    },
+    "BA": {
+     "runs": 5,
+     "progress": [
+      14.357,
+      14.315,
+      14.335,
+      14.228,
+      6.72
+     ],
+     "progress_median": 14.315,
+     "progress_std": 3.3941448849452494,
+     "complete": 1,
+     "complete_each": [
+      true,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lat_p95": [
+      3.8899999999999997,
+      5.220000000000001,
+      4.2299999999999995,
+      4.37,
+      4.5
+     ],
+     "lat_p95_median": 4.37,
+     "lat_mean": [
+      1.15,
+      1.71,
+      1.4000000000000001,
+      1.47,
+      1.59
+     ],
+     "lat_mean_median": 1.47,
+     "failures": [
+      14.315,
+      14.335,
+      14.228,
+      6.72
+     ],
+     "lateral_complete": [
+      true,
+      false,
+      false,
+      false,
+      false
+     ],
+     "lateral_progress": [
+      14.357,
+      14.315,
+      14.335,
+      14.228,
+      6.72
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    }
+   },
+   "CANDF": {
+    "AB": {
+     "runs": 6,
+     "progress": [
+      12.259,
+      14.357,
+      14.359,
+      14.337,
+      14.326,
+      14.356
+     ],
+     "progress_median": 14.346499999999999,
+     "progress_std": 0.8525240172569918,
+     "complete": 3,
+     "complete_each": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      true
+     ],
+     "lat_p95": [
+      3.74,
+      3.71,
+      3.19,
+      3.9899999999999998,
+      6.710000000000001,
+      3.6900000000000004
+     ],
+     "lat_p95_median": 3.725,
+     "lat_mean": [
+      1.38,
+      1.17,
+      1.03,
+      1.3599999999999999,
+      1.6400000000000001,
+      1.1900000000000002
+     ],
+     "lat_mean_median": 1.275,
+     "failures": [
+      12.259,
+      14.337,
+      14.326
+     ],
+     "lateral_complete": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      true
+     ],
+     "lateral_progress": [
+      12.259,
+      14.357,
+      14.359,
+      14.337,
+      14.326,
+      14.356
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    },
+    "BA": {
+     "runs": 5,
+     "progress": [
+      14.333,
+      14.331,
+      14.358,
+      14.354,
+      14.359
+     ],
+     "progress_median": 14.354,
+     "progress_std": 0.013838352503098145,
+     "complete": 2,
+     "complete_each": [
+      false,
+      false,
+      true,
+      false,
+      true
+     ],
+     "lat_p95": [
+      4.9799999999999995,
+      4.2,
+      4.04,
+      4.34,
+      3.85
+     ],
+     "lat_p95_median": 4.2,
+     "lat_mean": [
+      1.47,
+      1.39,
+      1.27,
+      1.41,
+      1.2
+     ],
+     "lat_mean_median": 1.39,
+     "failures": [
+      14.333,
+      14.331,
+      14.354
+     ],
+     "lateral_complete": [
+      false,
+      false,
+      true,
+      false,
+      true
+     ],
+     "lateral_progress": [
+      14.333,
+      14.331,
+      14.358,
+      14.354,
+      14.359
+     ],
+     "view_run_medians": [
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001,
+      1.2850000000000001
+     ],
+     "view_median": 1.2850000000000001,
+     "view_below_each": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "view_below_run_median": 0.0,
+     "view_below_pooled": 0.0
+    }
+   }
+  },
+  "judge": {
+   "AB": {
+    "progress": {
+     "v4": 14.3555,
+     "cand": 14.346499999999999,
+     "diff": -0.009000000000000341,
+     "threshold": -0.3,
+     "p": 0.7943722943722944,
+     "pass_": true
+    },
+    "complete": {
+     "v4": "4/6",
+     "cand": "3/6",
+     "v4_n": 4,
+     "cand_n": 3,
+     "p": 1.0,
+     "pass_": true
+    },
+    "lateral": {
+     "p95_v4": 3.73,
+     "p95_cand": 3.725,
+     "p95_diff": -0.004999999999999893,
+     "mean_v4": 1.1749999999999998,
+     "mean_cand": 1.275,
+     "mean_diff": 0.10000000000000009,
+     "pass_": true
+    },
+    "failure": {
+     "v4_failures": [
+      14.354,
+      14.323
+     ],
+     "cand_failures": [
+      12.259,
+      14.337,
+      14.326
+     ],
+     "new_locations": [
+      12.259
+     ],
+     "new_clusters": [
+      [
+       12.259
+      ]
+     ],
+     "repeated_new": [],
+     "pass_": true
+    },
+    "view": {
+     "v4": 1.2850000000000001,
+     "cand": 1.2850000000000001,
+     "diff": 0.0,
+     "below_v4": 0.0,
+     "below_cand": 0.0,
+     "below_diff": 0.0,
+     "pass_": true
+    },
+    "pass": true
+   },
+   "BA": {
+    "progress": {
+     "v4": 14.315,
+     "cand": 14.354,
+     "diff": 0.0389999999999997,
+     "threshold": -0.3,
+     "p": 0.15079365079365079,
+     "pass_": true
+    },
+    "complete": {
+     "v4": "1/5",
+     "cand": "2/5",
+     "v4_n": 1,
+     "cand_n": 2,
+     "p": 1.0,
+     "pass_": true
+    },
+    "lateral": {
+     "p95_v4": 4.37,
+     "p95_cand": 4.2,
+     "p95_diff": -0.16999999999999993,
+     "mean_v4": 1.47,
+     "mean_cand": 1.39,
+     "mean_diff": -0.08000000000000007,
+     "pass_": true
+    },
+    "failure": {
+     "v4_failures": [
+      14.315,
+      14.335,
+      14.228,
+      6.72
+     ],
+     "cand_failures": [
+      14.333,
+      14.331,
+      14.354
+     ],
+     "new_locations": [],
+     "new_clusters": [],
+     "repeated_new": [],
+     "pass_": true
+    },
+    "view": {
+     "v4": 1.2850000000000001,
+     "cand": 1.2850000000000001,
+     "diff": 0.0,
+     "below_v4": 0.0,
+     "below_cand": 0.0,
+     "below_diff": 0.0,
+     "pass_": true
+    },
+    "pass": true
+   }
+  },
+  "supplementary_lateral": {
+   "AB": {
+    "common_end_m": 12.259,
+    "stat_end_m": 11.759,
+    "V4F": {
+     "median": 0.4624362100448698,
+     "p95": 2.109840639016235,
+     "max": 4.741227949804567,
+     "run_median": 0.004640880564260898,
+     "run_p95": 0.021095453615857292,
+     "runs": 6
+    },
+    "CANDF": {
+     "median": 0.4585833025188349,
+     "p95": 2.14390074218255,
+     "max": 5.416999629114017,
+     "run_median": 0.004579128681253146,
+     "run_p95": 0.021286212783910276,
+     "runs": 6
+    }
+   },
+   "BA": {
+    "common_end_m": 6.72,
+    "stat_end_m": 6.22,
+    "V4F": {
+     "median": 0.357827542980349,
+     "p95": 2.0347835775758716,
+     "max": 4.993600769317439,
+     "run_median": 0.003486557901120957,
+     "run_p95": 0.020309640604859343,
+     "runs": 5
+    },
+    "CANDF": {
+     "median": 0.3711303557293544,
+     "p95": 2.058968935964035,
+     "max": 4.961491234706347,
+     "run_median": 0.003669016182285539,
+     "run_p95": 0.02067877264457297,
+     "runs": 5
+    }
+   }
+  },
+  "rates": [
+   {
+    "name": "V4F_official_real_AB_r1",
+    "arm": "V4F",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.44591029008208,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 99.99999999999432,
+     "frames": 1860,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_AB_r2",
+    "arm": "V4F",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.654983570483818,
+     "gap_p99_ms": 66.66666600000316,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1805,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_AB_r3",
+    "arm": "V4F",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.726688102893892,
+     "gap_p99_ms": 33.333334000005266,
+     "gap_max_ms": 133.33333299999595,
+     "frames": 1849,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_AB_r4",
+    "arm": "V4F",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.69486081354553,
+     "gap_p99_ms": 33.333334000005266,
+     "gap_max_ms": 133.3333330000013,
+     "frames": 1849,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_AB_r5",
+    "arm": "V4F",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.356913183279744,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1826,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_AB_r6",
+    "arm": "V4F",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.338353953580754,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1818,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_BA_r1",
+    "arm": "V4F",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.204781704478123,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.33333300000305,
+     "frames": 1873,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_BA_r2",
+    "arm": "V4F",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.304750869061415,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 166.6666670000012,
+     "frames": 2529,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_BA_r3",
+    "arm": "V4F",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.65909090878451,
+     "gap_p99_ms": 66.66666599999928,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1914,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_BA_r4",
+    "arm": "V4F",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.405487804878053,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 99.99999999999787,
+     "frames": 1929,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "V4F_official_real_BA_r5",
+    "arm": "V4F",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.60912052117264,
+     "gap_p99_ms": 66.66666599999971,
+     "gap_max_ms": 100.00000000000009,
+     "frames": 909,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_AB_r1",
+    "arm": "CANDF",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.507886434958895,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 1559,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_AB_r2",
+    "arm": "CANDF",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.36271906516536,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.33333399999958,
+     "frames": 1843,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_AB_r3",
+    "arm": "CANDF",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.45604395588211,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.33333399999958,
+     "frames": 1787,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_AB_r4",
+    "arm": "CANDF",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 28.972602739573382,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.3333329999995,
+     "frames": 1833,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_AB_r5",
+    "arm": "CANDF",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.028459273512972,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.33333400000134,
+     "frames": 1972,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_AB_r6",
+    "arm": "CANDF",
+    "direction": "AB",
+    "rate": {
+     "fps_sim": 29.710300428865768,
+     "gap_p99_ms": 51.999999919998345,
+     "gap_max_ms": 66.66666699999979,
+     "frames": 1846,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_BA_r1",
+    "arm": "CANDF",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.502074689102724,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.3333329999995,
+     "frames": 1896,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_BA_r2",
+    "arm": "CANDF",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.549922400108123,
+     "gap_p99_ms": 66.66666600000326,
+     "gap_max_ms": 99.99999999999964,
+     "frames": 1904,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_BA_r3",
+    "arm": "CANDF",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.73368146183046,
+     "gap_p99_ms": 33.333334000005266,
+     "gap_max_ms": 99.99999999999432,
+     "frames": 1898,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_BA_r4",
+    "arm": "CANDF",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.058157488270417,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 133.33333299999595,
+     "frames": 1882,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   },
+   {
+    "name": "CANDF_official_real_BA_r5",
+    "arm": "CANDF",
+    "direction": "BA",
+    "rate": {
+     "fps_sim": 29.451983298384906,
+     "gap_p99_ms": 66.66666699999979,
+     "gap_max_ms": 100.00000000000142,
+     "frames": 1881,
+     "used_frac": 1.0
+    },
+    "invalid_reruns": 0
+   }
+  ],
+  "invalid": {
+   "log_exists": false,
+   "log_lines": 0,
+   "dirs": {
+    "runs_v4f": [],
+    "runs_candf": []
+   }
+  },
+  "common_end_m": {
+   "AB": 12.259,
+   "BA": 6.72
+  },
+  "figures": {
+   "lateral": "fig_cl_lateral_supp.png"
+  }
+ },
+ "supplementary_status": {
+  "pairs": 11,
+  "cand_valid": 12,
+  "v4_valid": 12
+ }
+}
