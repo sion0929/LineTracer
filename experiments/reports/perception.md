@@ -138,6 +138,8 @@ done
 
 ### 실행 기록
 
+이 절의 `hill_phase_eval` / `hillpack_*` 도구는 2026-12-05 언덕 삭제로 제거됨
+
 단위·평가 테스트 162개 통과. 기준 클립은 가변 언덕 30/30회, `tiles60` 43/58회에서 언덕에 닿았다. 단계별 원시 집계와 프레임 수는 `hill_phase_{tiles,var}_final.json`에 남겼다.
 
 ```bash
@@ -209,6 +211,8 @@ done
 연결 조건은 가변 언덕의 거짓 칸 1,014개를 771개로 줄였고, 참 칸도 2,220개에서 1,880개로 줄였다. 비연결 성분 제거만으로 원거리 품질 문제가 충분히 해소됐다는 근거는 없다.
 
 ### 재현과 인계
+
+이 절의 `hill_phase_eval` / `hillpack_*` 도구는 2026-12-05 언덕 삭제로 제거됨
 
 Isaac 짝 비교는 기존 `v9_raw.yaml` 위에 `crest_up062.yaml`과 `deck_prior_near050.yaml`을 각각 얹어 두 효과를 먼저 분리하고, 그다음 `crest_and_near_deck.yaml`로 조합을 비교한다. `deck_far_connected.yaml`의 비교 기준은 원거리 확장을 이미 켠 `hillview.yaml`이다. 같은 2.2 m × ±1.2 m 그리드에서 탐색용으로 비교할 수 있다. 세 옵션은 기본 꺼짐이다. 이번 라운드 Isaac 폐루프는 안 돌림.
 
@@ -332,6 +336,8 @@ done
 
 ### 3차 실행 명령
 
+이 절의 `hill_phase_eval` / `hillpack_*` 도구는 2026-12-05 언덕 삭제로 제거됨
+
 ```bash
 p=/home/rvlab/miniforge3/envs/lf_b_dl/bin/python
 w=experiments/results/lead/perception_work
@@ -449,6 +455,8 @@ PYTHONPATH=src/line_follower "$p" experiments/isaac/direct_follower_client.py \
 
 ### 실행 명령
 
+이 절의 `hill_phase_eval` / `hillpack_*` 도구는 2026-12-05 언덕 삭제로 제거됨
+
 ```bash
 p=/home/rvlab/miniforge3/envs/lf_b_dl/bin/python
 w=experiments/results/lead/perception_work
@@ -518,6 +526,8 @@ LEAD 집계에서는 tiles60 58쌍이 V9 48/58, hillpack 42/58이었다. 가변 
 **판정.** 세 건(`K2_tile_058`, `VK_hillv_0004`, `VK_hillv_0022`)에서는 두 옵션의 지도 기여가 없었다. `K1_tile_017`과 `tile_031` 두 건에서는 동일 입력 판단 재생에서 후보 빌드가 짧은 경로만 내놓는 현상이 확인됐다. `K1_tile_050`은 후속 곡선의 지도 단절과 양쪽 판단기의 서로 다른 실패가 겹쳤다. 그 밖의 세 건은 실패 직전 관측에서 한쪽 언덕 옵션으로 귀속할 증거가 없었다. 설정 효과를 확정하려면 같은 빌드에서 V9·정상 확장만·평대 사전값만을 비교해야 한다. 이번에는 인지 런타임 수정안을 채택할 근거가 없었다.
 
 ### 실행 명령
+
+이 절의 `hill_phase_eval` / `hillpack_*` 도구는 2026-12-05 언덕 삭제로 제거됨
 
 ```bash
 p=/home/rvlab/miniforge3/envs/lf_b_dl/bin/python

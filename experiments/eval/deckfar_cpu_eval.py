@@ -122,7 +122,7 @@ def run_one(task):
     data, pts, tree, used, poses, geo, official, has_ramps = v10.load_run(rd, load_log, resolve_map)
     if official or not len(used):
         raise ValueError(f'Expected map JSON and usable perception frames: {rd}')
-    map_opts = {k: v for k, v in v10.CONDITIONS['V10_raw'].items() if k != 'map_hill_elev'}
+    map_opts = dict(v10.CONDITIONS['V10_raw'])
     zone = np.zeros((SIZE, SIZE), bool)
     out = dict(run=rd.name, frames=len(used), deck_frames=int((data['slope'][used] == 2).sum()),
                has_ramps=has_ramps, arms={})

@@ -3,8 +3,8 @@
 
 Conditions (all keep V8's near-priority / far-confirm):
   1. V9_raw    LineMap(near priority, far confirm 3)
-  2. V10_raw   + map_hill_elev
-  3. V10_path  + map_hill_elev, map_path_map, map_planning_layer='path'
+  2. V10_raw   LineMap(near priority, far confirm 3)
+  3. V10_path  + map_path_map, map_planning_layer='path'
 
 For each run it reports map precision / false cells, ink recall (all and on ramps),
 forward gaps over 9 cm sampled along the driven route, and per-frame update time.
@@ -42,10 +42,9 @@ MIN_AHEAD = 20                # require this many ahead samples to score a gap
 
 CONDITIONS = {
     'V9_raw': dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3),
-    'V10_raw': dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                    map_hill_elev=True),
+    'V10_raw': dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3),
     'V10_path': dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                     map_hill_elev=True, map_path_map=True, map_planning_layer='path'),
+                     map_path_map=True, map_planning_layer='path'),
 }
 
 SET_DIRS = {
