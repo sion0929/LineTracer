@@ -198,3 +198,28 @@ PYTHONPATH=src/line_follower /home/rvlab/miniforge3/envs/lf_b_dl/bin/python -m p
 `git rm` 12개: `v4_offline.py`, `climb_view_oracle.py`, `descent_exit_replay.py`, `terrain_isaac.py`, `hill_transition_eval.py`, `descent_view_offline.py`, `terrain_offline.py`, `crest_camera_eval.py`, `hill_cpu_eval.py`, `hill_deck_replay.py`, `hill_miss_diag.py`, `hill_lookahead.py`.
 
 C2_DONE
+
+## 검토 C4 반영 (C5, 2026-12-05)
+
+검토 C4의 "고치면 좋음" 네 묶음을 반영했다. 기본값·`competition.yaml`·`robot.yaml` 값,
+판단·제어 코드는 건드리지 않았고 push·PR도 하지 않았다.
+
+| 항목 | 결과 |
+|---|---|
+| (1) 깨진 언덕 도구 4개 | `hill_phase_eval.py`, `test_hill_phase_eval.py`, `hillpack_failure_eval.py`, `hillpack_planner_ablation.py` `git rm`. CI·`src/`·`*.sh` 참조 0 확인. `experiments/reports/perception.md`의 해당 5개 절에만 "도구는 2026-12-05 언덕 삭제로 제거됨" 한 줄 추가(역사 숫자는 그대로) |
+| (1) `v10_hill_pathmap_eval.py` | `map_hill_elev` 키 2곳과 문서 문자열 2곳 제거. 확인 명령: `PYTHONPATH=src/line_follower:experiments/eval python -c "... LineMap(**CONDITIONS['V10_raw'])"` → 오류 없음 |
+| (1) `deckfar_cpu_eval.py:125` | `map_opts = dict(v10.CONDITIONS['V10_raw'])`로 단순화 |
+| (1) `stage_bench.py` | `terrain` import와 삭제된 단계 계측 4줄 제거. import OK, `--help` 정상(exit 0). 이 PC에 Isaac 기록이 없어 실제 `run_dir` 벤치는 **실행 안 함** |
+| (1) `docs/JETSON_BENCH.md` | 안내 명령(`--frames`, `--params`, `hillview.yaml`)이 현재 도구와 일치 → 문서 수정 없음 |
+| (2) 5-1 scaled ROI | `scale<1`이면 crop 원점을 `INTER_AREA` 축소 블록에 정렬(`u0/v0 -= % blk`). `SCALE=0.5 X_MAX=1.0`에서 선·유효 **비트 동일**(차이 0칸) |
+| (2) 5-2 뒤쪽 지면 가드 | `_roi_box`의 네 모서리 `zc<=0`이면 전체 프레임 폴백. `LF_X_NEAR=0.10 X_MAX=1.0`에서 `roi_box=[0,640,0,480]`, 선·유효 **비트 동일** |
+| (2) 시험 추가 | `src/line_follower/test/test_roi_crop.py`: (i) `near_scale 0.5`, (ii) `LF_X_NEAR 0.10`, (iii) dist·roll 보정 yaml(fx 499.60165, cx 318.08724, cy 250.93945, cam_h 0.1141, cam_x 0.080, pitch 0.018701, roll -0.006789)에서 ROI = 전체 warp. 환경변수는 기존 시험처럼 subprocess 새 import로 읽음 |
+| (2) 기본 설정 불변 | 기본 env에서 `experiments/hill_roi/tmp/roi_check.py` 선·유효 **비트 동일** |
+| (2) G1 지도 해시 5개 | `compare_roi.py` 재실행: `v4_221725 3b3842b3a7959a0d`, `fwd_222546 9dcab5873f6a4bab`, `rev_224028 7da1a39027cce977`, `fwd_230704 029d999e9b5cfa6f`, `teleop_192753 ab554aedfd93b7b9` — 5/5 **동일** |
+| (2) G4 마스크 해시 | `official_roi.py` 재실행: AB `cae0e73ca581dec6`(503프레임, 조각 2.107), BA `4d00da8c49023082`(457프레임, 조각 1.672) — 2/2 **동일** (1회 실행) |
+| (3) 시작 프롬프트 기본 버전 | `docs/prompts/perception.md:13` `V7-NearBlackhat640Wide` → `V10-NearBlackhat640HillPathMap` 계열 + 언덕 축소 삭제·path_map/언덕 키 기본 꺼짐 표기 |
+| (4) 전체 시험 | `PYTHONPATH=src/line_follower python -m pytest -q src/line_follower/test` → **217 passed, 6 skipped** (22.98 s, 1회) |
+
+**안 돌림:** Isaac 기록이 없어 `stage_bench.py` 실제 벤치, 폐루프 완주율, Jetson 실측은 돌리지 않았다.
+G4 시간(AB 1.17 ms, BA 1.16 ms)은 1회 실행이라 부하 의존 = **미확인**. G1 해시는 저장된
+`out/*.npz` 재계산이고 새 bag 덤프가 아니다.
