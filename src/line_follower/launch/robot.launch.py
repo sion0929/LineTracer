@@ -67,14 +67,18 @@ def _nodes(context):
     if lc('camera') == 'true':
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
                         output='screen', parameters=[{'sensor_id': int(lc('sensor_id')),
-                                                      'exposure_ns': int(lc('exposure_ns'))}]))
+                                                      'exposure_ns': int(lc('exposure_ns')),
+                                                      'flip_method': int(lc('flip_method'))}]))
     if lc('base') == 'true':
         try:
             share = get_package_share_directory('turtlebot3_bringup')
             get_package_share_directory('turtlebot3_node')
             model = lc('tb3_model')
             out.append(Node(package='turtlebot3_node', executable='turtlebot3_ros', output='screen',
-                            parameters=[os.path.join(share, 'param', f'{model}.yaml')],
+                            # Jazzy turtlebot3_node: 'namespace' must be set or it aborts, and the
+                            # stock yaml subscribes TwistStamped while our nodes publish Twist.
+                            parameters=[os.path.join(share, 'param', f'{model}.yaml'),
+                                        {'namespace': '', 'enable_stamped_cmd_vel': False}],
                             arguments=['-i', lc('usb_port')]))
         except PackageNotFoundError:
             out.append(LogInfo(msg='[robot.launch] turtlebot3_node is not installed: start the base '
@@ -128,6 +132,9 @@ def generate_launch_description():
                               description="nearest ground written [m] (sets LF_X_NEAR), e.g. 0.350. '' = unchanged"),
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
+        DeclareLaunchArgument('flip_method', default_value='2',
+                              description='nvvidconv flip-method: 0 = none, 2 = rotate 180 deg '
+                                          '(camera mounted upside down on our robot, 2026-12-04)'),
         DeclareLaunchArgument('exposure_ns', default_value='8333333',
                               description='fixed exposure [ns]: 8.33 ms = one 120 Hz lamp-flicker period (no '
                                           'rolling-shutter bands; blur is harmless, docs/VERSIONS.md), 0 = auto; gain stays auto'),
