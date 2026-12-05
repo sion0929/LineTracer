@@ -5,7 +5,6 @@ this source tree; no process is started. Checks that the defaults keep the old n
 camera_respawn / camera_acquire_wait_ns / cv_threads / heavy_nice change only what they say.
 """
 import importlib.util
-import os
 from pathlib import Path
 
 import pytest
@@ -79,9 +78,11 @@ def test_options(monkeypatch, tmp_path):
     assert ns['csi_camera']._ExecuteLocal__respawn is False
     assert ns['csi_camera']._ExecuteLocal__respawn_max_retries == -1
     assert env(acts)['LF_CV_THREADS'] == '3'
-    ctx = LaunchContext()
     for n in ('perception_node', 'map_node', 'planning_node'):
         assert prefix(ns[n]) == 'nice -n 5'
     assert prefix(ns['control_node']) == ''
-    assert "acquire_wait_ns" in repr(ns['csi_camera']._Node__parameters) or True
+    cam_params = [p for p in ns['csi_camera']._Node__parameters if isinstance(p, dict)][0]
+    ctx = LaunchContext()
+    vals = {''.join(x.perform(ctx) for x in k): v for k, v in cam_params.items()}
+    assert vals['acquire_wait_ns'] == 1000000000
     assert mod.__doc__ and 'camera_acquire_wait_ns' in mod.__doc__

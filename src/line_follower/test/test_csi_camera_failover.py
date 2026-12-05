@@ -52,7 +52,8 @@ def make_node(tmp_path, sessions, params=None, lock=True):
     n.get_parameter = lambda k: types.SimpleNamespace(value=p[k])
     log = Log()
     n.get_logger = lambda: log
-    n.get_clock = lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(to_msg=lambda: cc.Image().header.stamp))
+    stamp = cc.Image().header.stamp
+    n.get_clock = lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(to_msg=lambda: stamp))
     n.published = []
     n.pub = types.SimpleNamespace(publish=lambda m: n.published.append(m))
     n.cap = None
