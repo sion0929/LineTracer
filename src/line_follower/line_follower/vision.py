@@ -110,6 +110,39 @@ def undistort_roi(img, theta=0.0, x_max=None, margin=None):
     return out
 
 
+_SRC_ROWS = {}
+
+
+def roi_src_rows(theta=0.0, x_max=None, margin=None):
+    """Rows [lo, hi) of the distorted H x W image that undistort_roi reads (bilinear: rows y and y + 1 of the
+    integer map). The whole image when the ROI box is the whole frame."""
+    x_max = X_FAR if x_max is None else x_max
+    box = _roi_box(theta, x_max, ROI_MARGIN if margin is None else margin)
+    r = _SRC_ROWS.get(box)
+    if r is None:
+        u0, u1, v0, v1 = box
+        ys = _undistort_map(H, W)[0][v0:v1, u0:u1, 1]
+        r = (max(int(ys.min()), 0), min(int(ys.max()) + 2, H)) if ys.size else (0, H)
+        if len(_SRC_ROWS) >= 8:
+            _SRC_ROWS.clear()
+        _SRC_ROWS[box] = r
+    return r
+
+
+def gray_roi(bgr, theta=0.0, x_max=None, margin=None):
+    """cv2.cvtColor(bgr, COLOR_BGR2GRAY) of only the rows undistort_roi reads (other rows 0). Both are per pixel,
+    so undistort_roi(gray_roi(bgr, ...), ...) equals undistort_roi(cvtColor(bgr), ...) bit for bit. Use only where
+    undistort_roi is the sole reader of the gray image (stage.py roi_only)."""
+    if not _DIST or bgr.shape[:2] != (H, W):
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    lo, hi = roi_src_rows(theta, x_max, margin)
+    if (lo, hi) == (0, H):
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    g = np.zeros((H, W), np.uint8)
+    g[lo:hi] = cv2.cvtColor(bgr[lo:hi], cv2.COLOR_BGR2GRAY)
+    return g
+
+
 def apply_roll(u, v, roll=None):
     """Pixel (u, v) of a level camera -> pixel of the camera rolled by `roll` [rad] about its
     optical axis (a rotation of the image about the principal point, fx = fy). Scalars or arrays.

@@ -97,13 +97,15 @@ class PerceptionStage:
         if msg.encoding in ('rgb8', 'bgr8'):
             img = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, 3)
             bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR) if msg.encoding == 'rgb8' else img
-            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            gray = None       # converted below: rule.fast roi_only converts only the rows the ROI reads
         elif msg.encoding == 'mono8':
             gray = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width)
             bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         else:
             return False
-        if gray.shape != (vision.H, vision.W):
+        if bgr.shape[:2] != (vision.H, vision.W):
+            if gray is None:
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             gray = cv2.resize(gray, (vision.W, vision.H))
             bgr = cv2.resize(bgr, (vision.W, vision.H))
         p_mode = gp0('perception').value if node.has_parameter('perception') else 'rule'
@@ -131,6 +133,8 @@ class PerceptionStage:
                     and (not hp('near_scale') or float(gp('near_scale').value) == 1.0)
                     and not (hp('far_band') and gp('far_band').value and x_far > gp('far_split').value))
         und = (lambda im: vision.undistort_roi(im, pitch_cam, x_far)) if roi_only else vision.undistort
+        if gray is None:      # from the camera image, before it is undistorted
+            gray = vision.gray_roi(bgr, pitch_cam, x_far) if roi_only else cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         if p_mode != 'rule' or shade > 0.0 or fband or board_on:
             bgr = und(bgr)
         gray = und(gray)
