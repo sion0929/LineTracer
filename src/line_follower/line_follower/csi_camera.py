@@ -15,7 +15,7 @@ white balance can be fixed with the exposure_ns, gain, aelock and wbmode paramet
 Failure handling (system part, 2026-12-06; the frames, stamps and QoS are unchanged):
 - One camera owner: an exclusive flock on /tmp/lf_csi_camera_<sensor_id>.lock. A second csi_camera
   (two launches at once: 12-04 22:36, 12-05 12:02/12:04/16:39 'Device 0 (of 1) is in use') waits
-  for the lock and says who holds it, instead of reopening ~30 times a second. The kernel drops the
+  for the lock and says who holds it, instead of reopening 37-57 times a second. The kernel drops the
   lock when the holder dies, even on SIGKILL.
 - A session that never gave a frame (in use / 'Unknown stream deleted') retries after retry_min_s,
   doubling to retry_max_s; after 5 such sessions one ERROR line says what to check.
