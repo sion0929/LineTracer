@@ -164,14 +164,17 @@ class RuleController(Controller):
         v_lim = v_max
         s, a, prev_h = math.hypot(*rp[0]), rp[0], None
         law = self._gp('speed_law', 'curv')
+        # vertex_turn: the remembered vertex is the vertex controller's (its own approach speed); the
+        # curvature law looks only at the path up to it
+        cut = self._vertex_cut(rp) if self._gp('vertex_turn', 'off') != 'off' else None
+        rp_c = rp if cut is None else rp[:cut + 1]
+        s_full = s + sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(rp[:-1], rp[1:]))
         if law == 'seg':
-            v_c, _, _ = seg_vlim(rp, v_max, v_min, a_lat, a_dec, gp('speed_chord').value, gp('speed_kdead').value)
+            v_c, _, _ = seg_vlim(rp_c, v_max, v_min, a_lat, a_dec, gp('speed_chord').value, gp('speed_kdead').value)
             v_lim = self.hold(self.t_acc, v_c, gp('speed_hold_s').value)
-            # the plain path length still counts below (s), the chord loop is skipped
-            s += sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(rp[:-1], rp[1:]))
             rp_k = []
         else:
-            rp_k = rp[1:]
+            rp_k = rp_c[1:]
         for b in rp_k:
             seg = math.hypot(b[0] - a[0], b[1] - a[1])
             if seg < 0.05:
@@ -183,6 +186,8 @@ class RuleController(Controller):
                 v_lim = min(v_lim, math.sqrt(v_c * v_c + 2.0 * a_dec * max(0.0, s - 0.10)))
             prev_h, a = h, b
             s += seg
+        if law == 'seg' or cut is not None:
+            s = s_full             # the plain path length for the open-end limit below
         if abs(node.pitch_f) > math.radians(3.0):
             v_lim = min(v_lim, gp('v_hill').value)
         # do not outrun what has been seen (unless the path ends at the finish T)
@@ -296,6 +301,17 @@ class RuleController(Controller):
                                f"{d_along:+.3f} m (lateral {lat:+.3f} m)")
                     return self._vertex_pre(rp)
         return None
+
+    def _vertex_cut(self, rp):
+        """Index of the path point at the remembered vertex (None: no vertex / not on this path)."""
+        vt = self.vt
+        pose = getattr(self.node, 'pose', None)
+        if vt.mem is None or pose is None or len(rp) < 2:
+            return None
+        Vr = vt.to_robot(pose, vt.mem['V'])
+        d2 = [(p[0] - Vr[0]) ** 2 + (p[1] - Vr[1]) ** 2 for p in rp]
+        k = min(range(len(rp)), key=d2.__getitem__)
+        return max(1, k) if d2[k] < 0.06 ** 2 else None
 
     def _vertex_track(self, a_dec):
         """Speed limit / lookahead / incoming-line target while a vertex is remembered ahead."""
