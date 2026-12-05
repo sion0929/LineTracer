@@ -21,6 +21,7 @@ from .. import vision
 from ..line_map import LineMap
 from ..scanmatch import ScanMatcher
 from .base import PerceptionOutput
+from .rule import RulePerception
 from .log import PerceptionLog
 from . import obstacle as obstacle_mod
 
@@ -128,7 +129,10 @@ class PerceptionStage:
         x_far = min(vision.X_FAR, gp('x_far_flat').value) if hp('x_far_flat') else vision.X_FAR
         # rule.fast: undistort only the image box the ground ROI uses when nothing else reads the image
         # (rule plugin at full resolution, no far band / shade test / obstacle detector); same pixels there
+        # the plugin object is built once at start (follower_node / perception_node): a runtime
+        # `perception` parameter change does not swap it, so check the object, not only the parameter
         roi_only = (hp('rule.fast') and bool(gp('rule.fast').value) and p_mode == 'rule' and shade <= 0.0
+                    and isinstance(getattr(node, 'perception', None), RulePerception)
                     and not fband and not (hp('obstacle_detect') and gp('obstacle_detect').value)
                     and (not hp('near_scale') or float(gp('near_scale').value) == 1.0)
                     and not (hp('far_band') and gp('far_band').value and x_far > gp('far_split').value))
