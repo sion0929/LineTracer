@@ -21,6 +21,14 @@
                 warning and the base must be started by hand.
 - mode:=split   runs the split nodes (4 nodes, or 5 with use_path_map_node true; docs/NODE_DEV_GUIDE.md)
                 instead of follower_node.
+- camera_respawn  restarts the camera node if its process ever exits (respawn_delay 2 s; system
+                part 2026-12-06). The node itself retries a failing capture, this only covers a
+                crash. camera_respawn:=false = the old behaviour.
+- camera_acquire_wait_ns  nvarguscamerasrc acquire-wait [ns]; 0 (default) keeps the element's 5 s.
+- cv_threads    sets LF_CV_THREADS for the split nodes (cv2.setNumThreads; '' = OpenCV default, all
+                cores). 3 gave the same perception time with 12 % less CPU on the Jetson (system bench).
+- heavy_nice    runs perception/map/planning under 'nice -n N' so the camera, base and recorder win
+                CPU contention; 0 (default) = off.
 - dds_profile: a Fast DDS profile with a 16 MB shared-memory segment (config/fastdds_shm.xml) is set
                 for every node unless FASTRTPS_DEFAULT_PROFILES_FILE is already set; '' turns it off.
                 Without it the four-node mode lost a third of the camera frames on the Jetson.
@@ -64,11 +72,16 @@ def _nodes(context):
         out.append(SetEnvironmentVariable('LF_CAMERA_CALIB', calib))
     if lc('x_near'):
         out.append(SetEnvironmentVariable('LF_X_NEAR', lc('x_near')))
+    if lc('cv_threads'):
+        out.append(SetEnvironmentVariable('LF_CV_THREADS', lc('cv_threads')))
     if lc('camera') == 'true':
+        respawn = lc('camera_respawn') == 'true'
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
-                        output='screen', parameters=[{'sensor_id': int(lc('sensor_id')),
-                                                      'exposure_ns': int(lc('exposure_ns')),
-                                                      'flip_method': int(lc('flip_method'))}]))
+                        output='screen', respawn=respawn, respawn_delay=2.0 if respawn else None,
+                        parameters=[{'sensor_id': int(lc('sensor_id')),
+                                     'exposure_ns': int(lc('exposure_ns')),
+                                     'flip_method': int(lc('flip_method')),
+                                     'acquire_wait_ns': int(lc('camera_acquire_wait_ns'))}]))
     if lc('base') == 'true':
         try:
             share = get_package_share_directory('turtlebot3_bringup')
@@ -87,6 +100,8 @@ def _nodes(context):
     # before start_after seconds. The sensing nodes start earlier (start_delay) so the pose
     # estimator measures the IMU rest pitch while the robot stands still.
     delay, after = float(lc('start_delay')), float(lc('start_after'))
+    nice = int(lc('heavy_nice') or 0)
+    heavy_prefix = {'prefix': f'nice -n {nice}'} if nice > 0 else {}
     if lc('mode') == 'split':
         from line_follower.split.params import split_nodes, write_all_nodes
         split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
@@ -94,7 +109,8 @@ def _nodes(context):
             if cpp and n == 'control_node':
                 continue
             moves = n in ('planning_node', 'control_node')          # control publishes /cmd_vel
-            node = Node(package='line_follower', executable=n, name=n, output='screen',
+            heavy = heavy_prefix if n in ('perception_node', 'map_node', 'planning_node') else {}
+            node = Node(package='line_follower', executable=n, name=n, output='screen', **heavy,
                         parameters=[*split_params, *([{'start_hold_s': 0.0}] if moves else []), common])
             out.append(TimerAction(period=max(after, delay) if moves else delay, actions=[node]))
         if cpp:
@@ -131,6 +147,15 @@ def generate_launch_description():
         DeclareLaunchArgument('x_near', default_value='0.350',
                               description="nearest ground written [m] (sets LF_X_NEAR), e.g. 0.350. '' = unchanged"),
         DeclareLaunchArgument('camera', default_value='true'),
+        DeclareLaunchArgument('camera_respawn', default_value='true',
+                              description='restart the camera node if its process exits (respawn_delay 2 s)'),
+        DeclareLaunchArgument('camera_acquire_wait_ns', default_value='0',
+                              description='nvarguscamerasrc acquire-wait [ns]; 0 = element default (5 s). '
+                                          'Not tried on the camera yet'),
+        DeclareLaunchArgument('cv_threads', default_value='',
+                              description="LF_CV_THREADS for the split nodes (cv2.setNumThreads); '' = OpenCV default"),
+        DeclareLaunchArgument('heavy_nice', default_value='0',
+                              description='nice level for perception/map/planning (0 = off)'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
         DeclareLaunchArgument('flip_method', default_value='2',
                               description='nvvidconv flip-method: 0 = none, 2 = rotate 180 deg '

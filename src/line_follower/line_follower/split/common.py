@@ -1,5 +1,6 @@
 """ROS glue shared by the split nodes: setup, QoS, message <-> payload dict (codec.py)."""
 import array
+import os
 
 from geometry_msgs.msg import Point
 from rclpy.parameter import Parameter
@@ -38,6 +39,29 @@ def setup(node):
         node.set_parameters(off)
     node.timing = CallbackTiming(node)
     log_settings(node)
+    cv_threads(node)
+
+
+def cv_threads(node, env=None):
+    """LF_CV_THREADS=N (> 0): cv2.setNumThreads(N) for this node; unset/empty/0 = OpenCV default.
+
+    OPENCV_FOR_THREADS_NUM is not read by the Jetson's TBB build, so the node has to set it
+    (system part 2026-12-06: N=3 kept perception wall time and cut CPU 12 % on the Jetson).
+    """
+    raw = (os.environ if env is None else env).get('LF_CV_THREADS', '').strip()
+    if not raw:
+        return None
+    try:
+        n = int(raw)
+    except ValueError:
+        node.get_logger().warning(f'LF_CV_THREADS={raw!r} is not an integer: ignored')
+        return None
+    if n <= 0:
+        return None
+    import cv2
+    cv2.setNumThreads(n)
+    node.get_logger().info(f'cv2 threads {cv2.getNumThreads()} (LF_CV_THREADS={n})')
+    return n
 
 
 def _u8(data):
