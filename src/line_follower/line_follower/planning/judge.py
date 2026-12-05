@@ -212,7 +212,9 @@ class JudgePlanner(RulePlanner):
     SHAPE_TOL_MEAN = 0.004  # mean |residual| [m]
     SHAPE_HEAD = 0.02       # path head before the first straight joins it within this [m] (0 = off)
     SHAPE_JOG = 0.0         # > 0: merge two parallel straights a step apart if all points stay within this [m]
-    SHAPE_VTOL = 20.0       # corner angle tolerance around 90 [deg]
+    SHAPE_VTOL = 12.0       # corner angle tolerance around 90 [deg] (20 put vertices on the teardrop exit
+                            # and the C11 S-bend, real bags 12-05: 816 -> 57 curve points at 12, SHAPE.md 3)
+    SHAPE_TRIM = 0.003      # straight run ends moved in until within this of the line (no step at a junction) [m]
     SHAPE_VGAP = 0.16       # rounded stretch between the two straights at most this long [m]
     SHAPE_VREACH = 0.12     # vertex at most this far past the end of either straight [m]
     # ---- straight gap link (phase 5 / 4, proposal, default off: 'judge:gaplink') -------------------
@@ -808,9 +810,9 @@ class JudgePlanner(RulePlanner):
         cfg = dict(straight=self.SHAPE_STRAIGHT, vertex=self.SHAPE_VERTEX, eps=self.SHAPE_EPS,
                    min_len=self.SHAPE_MIN_LEN, tol=self.SHAPE_TOL, tol_mean=self.SHAPE_TOL_MEAN,
                    jog=self.SHAPE_JOG, head=self.SHAPE_HEAD, vtol=math.radians(self.SHAPE_VTOL), vgap=self.SHAPE_VGAP,
-                   vreach=self.SHAPE_VREACH, step=0.02)
+                   vreach=self.SHAPE_VREACH, trim=self.SHAPE_TRIM, step=0.02)
         out, self._sh_mem = shape_path(raw, cfg, node.pose, self._sh_mem)
-        if self._sh_mem is not None:
+        if self._sh_mem:
             self.n_shape_vertex += 1
         self._sh_raw = raw
         self._sh_out = list(out)

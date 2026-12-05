@@ -68,6 +68,21 @@ def _fits(Q, tol, tol_mean):
     return (float(ar.max()) <= tol and float(ar.mean()) <= tol_mean), c, d
 
 
+def _trim(P, a, b, c, d, tol, lo=True, hi=True):
+    """Run [a, b] shrunk until its end points lie within tol of its line, so projecting it leaves no
+    step against the raw neighbours (a DP breakpoint is where the raw path is farthest off the line; an
+    end moved by up to 8 mm next to an unmoved curve point made a kink control reads as kappa ~3 1/m).
+    The path's first and last points are never junctions and stay in the run."""
+    nrm = np.array([-d[1], d[0]])
+    if lo and a > 0:
+        while b - a > 4 and abs(float(np.dot(P[a] - c, nrm))) > tol:
+            a += 1
+    if hi and b < len(P) - 1:
+        while b - a > 4 and abs(float(np.dot(P[b] - c, nrm))) > tol:
+            b -= 1
+    return a, b
+
+
 def _fill(a, b, step):
     """points strictly between a and b every ~step (none when closer than 1.5 step)."""
     L = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -186,11 +201,73 @@ def _inside_corner(Q, V, d1, d2, tol=0.01):
     return bool(np.all(q @ n1 >= -tol) and np.all(q @ n2 >= -tol))
 
 
+MEM_W_MAX = 1.0     # vertex memory weight cap [m of shorter leg]
+
+
+def _unit(v):
+    n = float(np.hypot(v[0], v[1]))
+    return v / n if n > 1e-12 else v
+
+
+def _apply_memory(P, runs, m, mang=math.radians(10.0)):
+    """Remembered vertex m = dict(V, d1, d2): (head run, leg-2 run, index of the run used as leg 2) with
+    both drawn through the fixed V, or None. Leg 2 is the straight run along d2 just past V (within 10 deg,
+    2 cm), else the raw points after V that stay within 1.5 cm of the d2 line (>= 3 points)."""
+    V, d1, d2 = m['V'], m['d1'], m['d2']
+    n2 = np.array([-d2[1], d2[0]])
+    for j, r in enumerate(runs):
+        ang = abs(_wrap(math.atan2(r[3][1], r[3][0]) - math.atan2(d2[1], d2[0])))
+        off = abs(float(np.dot(V - r[2], np.array([-r[3][1], r[3][0]]))))
+        if ang <= mang and off <= 0.02 and float(np.dot(P[r[0]] - V, d2)) >= -0.03:
+            V2 = _intersect(V, d1, r[2], r[3])
+            if V2 is None or float(np.hypot(*(V2 - V))) > 0.02 \
+                    or not _inside_corner(P[np.hypot(*(P - V).T) <= 0.08], V, d1, r[3], 0.012):
+                return None
+            hd = _head(P, r[0], V, d1)
+            if hd is None:
+                return None
+            return (hd[0], hd[1], V, d1), (r[0], r[1], V, r[3]), j
+        if float(np.dot(P[r[0]] - V, d1)) > 0.05:
+            break
+    # no straight run along d2 yet (short leg at the path end): raw points just past V on the d2 line
+    along2 = (P - V) @ d2
+    lat2 = np.abs((P - V) @ n2)
+    k = [i for i in range(len(P)) if along2[i] > 0.005 and lat2[i] <= 0.015]
+    if len(k) < 3 or k[-1] - k[0] != len(k) - 1 or k[-1] != len(P) - 1:
+        return None
+    if not _inside_corner(P[np.hypot(*(P - V).T) <= 0.08], V, d1, d2, 0.012):
+        return None
+    hd = _head(P, k[0], V, d1)
+    if hd is None:
+        return None
+    return (hd[0], hd[1], V, d1), (k[0], k[-1], V, d2), len(runs)
+
+
+def _head(P, k2, V, d1, lat=0.015):
+    """Indices (h0, h1) of the path points before leg 2 that lead up to V along d1, or None when any of
+    them lies more than lat off the d1 line through V (the raw path no longer runs along the remembered
+    leg: projecting it would move the output path off the line, V3_06 108 s C11)."""
+    n1 = np.array([-d1[1], d1[0]])
+    head = [i for i in range(0, k2) if float(np.dot(P[i] - V, d1)) < -0.005]
+    if not head:
+        return None
+    q = P[head] - V
+    along, off = q @ d1, np.abs(q @ n1)
+    # before the rounded corner (> 10 cm ahead of V) the raw path must run on the leg; inside it the
+    # rounding cuts up to ~5 cm (the inside-corner test has checked its side; the last 2 cm before V are
+    # dropped from the output anyway)
+    if (off[along < -0.10] > lat).any() or (off[along < -0.02] > 0.06).any():
+        return None
+    return head[0], head[-1]
+
+
 def shape_path(pts, cfg, pose=None, mem=None):
     """Shaped copy of pts and the vertex memory for the next call.
 
-    cfg keys: straight, vertex (bools), eps, min_len, tol, tol_mean, jog, vtol [rad], vgap, vreach, step.
-    mem: None or dict(V, d1, d2) of the last vertex, kept while the robot has not reached it."""
+    cfg keys: straight, vertex (bools), eps, min_len, tol, tol_mean, jog, head, vtol [rad], vgap, vreach,
+    step; optional trim (run end tolerance, 0 = off) and mang (memory leg-2 angle match [rad], default 10 deg).
+    mem: None or a list of dict(V, d1, d2, w), one per corner ahead: each kept while the robot has not
+    reached it and the raw path still turns there (a single dict is accepted)."""
     P = np.asarray(pts, float).reshape(-1, 2)
     n = len(P)
     if n < 5:
@@ -198,49 +275,59 @@ def shape_path(pts, cfg, pose=None, mem=None):
     runs, s = straight_runs(P, cfg)
     runs = list(runs)
     Q = P.copy()
+    trim = cfg.get('trim', 0.0)
     if cfg['straight']:
         for a, b, c, d in runs:
+            if trim > 0.0:
+                a, b = _trim(P, a, b, c, d, trim)
             Q[a:b + 1] = c + np.outer((P[a:b + 1] - c) @ d, d)
     if not cfg['vertex']:
         return _dedupe(Q, []), None
     # vertices between consecutive straights
-    verts = []
+    mems = [] if mem is None else ([mem] if isinstance(mem, dict) else list(mem))
+    verts, new_mems, used = [], [], set()
     for i in range(len(runs) - 1):
         v = _vertex_between(P, s, runs[i], runs[i + 1], cfg)
-        if v is not None:
-            verts.append((i, v[0]))
-    new_mem = None
-    if verts:
-        i, V = verts[0]
+        if v is None:
+            continue
+        V, d1, d2 = v[0], runs[i][3], runs[i + 1][3]
         w = min(s[runs[i][1]] - s[runs[i][0]], s[runs[i + 1][1]] - s[runs[i + 1][0]])
-        if mem is not None and float(np.hypot(*(V - mem['V']))) <= 0.03:
-            # the same corner seen again: average the vertex, weighted by the shorter leg (a leg cut
-            # short near the robot or at the view edge tilts the fitted line and moves its vertex)
-            W = mem.get('w', 0.0) + w
-            V = (mem['V'] * mem.get('w', 0.0) + V * w) / W
-            verts[0] = (i, V)
-        else:
-            W = w
-        new_mem = dict(V=V, d1=runs[i][3], d2=runs[i + 1][3], w=W)
-    elif mem is not None and pose is not None:
-        # robot close to the remembered vertex: the straight before it is too short to fit now
-        V, d1, d2 = mem['V'], mem['d1'], mem['d2']
-        if float(np.dot(np.asarray(pose[:2]) - V, d1)) < -0.005 \
-                and float(np.min(np.hypot(*(P - V).T))) <= 0.05:
-            for j, r in enumerate(runs):
-                ang = abs(_wrap(math.atan2(r[3][1], r[3][0]) - math.atan2(d2[1], d2[0])))
-                off = abs(float(np.dot(V - r[2], np.array([-r[3][1], r[3][0]]))))
-                if ang <= math.radians(10.0) and off <= 0.02 and float(np.dot(P[r[0]] - V, d2)) >= -0.03:
-                    V2 = _intersect(V, d1, r[2], r[3])
-                    if V2 is not None and float(np.hypot(*(V2 - V))) <= 0.02 \
-                            and _inside_corner(P[np.hypot(*(P - V).T) <= 0.08], V, d1, r[3], 0.012):
-                        # keep the remembered vertex fixed (no drift); both legs drawn through it
-                        head = [k for k in range(0, r[0]) if float(np.dot(P[k] - V, d1)) < -0.005]
-                        h0, h1 = (head[0], head[-1]) if head else (0, 0)
-                        runs = [(h0, h1, V, d1), (r[0], r[1], V, r[3])] + list(runs[j + 1:])
-                        verts = [(0, V)]
-                        new_mem = dict(mem)
-                    break
+        W = w
+        for j, m in enumerate(mems):
+            if j not in used and float(np.hypot(*(V - m['V']))) <= 0.03:
+                # the same corner seen again: average vertex and leg directions, weighted by the shorter
+                # leg (a leg cut short near the robot or at the view edge, or one that takes in the start of
+                # the rounding, tilts its fitted line); the weight is capped so the memory still follows
+                wm = m.get('w', 0.0)
+                W = min(wm + w, MEM_W_MAX)
+                V = (m['V'] * wm + V * w) / (wm + w)
+                d1 = _unit(m['d1'] * wm + d1 * w)
+                d2 = _unit(m['d2'] * wm + d2 * w)
+                used.add(j)
+                break
+        verts.append((i, V))
+        new_mems.append(dict(V=V, d1=d1, d2=d2, w=W))
+    # remembered corners not seen now: kept while the robot has not reached them and the raw path still
+    # turns there; the nearest one is drawn when the straight before it got too short to fit (robot close)
+    pending = []
+    for j, m in enumerate(mems):
+        if j in used or pose is None:
+            continue
+        V = m['V']
+        dV = np.hypot(*(P - V).T)
+        if float(np.dot(np.asarray(pose[:2]) - V, m['d1'])) < -0.005 and float(dV.min()) <= 0.05:
+            pending.append((int(np.argmin(dV)), m))
+    pending.sort(key=lambda t: t[0])
+    if pending and (not verts or runs[verts[0][0]][1] > pending[0][0]):
+        km, m = pending[0]
+        app = _apply_memory(P, runs, m, cfg.get('mang', math.radians(10.0)))
+        if app is not None:
+            head, leg2, j = app
+            shift = j - 1
+            runs = [head, leg2] + list(runs[j + 1:])
+            verts = [(0, m["V"])] + [(i - shift, V) for i, V in verts if i >= j]
+    new_mems += [m for _, m in pending]
+    new_mem = new_mems if new_mems else None
     if not verts:
         return _dedupe(Q, []), new_mem
     # every vertex: both legs drawn through it exactly (V one point, the legs' points collinear with it)

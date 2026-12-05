@@ -61,8 +61,8 @@ def test_loop_arc_is_left_as_traced(r):
 def test_corner_becomes_vertex(theta):
     P = corner(theta, noise=0.001)
     out, mem = shape_path(P, CFG)
-    assert mem is not None
-    assert np.hypot(*mem['V']) < 0.006                    # the true vertex (0, 0)
+    assert mem is not None and len(mem) == 1
+    assert np.hypot(*mem[0]['V']) < 0.006                 # the true vertex (0, 0)
     Q = np.array(out)
     assert np.min(np.hypot(Q[:, 0], Q[:, 1])) < 0.006     # the path passes through it
     # no rounding left: every point lies on one of the two legs
@@ -205,7 +205,8 @@ def test_vertex_output_contract(theta):
     straight line through V each, no duplicate points and no piece shorter than 1 cm."""
     P = corner(theta, noise=0.0015, seed=3)
     out, mem = shape_path(P, CFG)
-    assert mem is not None
+    assert mem is not None and len(mem) == 1
+    mem = mem[0]
     Q = np.array(out)
     V = np.asarray(mem['V'])
     iv = [k for k, q in enumerate(out) if np.hypot(*(np.asarray(q) - V)) < 1e-12]
@@ -274,3 +275,63 @@ def test_gaplink_off_by_default_and_no_change_without_gap():
     _, pl, b = plan_once('right,freeze,gaplink', m)
     assert pl.n_gaplink == 0 and np.array_equal(a, b)
     assert JudgePlanner(Node(), 'right,freeze').GAP_LINK is False
+
+
+# ---- 03:xx: run-end trim, vertex memory per corner, memory head guard ------------------------
+def test_trim_leaves_no_step_where_a_straight_meets_a_curve():
+    """A straight that runs into an arc: projecting the whole run moved its last point up to tol off the
+    raw path next to an unmoved arc point (a kink control reads as kappa ~3 1/m). Trimmed, the output never
+    turns more than the raw path does at the junction (+2 deg)."""
+    rng = np.random.default_rng(5)
+    P = [(x, 0.0) for x in np.arange(-0.4, 0.0, 0.02)]
+    r = 0.15
+    P += [(r * math.sin(t), r - r * math.cos(t)) for t in np.arange(0.02 / r, 0.5 * math.pi, 0.02 / r)]
+    P = [(x, y + float(rng.normal(0, 0.0015))) for x, y in P]
+    cfg = dict(CFG, vertex=False, trim=0.003)
+    out, _ = shape_path(P, cfg)
+
+    def turns(Q):
+        Q = np.asarray(Q)
+        a, b = Q[1:-1] - Q[:-2], Q[2:] - Q[1:-1]
+        return np.degrees(np.abs(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(axis=1))))
+    assert turns(out).max() <= turns(P).max() + 2.0
+
+
+def two_corners(leg1):
+    """+x leg of length leg1 into V1=(0,0), left turn, 0.3 m up to V2=(0,0.3), left turn, 0.3 m along -x;
+    corners rounded (quadratic, tangent 6 cm) like the traced path."""
+    def bend(A, V, B):
+        return [tuple((1 - u) ** 2 * A + 2 * u * (1 - u) * V + u * u * B) for u in np.linspace(0, 1, 7)[1:-1]]
+    t = 0.06
+    P = [(x, 0.0) for x in np.arange(-leg1, -t + 1e-9, 0.02)]
+    P += bend(np.array([-t, 0.0]), np.zeros(2), np.array([0.0, t]))
+    P += [(0.0, y) for y in np.arange(t, 0.3 - t + 1e-9, 0.02)]
+    P += bend(np.array([0.0, 0.3 - t]), np.array([0.0, 0.3]), np.array([-t, 0.3]))
+    P += [(-x, 0.3) for x in np.arange(t, 0.3 + 1e-9, 0.02)]
+    return [tuple(map(float, q)) for q in P]
+
+
+def test_near_corner_kept_while_the_next_corner_is_seen():
+    """Robot 9 cm before V1: leg 1 is too short to fit, V2 is detected. The memory of V1 is kept and drawn
+    (before 03:xx one memory slot was overwritten by V2 and V1 dropped out of the output)."""
+    cfg = dict(CFG, vtol=math.radians(12.0), trim=0.003)
+    _, mem = shape_path(two_corners(0.40), cfg, pose=(-0.40, 0.0, 0.0))
+    assert mem is not None and any(np.hypot(*m['V']) < 0.006 for m in mem)
+    out, mem2 = shape_path(two_corners(0.09), cfg, pose=(-0.09, 0.0, 0.0), mem=mem)
+    Q = np.array(out)
+    assert np.min(np.hypot(*Q.T)) < 0.006                                   # V1 drawn
+    assert np.min(np.hypot(Q[:, 0], Q[:, 1] - 0.3)) < 0.006                 # V2 drawn
+    assert any(np.hypot(*m['V']) < 0.006 for m in mem2)
+
+
+def test_memory_not_drawn_when_the_raw_path_left_the_leg():
+    """The remembered first leg no longer matches the raw path 10+ cm before the vertex (V3_06 108 s, C11:
+    projecting the head onto the old leg moved the output 15 cm off the raw path): no vertex drawn."""
+    cfg = dict(CFG, vtol=math.radians(12.0), trim=0.003)
+    mem = [dict(V=np.zeros(2), d1=np.array([1.0, 0.0]), d2=np.array([0.0, 1.0]), w=0.5)]
+    P = two_corners(0.30)
+    P = [(x, y + (0.04 if x < -0.12 else 0.0)) for x, y in P]             # head 4 cm off the old leg
+    out, _ = shape_path(P[:8] + P[8:], cfg, pose=(-0.30, 0.04, 0.0), mem=mem)
+    Q, R0 = np.array(out), np.array(P)
+    lead = Q[(Q[:, 0] < -0.12) & (Q[:, 1] < 0.2)]
+    assert np.abs(lead[:, 1] - 0.04).max() < 0.005                        # head stays where it was traced
