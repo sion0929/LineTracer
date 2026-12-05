@@ -1,0 +1,199 @@
+"""Phase 5 output shaping (planning/shape.py, 'judge:straight' / 'judge:vertex').
+
+Pure-function tests (straight runs projected, loop arcs untouched, 90 deg +- tol corners -> vertex, loops
+never a vertex) and planner tests: decisions bit-identical with shaping on (raw path), and the FK kink
+guard (_clean_leading_kink, first 0.12 m) never removes an output vertex the robot is driving up to,
+including a 91 deg corner (the guard drops points that turn > 90 deg, but it only ever sees the raw path).
+"""
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip('cv2')
+
+from line_follower.line_map import C0, RES, LineMap  # noqa: E402
+from line_follower.node_core import Frames  # noqa: E402
+from line_follower.planning.judge import JudgePlanner  # noqa: E402
+from line_follower.planning.shape import shape_path  # noqa: E402
+
+CFG = dict(straight=True, vertex=True, eps=0.006, min_len=0.12, tol=0.008, tol_mean=0.004, jog=0.0,
+           head=0.02, vtol=math.radians(20.0), vgap=0.16, vreach=0.12, step=0.02)
+
+
+def corner(theta_deg, leg1=0.4, leg2=0.4, t=0.06, step=0.02, noise=0.0, seed=0):
+    """Leg along +x to (0, 0), then a turn of theta (left), quadratic rounding with tangent t."""
+    th = math.radians(theta_deg)
+    d2 = np.array([math.cos(th), math.sin(th)])
+    pts = [np.array([x, 0.0]) for x in np.arange(-leg1, -t + 1e-9, step)]
+    A, V, B = np.array([-t, 0.0]), np.zeros(2), t * d2
+    for u in np.linspace(0, 1, 7)[1:-1]:
+        pts.append((1 - u) ** 2 * A + 2 * u * (1 - u) * V + u * u * B)
+    pts += [s * d2 for s in np.arange(t, leg2 + 1e-9, step)]
+    P = np.array(pts)
+    if noise:
+        rng = np.random.default_rng(seed)
+        P = P + rng.normal(0, noise, P.shape)
+    return [tuple(map(float, q)) for q in P]
+
+
+def test_noisy_straight_is_projected_on_one_line():
+    rng = np.random.default_rng(1)
+    P = [(x, 0.3 + float(rng.normal(0, 0.002))) for x in np.arange(0.0, 0.8, 0.02)]
+    out, mem = shape_path(P, dict(CFG, vertex=False))
+    assert len(out) == len(P) and mem is None
+    Q = np.array(out)
+    c = Q.mean(axis=0)
+    _, _, vt = np.linalg.svd(Q - c)
+    assert np.abs((Q - c) @ vt[1]).max() < 1e-9          # collinear
+    assert np.abs(Q[:, 1] - 0.3).max() < 0.004            # still on the line
+
+
+@pytest.mark.parametrize('r', [0.10, 0.12])
+def test_loop_arc_is_left_as_traced(r):
+    a = np.arange(0, 1.5 * math.pi, 0.02 / r)
+    P = [(r * math.cos(t), r * math.sin(t)) for t in a]
+    out, _ = shape_path(P, CFG)
+    assert np.allclose(np.array(out), np.array(P))
+
+
+@pytest.mark.parametrize('theta', [90.0, 91.0, 75.0, 105.0, -90.0, -91.0])
+def test_corner_becomes_vertex(theta):
+    P = corner(theta, noise=0.001)
+    out, mem = shape_path(P, CFG)
+    assert mem is not None
+    assert np.hypot(*mem['V']) < 0.006                    # the true vertex (0, 0)
+    Q = np.array(out)
+    assert np.min(np.hypot(Q[:, 0], Q[:, 1])) < 0.006     # the path passes through it
+    # no rounding left: every point lies on one of the two legs
+    th = math.radians(theta)
+    d2 = np.array([math.cos(th), math.sin(th)])
+    lat1 = np.abs(Q[:, 1])
+    lat2 = np.abs(Q @ np.array([-d2[1], d2[0]]))
+    assert np.minimum(lat1, lat2).max() < 0.006
+
+
+@pytest.mark.parametrize('theta', [60.0, 120.0, 135.0])
+def test_other_angles_not_sharpened(theta):
+    P = corner(theta)
+    out, mem = shape_path(P, CFG)
+    assert mem is None
+
+
+def test_loop_corner_is_not_a_vertex():
+    # straight in along +x, a 0.1 m loop turning left 270 deg, then straight out along -y... (a turn of
+    # -90 deg net): the legs meet at 90 deg but the bend is a loop, not a corner
+    P = [(x, 0.0) for x in np.arange(-0.4, 0.0, 0.02)]
+    r = 0.1
+    for t in np.arange(0, 1.5 * math.pi, 0.02 / r):
+        P.append((r * math.sin(t), r - r * math.cos(t)))
+    P += [(-r + 0.0, r - s) for s in np.arange(0.0, 0.4, 0.02)]
+    out, mem = shape_path(P, CFG)
+    assert mem is None
+
+
+# ---- planner level ------------------------------------------------------------------------
+class Node(Frames):
+    def __init__(self):
+        self.map = LineMap()
+        self.pose = (0.0, 0.0, 0.0)
+        self.travel = 0.0
+        self.path, self.path_end, self.t_point = [], 'open', None
+        self.restorer = None
+        self.controller = None
+        self.last_observation = None
+        self.params = {'restore_replace': False, 'relink_radius': 0.0, 'restore_mode': 'path',
+                       'finish_min_dist': 10.0}
+
+    def has_parameter(self, name):
+        return False
+
+    def get_parameter(self, name):
+        class P:
+            pass
+        p = P()
+        p.value = self.params[name]
+        return p
+
+    def get_logger(self):
+        class L:
+            def info(self, *a, **k):
+                pass
+            warning = error = info
+        return L()
+
+
+def draw(m, x0, y0, x1, y1, w=0.02):
+    n = int(max(abs(x1 - x0), abs(y1 - y0)) / (RES / 2)) + 1
+    r = int(w / 2 / RES)
+    for t in np.linspace(0, 1, n):
+        i, j = int(round((y0 + t * (y1 - y0)) / RES)) + C0, int(round((x0 + t * (x1 - x0)) / RES)) + C0
+        m.grid[i - r:i + r + 1, j - r:j + r + 1] = 255
+
+
+def l_map(theta_deg):
+    m = LineMap()
+    th = math.radians(theta_deg)
+    draw(m, -0.2, 0.0, 0.6, 0.0)
+    draw(m, 0.6, 0.0, 0.6 + 0.5 * math.cos(th), 0.5 * math.sin(th))
+    return m
+
+
+def drive(flags, theta, x_end=0.595):
+    node = Node()
+    node.map = l_map(theta)
+    pl = JudgePlanner(node, flags)
+    rec = []
+    for x in np.arange(0.0, x_end, 0.01):
+        node.pose = (float(x), 0.0, 0.0)
+        node.travel = float(x)
+        pl.replan()
+        raw = pl._sh_raw if pl._sh_raw is not None else node.path
+        rec.append((float(x), list(raw), list(node.path), node.path_end, node.t_point, pl))
+    return rec
+
+
+@pytest.mark.parametrize('theta', [90.0, 91.0])
+def test_decisions_identical_with_shaping(theta):
+    base = drive('right,freeze', theta)
+    shp = drive('right,freeze,straight,vertex', theta)
+    for (x, rb, ob, eb, tb, _), (_, rs, os_, es, ts, _) in zip(base, shp):
+        assert rb == rs and eb == es and tb == ts, x
+
+
+@pytest.mark.parametrize('theta', [90.0, 91.0])
+def test_fk_kink_guard_keeps_the_output_vertex_near_the_robot(theta):
+    rec = drive('right,freeze,straight,vertex', theta)
+    V = np.array([0.6, 0.0])
+    near = [r for r in rec if 0.6 - 0.12 <= r[0] <= 0.6 - 0.01]
+    assert near
+    for x, raw, out, _, _, pl in near:
+        Q = np.array(out)
+        # the output still passes through the vertex the robot is driving up to (within 12 cm)
+        assert np.min(np.hypot(*(Q - V).T)) < 0.006, x
+
+
+@pytest.mark.parametrize('theta,cut', [(89.0, False), (90.0, False), (91.0, True), (100.0, True)])
+def test_kink_guard_would_cut_a_vertex_over_90_so_it_only_sees_the_raw_path(theta, cut):
+    """Why the order matters: _clean_leading_kink drops a point whose turn exceeds 90 deg in the first
+    0.12 m. A 91 deg vertex handed to it would be cut (chord 1.4 cm inside); shaping runs after it, on
+    the output only, and the raw path is restored before the next replan."""
+    node = Node()
+    pl = JudgePlanner(node, 'right,freeze,straight,vertex')
+    th = math.radians(theta)
+    d2 = np.array([math.cos(th), math.sin(th)])
+    path = [(-0.04, 0.0), (-0.02, 0.0), (0.0, 0.0)] + [tuple(map(float, s * d2)) for s in (0.02, 0.04, 0.06, 0.08)]
+    cleaned = pl._clean_leading_kink(path)
+    assert ((0.0, 0.0) not in cleaned) == cut
+
+
+@pytest.mark.parametrize('theta', [90.0, 91.0, 110.0])
+def test_control_prune_keeps_a_vertex_ahead(theta):
+    node = Node()
+    pl = JudgePlanner(node, 'right,freeze')            # control_node's planner: prune only
+    th = math.radians(theta)
+    d2 = np.array([math.cos(th), math.sin(th)])
+    node.path = [(-0.04, 0.0), (-0.02, 0.0), (0.0, 0.0)] + [tuple(map(float, s * d2)) for s in (0.02, 0.04, 0.06, 0.08)]
+    node.pose = (-0.035, 0.0, 0.0)
+    pl.prune()
+    assert (0.0, 0.0) in node.path

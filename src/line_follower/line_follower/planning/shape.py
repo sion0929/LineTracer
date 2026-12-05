@@ -174,14 +174,16 @@ def _vertex_between(P, s, r1, r2, cfg):
 
 
 def _inside_corner(Q, V, d1, d2, tol=0.01):
-    """A traced corner rounds inside its vertex: every point is not past V along the first leg and not
-    behind it along the second (within tol). A bend that bulges outside (V3_06 31.5 s, 2nd corner: the
-    first leg fitted on a drifting approach put the vertex 3 cm inside the traced path) is not a corner
-    to sharpen."""
+    """A traced corner rounds inside its vertex: every point lies on the turn side of both legs (within
+    tol). A bend that bulges outside (V3_06 31.5 s, 2nd corner: the first leg fitted on a drifting
+    approach put the vertex 3 cm inside the traced path) is not a corner to sharpen."""
     if len(Q) == 0:
         return True
+    sg = 1.0 if d1[0] * d2[1] - d1[1] * d2[0] >= 0.0 else -1.0
+    n1 = sg * np.array([-d1[1], d1[0]])
+    n2 = sg * np.array([-d2[1], d2[0]])
     q = np.asarray(Q, float) - V
-    return bool(np.all(q @ d1 <= tol) and np.all(q @ d2 >= -tol))
+    return bool(np.all(q @ n1 >= -tol) and np.all(q @ n2 >= -tol))
 
 
 def shape_path(pts, cfg, pose=None, mem=None):
@@ -209,7 +211,16 @@ def shape_path(pts, cfg, pose=None, mem=None):
     new_mem = None
     if verts:
         i, V = verts[0]
-        new_mem = dict(V=V, d1=runs[i][3], d2=runs[i + 1][3])
+        w = min(s[runs[i][1]] - s[runs[i][0]], s[runs[i + 1][1]] - s[runs[i + 1][0]])
+        if mem is not None and float(np.hypot(*(V - mem['V']))) <= 0.03:
+            # the same corner seen again: average the vertex, weighted by the shorter leg (a leg cut
+            # short near the robot or at the view edge tilts the fitted line and moves its vertex)
+            W = mem.get('w', 0.0) + w
+            V = (mem['V'] * mem.get('w', 0.0) + V * w) / W
+            verts[0] = (i, V)
+        else:
+            W = w
+        new_mem = dict(V=V, d1=runs[i][3], d2=runs[i + 1][3], w=W)
     elif mem is not None and pose is not None:
         # robot close to the remembered vertex: the straight before it is too short to fit now
         V, d1, d2 = mem['V'], mem['d1'], mem['d2']
@@ -221,12 +232,13 @@ def shape_path(pts, cfg, pose=None, mem=None):
                 if ang <= math.radians(10.0) and off <= 0.02 and float(np.dot(P[r[0]] - V, d2)) >= -0.03:
                     V2 = _intersect(V, d1, r[2], r[3])
                     if V2 is not None and float(np.hypot(*(V2 - V))) <= 0.02 \
-                            and _inside_corner(P[np.hypot(*(P - V2).T) <= 0.08], V2, d1, r[3], 0.012):
-                        # pseudo run before the vertex: the path head on the remembered first leg
-                        head = [k for k in range(0, r[0]) if float(np.dot(P[k] - V2, d1)) < -0.005]
-                        runs = [(head[0], head[-1], V2, d1)] + list(runs[j:]) if head else [(0, 0, V2, d1)] + list(runs[j:])
-                        verts = [(0, V2)]
-                        new_mem = dict(V=V2, d1=d1, d2=r[3])
+                            and _inside_corner(P[np.hypot(*(P - V) .T) <= 0.08], V, d1, r[3], 0.012):
+                        # keep the remembered vertex fixed (no drift); both legs drawn through it
+                        head = [k for k in range(0, r[0]) if float(np.dot(P[k] - V, d1)) < -0.005]
+                        h0, h1 = (head[0], head[-1]) if head else (0, 0)
+                        runs = [(h0, h1, V, d1), (r[0], r[1], V, r[3])] + list(runs[j + 1:])
+                        verts = [(0, V)]
+                        new_mem = dict(mem)
                     break
     if not verts:
         return [tuple(map(float, q)) for q in Q], new_mem
