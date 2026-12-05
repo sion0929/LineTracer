@@ -6,6 +6,8 @@
     r 0.09 m teardrop arc (both legs must be straight, the outgoing one >= 0.10 m);
   * fold_cut cuts a path that turns back on itself at the fold, never a 90 deg corner or the loop arc;
     find_vertex does not take such a fold (turn > 120 deg) for a corner;
+  * a right branch shown for a few frames at a crossing (the path then goes straight on) is not turned
+    on: at the turn point the current path must still take the remembered outgoing leg;
   * lookahead_kappa: curve_kappa reads the r 0.09 m loop (11 1/m), not a vertex; with it pure pursuit
     cuts less into the loop on the way in from the straight;
   * defaults (speed_law curv, vertex_turn off) give exactly the old commands;
@@ -215,3 +217,26 @@ def test_lookahead_kappa_stays_on_the_loop():
     assert abs(np.median(plain) - 0.09) < 0.005 and abs(np.median(short) - 0.09) < 0.005
     assert np.percentile(plain, 10) < 0.062
     assert np.percentile(short, 10) > 0.066 and short.max() < 0.1
+
+
+def test_branch_shown_briefly_at_a_crossing_is_not_turned_on():
+    straight = [(x, 0.0) for x in np.arange(-1.0, 3.0, 0.02)]
+    right = [(x, 0.0) for x in np.arange(-1.0, 1.0, 0.02)] + [(1.0, -y) for y in np.arange(0.0, 3.0, 0.02)]
+    for mode in ('arc', 'pivot'):
+        ctl, node, clock = make(dict(BASE, vertex_turn=mode), pose=(0.0, 0.0, 0.0))
+        x, y, th, y_max = 0.0, 0.0, 0.0, 0.0
+        for i in range(int(10.0 / 0.02)):
+            node.pose = (x, y, th)
+            world = right if 0.72 <= x < 0.86 else straight      # the right branch shown 0.28-0.14 m before
+            rp = to_robot(world, node.pose)
+            k = min(range(len(rp)), key=lambda j: rp[j][0] ** 2 + rp[j][1] ** 2)
+            v, w = ctl.compute(rp[k:k + 60], 0.02)
+            node.v_cmd, node.w_cmd = v, w
+            x += v * 0.02 * math.cos(th)
+            y += v * 0.02 * math.sin(th)
+            th += w * 0.02
+            clock.t += 0.02
+            y_max = max(y_max, abs(y))
+        # without the check: an arc turn of -90 deg at the crossing, 6 cm off the line before pursuit
+        # brings the robot back
+        assert x > 1.5 and y_max < 0.01, (mode, x, y_max)

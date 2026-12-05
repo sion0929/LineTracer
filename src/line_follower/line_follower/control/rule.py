@@ -29,7 +29,7 @@ import math
 import numpy as np
 
 from .base import Controller
-from .segment import L_HALF, HoldFilter, VertexTurn, curve_kappa, seg_vlim
+from .segment import L_HALF, HoldFilter, VertexTurn, curve_kappa, resample, seg_vlim
 
 
 def wrap(a):
@@ -303,6 +303,14 @@ class RuleController(Controller):
                     go = d_along <= -cfg['stop_off'] + 0.003
                 else:
                     go = d_along <= cfg['R'] * math.tan(0.5 * abs(vt.mem['turn'])) + 0.06 * cfg['v_arc']
+                if go and not self._path_turns_at(rp, pose):
+                    # the path the robot follows now does not take the outgoing leg (a branch shown for a
+                    # few frames at a crossing, sim c4a nm2 seed 2): no blind turn, back to path tracking
+                    self._info(f"vertex: {mode} turn {math.degrees(vt.mem['turn']):+.0f} deg dropped "
+                               f"(the path no longer turns there, at {d_along:+.3f} m)")
+                    vt.done = (vt.mem['V'], t)
+                    vt.mem, vt.state = None, 'idle'
+                    return None
                 if go and abs(lat) > 0.04:
                     # not on the incoming line at the turn point: the remembered vertex does not fit what
                     # the robot is following; no blind turn, back to path tracking
@@ -317,6 +325,17 @@ class RuleController(Controller):
                                f"{d_along:+.3f} m (lateral {lat:+.3f} m)")
                     return self._vertex_pre(rp)
         return None
+
+    def _path_turns_at(self, rp, pose, ahead=0.06, tol=0.03):
+        """The current path passes the point `ahead` m along the remembered outgoing leg from V."""
+        m = self.vt.mem
+        if m is None or len(rp) < 2:
+            return False
+        Vr = self.vt.to_robot(pose, m['V'])
+        a = m['hout'] - pose[2]
+        qx, qy = Vr[0] + ahead * math.cos(a), Vr[1] + ahead * math.sin(a)
+        P = resample(rp, 0.01)
+        return bool(np.min((P[:, 0] - qx) ** 2 + (P[:, 1] - qy) ** 2) < tol * tol)
 
     def _vertex_cut(self, rp):
         """Index of the path point at the remembered vertex (None: no vertex / not on this path)."""
