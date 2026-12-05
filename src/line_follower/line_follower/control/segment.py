@@ -106,8 +106,10 @@ class HoldFilter:
         self.buf = []
 
 
-def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01):
-    """First vertex of the path ahead: (V (robot frame), h_in, h_out, turn angle, arc distance) or None."""
+def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01, leg_tol=0.012, leg_min=0.10):
+    """First vertex of the path ahead: (V (robot frame), h_in, h_out, turn angle, arc distance) or None.
+    Both legs must be straight (max residual <= leg_tol about their line) and the outgoing one >= leg_min
+    long: a 90 deg arc into the r 0.1 m loop is not a vertex (sim 02:4x: a pivot there lost the loop)."""
     P = resample(rp, step)
     n = len(P)
     m = max(2, int(round(chord / step)))
@@ -133,9 +135,13 @@ def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01):
     # legs: incoming from up to 3 chords back to half a chord before i, outgoing likewise after i
     a0, a1 = max(0, i - 3 * m), max(1, i - m // 2)
     b0, b1 = min(n - 2, i + m // 2), min(n - 1, i + 3 * m)
+    if (b1 - b0) * step < leg_min - m // 2 * step:
+        return None
     hin = _leg_dir(P[a0:a1 + 1])
     hout = _leg_dir(P[b0:b1 + 1])
     if hin is None or hout is None:
+        return None
+    if _leg_res(P[a0:a1 + 1], hin) > leg_tol or _leg_res(P[b0:b1 + 1], hout) > leg_tol:
         return None
     turn = wrap(hout - hin)
     if abs(turn) < thr:
@@ -159,6 +165,11 @@ def _leg_dir(Q):
     if math.cos(th) * d[0] + math.sin(th) * d[1] < 0.0:
         th += math.pi
     return wrap(th)
+
+
+def _leg_res(Q, h):
+    c = Q.mean(axis=0)
+    return float(np.abs((Q[:, 0] - c[0]) * -math.sin(h) + (Q[:, 1] - c[1]) * math.cos(h)).max())
 
 
 def _intersect(c1, h1, c2, h2):
