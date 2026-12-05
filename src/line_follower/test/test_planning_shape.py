@@ -278,6 +278,15 @@ def test_gaplink_refuses(kw):
     assert pl.n_gaplink == 0
 
 
+def test_gaplink_only_on_a_short_path():
+    """The join is for the short-path stall: with 0.5 m of path still ahead it waits (closed-loop sim: a far
+    join traced on through the far map and took the wrong branch at the crossing)."""
+    _, pl, raw = plan_once('right,freeze,gaplink', gap_map(0.12), x=0.0)
+    assert pl.n_gaplink == 0 and raw[:, 0].max() < 0.52
+    _, pl, raw = plan_once('right,freeze,gaplink', gap_map(0.12), x=0.20)
+    assert pl.n_gaplink == 1 and raw[:, 0].max() > 0.9
+
+
 def test_gaplink_off_by_default_and_no_change_without_gap():
     m = LineMap()
     draw(m, -0.3, 0.0, 1.5, 0.0)

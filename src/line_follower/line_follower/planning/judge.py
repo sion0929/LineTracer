@@ -232,6 +232,9 @@ class JudgePlanner(RulePlanner):
     GAP_ALIGN = math.radians(10)    # the resumed line runs within this of the end heading
     GAP_MIN_TRACE = 0.15    # ... at least this far (or ends in a T)
     GAP_SIDE = (0.05, 0.08, 0.12)   # no line this far beside the gap on either side (junction) [m]
+    GAP_NEAR = 0.35         # join only while the path ahead is at most this long [m]: the short-path stall
+                            # it is for; a far join (0.9 m ahead, closed-loop sim nm2 s13) traced on through
+                            # the far, noisy map and took the wrong branch at the crossing X
 
     def __init__(self, node, off=''):
         super().__init__(node)
@@ -722,9 +725,12 @@ class JudgePlanner(RulePlanner):
     # ---- straight gap link ('judge:gaplink') ---------------------------------------------------
     def _gap_link(self):
         """The open path ends on a straight and the line resumes GAP_MIN-GAP_MAX further, in line with
-        it: join them (fill every 2 cm, then the trace from the resumed line)."""
+        it: join them (fill every 2 cm, then the trace from the resumed line). Only on a short path
+        (<= GAP_NEAR ahead)."""
         node = self.node
         p = node.path
+        if path_len(p) > self.GAP_NEAR:
+            return False
         acc, k = 0.0, len(p) - 1
         while k > 0 and acc < self.GAP_BASE:
             acc += math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])
