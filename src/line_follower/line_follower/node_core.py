@@ -348,14 +348,17 @@ class PoseEstimator(Frames):
         garbage drove rock to 6.5e34 and pitch_f to -18.9 deg for ~54 s; with this check rock 0.30,
         pitch_f -4.0 deg, and 47 bags dropped no other sample (perception/sub_state/REPORT.md 3-A)."""
         q, w, a = msg.orientation, msg.angular_velocity, msg.linear_acceleration
-        vals = (q.x, q.y, q.z, q.w, w.x, w.y, w.z, a.x, a.y, a.z)
+        # getattr: unit-test fakes carry only the fields they use (a real sensor_msgs/Imu has all of them)
+        w = tuple(getattr(w, k, 0.0) for k in 'xyz')
+        a = tuple(getattr(a, k, 0.0) for k in 'xyz')
+        vals = (q.x, q.y, q.z, q.w) + w + a
         if not all(math.isfinite(v) for v in vals):
             return False
         if abs(math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) - 1.0) > 0.05:
             return False
-        if max(abs(w.x), abs(w.y), abs(w.z)) > 35.0:
+        if max(abs(v) for v in w) > 35.0:
             return False
-        return max(abs(a.x), abs(a.y), abs(a.z)) <= 160.0
+        return max(abs(v) for v in a) <= 160.0
 
     def on_imu(self, msg):
         if not self.imu_sane(msg):
