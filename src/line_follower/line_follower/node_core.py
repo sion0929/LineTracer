@@ -279,6 +279,11 @@ class PoseEstimator(Frames):
         """
         p = msg.pose.pose
         q = p.orientation
+        if not all(math.isfinite(v) for v in (p.position.x, p.position.y, q.x, q.y, q.z, q.w)):
+            # P-5 (base_4th 2026-12-06): one NaN odometry sample made pose and travel NaN for good
+            # (perception/sub_state/REPORT.md 3-B, synthetic injection); skip the sample
+            self._sanity_warn('odom', 'non-finite /odom sample dropped')
+            return
         oyaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         if self.pose is None:
             self.pose = (p.position.x, p.position.y, oyaw)
@@ -323,7 +328,39 @@ class PoseEstimator(Frames):
         if len(self.hist) > 100:
             del self.hist[:50]
 
+    def _sanity_warn(self, kind, text):
+        """P-5 warning, at most once per second per kind (the drop count is in the message)."""
+        cnt = getattr(self, 'sanity_drops', None)
+        if cnt is None:
+            cnt = self.sanity_drops = {}
+        cnt[kind] = cnt.get(kind, 0) + 1
+        now = time.monotonic()
+        last = getattr(self, '_sanity_t', {})
+        self._sanity_t = last
+        if now - last.get(kind, -1e9) >= 1.0 and hasattr(self, 'get_logger'):
+            last[kind] = now
+            self.get_logger().warning(f'{text} ({cnt[kind]} so far)')
+
+    @staticmethod
+    def imu_sane(msg):
+        """P-5 IMU sanity: every value finite, |q| = 1 +- 0.05, |angular velocity| <= 35 rad/s and
+        |linear acceleration| <= 160 m/s^2 per axis. Real robot V3_03 32.51 s: one IMU+odom cycle of
+        garbage drove rock to 6.5e34 and pitch_f to -18.9 deg for ~54 s; with this check rock 0.30,
+        pitch_f -4.0 deg, and 47 bags dropped no other sample (perception/sub_state/REPORT.md 3-A)."""
+        q, w, a = msg.orientation, msg.angular_velocity, msg.linear_acceleration
+        vals = (q.x, q.y, q.z, q.w, w.x, w.y, w.z, a.x, a.y, a.z)
+        if not all(math.isfinite(v) for v in vals):
+            return False
+        if abs(math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) - 1.0) > 0.05:
+            return False
+        if max(abs(w.x), abs(w.y), abs(w.z)) > 35.0:
+            return False
+        return max(abs(a.x), abs(a.y), abs(a.z)) <= 160.0
+
     def on_imu(self, msg):
+        if not self.imu_sane(msg):
+            self._sanity_warn('imu', 'IMU sample failed the sanity check, dropped')
+            return
         q = msg.orientation
         self.imu_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         pitch = -math.asin(max(-1.0, min(1.0, 2.0 * (q.w * q.y - q.z * q.x))))

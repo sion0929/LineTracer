@@ -44,8 +44,11 @@ def _bev_conf_tables(x_far, height, width, scale):
 # ~1 m ahead) put a line 7-9 cm too near, so the far view of the 1st corner's outgoing line drew a
 # diagonal chord at the 2nd corner that planning then followed (inside cut). Unset = off.
 # Field copy default ON (V3, 2026-12-05): 22 deg beyond 0.6 m; LF_FAR_CONE=off turns it off.
+# P-3 (base_4th 2026-12-06): default OFF again. With the fixed camera pitch (P-1) the 7-9 cm edge error
+# was the pitch, and the cone kept empty-cell observations out (V3 wrong cells 0-12 -> 6-23, T3 side
+# branch seen +0.70 s later on ssd_02; perception/ANALYSIS.md 3-6). LF_FAR_CONE="22,0.6" turns it on.
 try:
-    _FAR_CONE = tuple(float(v) for v in os.environ.get('LF_FAR_CONE', '22,0.6').split(','))
+    _FAR_CONE = tuple(float(v) for v in os.environ.get('LF_FAR_CONE', 'off').split(','))
 except ValueError:
     _FAR_CONE = None
 
