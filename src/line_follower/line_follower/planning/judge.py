@@ -200,6 +200,21 @@ class JudgePlanner(RulePlanner):
     FIX_OFF_KEEP = 0.12
     # Same 1.5 cm tolerance as the offline wrong-join metric (half the painted line's width).
     FIX_SNAP_R = 0.015
+    # ---- output shaping (phase 5, planning/SHAPE.md; planning/shape.py) ---------------------
+    # Control reads the speed from >= 5 cm chord headings, so 1-2 mm path wobble on a straight already
+    # caps v (kappa ~1 1/m -> 0.22 m/s at a_lat 0.05). Output only: the planner keeps its raw path for
+    # every decision and control gets a shaped copy. Off by default: 'judge:straight', 'judge:vertex'.
+    SHAPE_STRAIGHT = False  # straight runs projected on one line
+    SHAPE_VERTEX = False    # two straights meeting at 90 +- SHAPE_VTOL deg -> corner through their vertex
+    SHAPE_EPS = 0.006       # Douglas-Peucker split tolerance [m]
+    SHAPE_MIN_LEN = 0.12    # a straight run is at least this long (loop r 0.1 m arcs are shorter at 6 mm) [m]
+    SHAPE_TOL = 0.008       # max |residual| of a straight run to its line [m]
+    SHAPE_TOL_MEAN = 0.004  # mean |residual| [m]
+    SHAPE_HEAD = 0.02       # path head before the first straight joins it within this [m] (0 = off)
+    SHAPE_JOG = 0.0         # > 0: merge two parallel straights a step apart if all points stay within this [m]
+    SHAPE_VTOL = 20.0       # corner angle tolerance around 90 [deg]
+    SHAPE_VGAP = 0.16       # rounded stretch between the two straights at most this long [m]
+    SHAPE_VREACH = 0.12     # vertex at most this far past the end of either straight [m]
 
     def __init__(self, node, off=''):
         super().__init__(node)
@@ -225,7 +240,8 @@ class JudgePlanner(RulePlanner):
         conf_on = {'conf', 'cone', 'branch', 'freeze', 'local'}
         conf_off = {'noconf', 'nocone', 'nobranch', 'nofreeze', 'nolocal'}
         conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink', 'fixlinks'}))
-        legacy = {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
+        legacy = {'straight', 'vertex',
+                  'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
                   'bridge', 'nobridge', 'nolink', 'seencut', 'right'}
         unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks'})
         if unknown:
@@ -263,6 +279,8 @@ class JudgePlanner(RulePlanner):
                     setattr(self, attr, False)
             self.KINK_GUARD = 'nokink' not in off
         self.FIX_LINKS = 'fixlinks' in off
+        self.SHAPE_STRAIGHT = 'straight' in off or self.SHAPE_STRAIGHT
+        self.SHAPE_VERTEX = 'vertex' in off or self.SHAPE_VERTEX
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
@@ -312,6 +330,10 @@ class JudgePlanner(RulePlanner):
         self.local_pub_stamp = None         # message header stamp [s]
         self.local_pub_age = 0.0            # now - message stamp [s]
         self.local_pub_n = 0                # published point count
+        self._sh_raw = None                 # output shaping: the planner's own path (decisions)
+        self._sh_out = None                 # ... the shaped copy handed out as node.path
+        self._sh_mem = None                 # ... last corner vertex (kept while driving up to it)
+        self.n_shape_vertex = 0
 
     # ---- calibrated confidence reads (judge_use_conf) ------------------------------------
     def _p_conf(self, X, Y, decision=True):
@@ -670,8 +692,48 @@ class JudgePlanner(RulePlanner):
         return node.create_publisher(LocalPath, self.LOCAL_PATH_TOPIC, 10)
 
     def replan(self):
+        shaping = self.SHAPE_STRAIGHT or self.SHAPE_VERTEX
+        if shaping:
+            self._shape_restore()
         super().replan()
+        if shaping:
+            self._shape_apply()
         self.publish_local_path()
+
+    # ---- output shaping ('judge:straight' / 'judge:vertex', planning/shape.py) -------------------
+    def prune(self):
+        node = self.node
+        if self._sh_out is not None and node.path is self._sh_out and self._sh_raw is not None:
+            # between replans (in-process control): prune the raw path at the same pose too
+            out, node.path = node.path, self._sh_raw
+            super().prune()
+            self._sh_raw, node.path = node.path, out
+        super().prune()
+
+    def _shape_restore(self):
+        """Before a replan: give the planner back its raw path (unless someone replaced node.path)."""
+        node = self.node
+        if self._sh_out is not None and node.path is self._sh_out:
+            node.path = self._sh_raw if self._sh_raw is not None else []
+        else:
+            self._sh_mem = None
+        self._sh_raw = self._sh_out = None
+
+    def _shape_apply(self):
+        """After a replan: keep the raw path, hand out the shaped copy as node.path."""
+        from .shape import shape_path
+        node = self.node
+        raw = node.path
+        cfg = dict(straight=self.SHAPE_STRAIGHT, vertex=self.SHAPE_VERTEX, eps=self.SHAPE_EPS,
+                   min_len=self.SHAPE_MIN_LEN, tol=self.SHAPE_TOL, tol_mean=self.SHAPE_TOL_MEAN,
+                   jog=self.SHAPE_JOG, head=self.SHAPE_HEAD, vtol=math.radians(self.SHAPE_VTOL), vgap=self.SHAPE_VGAP,
+                   vreach=self.SHAPE_VREACH, step=0.02)
+        out, self._sh_mem = shape_path(raw, cfg, node.pose, self._sh_mem)
+        if self._sh_mem is not None:
+            self.n_shape_vertex += 1
+        self._sh_raw = raw
+        self._sh_out = list(out)
+        node.path = self._sh_out
 
     def publish_local_path(self):
         """Local path for control (planning/local_path.py) on LOCAL_PATH_TOPIC, robot frame."""
