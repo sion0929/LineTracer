@@ -86,3 +86,38 @@ def test_options(monkeypatch, tmp_path):
     vals = {''.join(x.perform(ctx) for x in k): v for k, v in cam_params.items()}
     assert vals['acquire_wait_ns'] == 1000000000
     assert mod.__doc__ and 'camera_acquire_wait_ns' in mod.__doc__
+
+
+class _Ev:
+    def __init__(self, rc):
+        self.returncode = rc
+
+
+class _Ctx:
+    def __init__(self, shutdown=False):
+        self.is_shutdown = shutdown
+
+
+def _msg(actions):
+    return ''.join(s.text for s in actions[0].msg)
+
+
+def test_camera_exit_log(monkeypatch, tmp_path):
+    """One line per exit (rc 0 too), a 'used up' line after the budget, nothing during shutdown."""
+    mod = load(monkeypatch, tmp_path)
+    on_exit = mod._camera_exit_log(2)
+    assert on_exit(_Ev(0), _Ctx(shutdown=True)) is None          # launch shutting down: not counted
+    m1 = _msg(on_exit(_Ev(0), _Ctx()))
+    assert 'rc 0' in m1 and 'respawn 1/2' in m1
+    assert 'respawn 2/2' in _msg(on_exit(_Ev(-9), _Ctx()))
+    m3 = _msg(on_exit(_Ev(1), _Ctx()))
+    assert 'used up' in m3 and 'NO CAMERA' in m3
+    assert 'no limit' in _msg(mod._camera_exit_log(-1)(_Ev(0), _Ctx()))
+
+
+def test_camera_exit_log_wired(monkeypatch, tmp_path):
+    mod = load(monkeypatch, tmp_path)
+    cam = nodes(build(mod, mode='split', base='false'))['csi_camera']
+    assert cam._ExecuteLocal__on_exit is not None
+    cam_off = nodes(build(mod, mode='split', base='false', camera_respawn='false'))['csi_camera']
+    assert cam_off._ExecuteLocal__on_exit is None

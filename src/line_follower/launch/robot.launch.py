@@ -25,6 +25,9 @@
                 part 2026-12-06). The node itself retries a failing capture, this only covers a
                 crash. camera_respawn:=false = the old behaviour. camera_respawn_max (10) caps the
                 restarts, so a camera that dies at every start does not loop forever.
+                Any exit counts, rc 0 included: 'kill <pid>' brings it back after 2 s, so stop the
+                whole launch to stop the camera. The budget is per launch and never refills; each
+                exit and the last one ('respawn budget used up: NO CAMERA') are logged.
 - camera_acquire_wait_ns  nvarguscamerasrc acquire-wait [ns]; 0 (default) keeps the element's 5 s.
 - cv_threads    sets LF_CV_THREADS for the split nodes (cv2.setNumThreads; '' = OpenCV default, all
                 cores). 3 gave the same perception time with 12 % less CPU on the Jetson (system bench).
@@ -43,6 +46,29 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, SetEnvironmentVariable, TimerAction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+
+def _camera_exit_log(max_retries):
+    """on_exit for the camera Node: one line per exit, and a loud one once respawn has given up.
+
+    launch respawns on any exit (rc 0 too) and logs nothing when respawn_max_retries is used up,
+    so after that there would be no camera and no log line. Exits during launch shutdown are not
+    counted (launch does not respawn then either).
+    """
+    exits = [0]
+
+    def on_exit(event, context):
+        if context.is_shutdown:
+            return None
+        exits[0] += 1
+        n, rc = exits[0], event.returncode
+        if 0 <= max_retries < n:
+            return [LogInfo(msg=f'[robot.launch] csi_camera exited (rc {rc}), exit {n}: respawn budget '
+                                f'{max_retries} used up, NO CAMERA until this launch is restarted')]
+        cap = 'no limit' if max_retries < 0 else f'{n}/{max_retries}'
+        return [LogInfo(msg=f'[robot.launch] csi_camera exited (rc {rc}): respawn {cap} in 2 s unless '
+                            'launch is shutting down (stop the launch, not the camera, to turn it off)')]
+    return on_exit
 
 
 def _nodes(context):
@@ -77,9 +103,11 @@ def _nodes(context):
         out.append(SetEnvironmentVariable('LF_CV_THREADS', lc('cv_threads')))
     if lc('camera') == 'true':
         respawn = lc('camera_respawn') == 'true'
+        max_retries = int(lc('camera_respawn_max') or -1)
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
                         output='screen', respawn=respawn, respawn_delay=2.0 if respawn else None,
-                        respawn_max_retries=int(lc('camera_respawn_max')),
+                        respawn_max_retries=max_retries,
+                        **({'on_exit': _camera_exit_log(max_retries)} if respawn else {}),
                         parameters=[{'sensor_id': int(lc('sensor_id')),
                                      'exposure_ns': int(lc('exposure_ns')),
                                      'flip_method': int(lc('flip_method')),
