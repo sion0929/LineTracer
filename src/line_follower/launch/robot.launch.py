@@ -23,7 +23,8 @@
                 instead of follower_node.
 - camera_respawn  restarts the camera node if its process ever exits (respawn_delay 2 s; system
                 part 2026-12-06). The node itself retries a failing capture, this only covers a
-                crash. camera_respawn:=false = the old behaviour.
+                crash. camera_respawn:=false = the old behaviour. camera_respawn_max (10) caps the
+                restarts, so a camera that dies at every start does not loop forever.
 - camera_acquire_wait_ns  nvarguscamerasrc acquire-wait [ns]; 0 (default) keeps the element's 5 s.
 - cv_threads    sets LF_CV_THREADS for the split nodes (cv2.setNumThreads; '' = OpenCV default, all
                 cores). 3 gave the same perception time with 12 % less CPU on the Jetson (system bench).
@@ -78,6 +79,7 @@ def _nodes(context):
         respawn = lc('camera_respawn') == 'true'
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
                         output='screen', respawn=respawn, respawn_delay=2.0 if respawn else None,
+                        respawn_max_retries=int(lc('camera_respawn_max')),
                         parameters=[{'sensor_id': int(lc('sensor_id')),
                                      'exposure_ns': int(lc('exposure_ns')),
                                      'flip_method': int(lc('flip_method')),
@@ -149,6 +151,8 @@ def generate_launch_description():
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('camera_respawn', default_value='true',
                               description='restart the camera node if its process exits (respawn_delay 2 s)'),
+        DeclareLaunchArgument('camera_respawn_max', default_value='10',
+                              description='at most this many camera restarts per launch (-1 = no limit)'),
         DeclareLaunchArgument('camera_acquire_wait_ns', default_value='0',
                               description='nvarguscamerasrc acquire-wait [ns]; 0 = element default (5 s). '
                                           'Not tried on the camera yet'),

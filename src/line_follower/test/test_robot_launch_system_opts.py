@@ -65,6 +65,7 @@ def test_defaults(monkeypatch, tmp_path):
     assert set(ns) >= {'csi_camera', 'perception_node', 'map_node', 'planning_node', 'control_node'}
     cam = ns['csi_camera']
     assert cam._ExecuteLocal__respawn is True
+    assert cam._ExecuteLocal__respawn_delay == 2.0 and cam._ExecuteLocal__respawn_max_retries == 10
     assert 'LF_CV_THREADS' not in env(acts)
     for n in ('perception_node', 'map_node', 'planning_node', 'control_node'):
         assert prefix(ns[n]) == ''
@@ -73,9 +74,10 @@ def test_defaults(monkeypatch, tmp_path):
 def test_options(monkeypatch, tmp_path):
     mod = load(monkeypatch, tmp_path)
     acts = build(mod, mode='split', base='false', camera_respawn='false', cv_threads='3', heavy_nice='5',
-                 camera_acquire_wait_ns='1000000000')
+                 camera_acquire_wait_ns='1000000000', camera_respawn_max='-1')
     ns = nodes(acts)
     assert ns['csi_camera']._ExecuteLocal__respawn is False
+    assert ns['csi_camera']._ExecuteLocal__respawn_max_retries == -1
     assert env(acts)['LF_CV_THREADS'] == '3'
     ctx = LaunchContext()
     for n in ('perception_node', 'map_node', 'planning_node'):
