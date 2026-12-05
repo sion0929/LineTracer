@@ -168,6 +168,9 @@ def declare_follower_parameters(node):
     node.declare_parameter('rule.board_mask', False)   # keep only components mostly on the wood board
     node.declare_parameter('rule.board_margin_cm', 2.5, rng(0.0, 10.0, 'board rim removed before the board test [cm]'))
     node.declare_parameter('rule.board_min_inside', 0.25, rng(0.0, 1.0, 'share of a component that must lie on the board'))
+    # rule.fast: exact fast paths of the rule perception (same masks, less CPU): undistort of the ROI box only,
+    # cached view mask, board / component filters without whole-image passes. False = the original code.
+    node.declare_parameter('rule.fast', True)
     # perf_log_every: log the per-frame perception time (mean / p95 / max) every N frames, 0 = off
     node.declare_parameter('perf_log_every', 0)
     node.declare_parameter('rule.bh_kernel2', 0)       # second, larger black-hat disc [cells] for wider tape, 0 = off
@@ -657,7 +660,7 @@ SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority'
                 'map_path_map', 'map_path_every', 'map_path_tiles', 'map_obs_layers', 'map_obs_pending_max_age',
                 'map_p_line', 'map_noline', 'map_noline_weak_keep', 'map_planning_layer', 'local_endpoint_every',
                 'use_path_map_node', 'rule.method', 'rule.max_width_m', 'rule.thick_cut_m', 'rule.shade_ratio',
-                'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'rule.comp_filter', 'rule.board_mask',
+                'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'rule.comp_filter', 'rule.board_mask', 'rule.fast',
                 'perf_log_every', 'obstacle_detect', 'x_far_flat',
                 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'pose_sync_imu', 'pose_sync_odom',
                 'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit')

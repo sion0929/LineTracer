@@ -111,9 +111,6 @@ class PerceptionStage:
         fband = bool(gp0('far_band').value and gp0('far_model').value) if (
             node.has_parameter('far_band') and node.has_parameter('far_model')) else False
         board_on = bool(gp0('rule.board_mask').value) if node.has_parameter('rule.board_mask') else False
-        if p_mode != 'rule' or shade > 0.0 or fband or board_on:
-            bgr = vision.undistort(bgr)
-        gray = vision.undistort(gray)
         ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         # real cameras stamp the frame when it is published, after exposure and transfer: the
         # ground was seen image_delay seconds earlier (Isaac stamps the capture instant: 0)
@@ -127,6 +124,16 @@ class PerceptionStage:
         # limits the view. The camera range is always the fixed x_far_flat (one view, no hill states).
         node.rocking = node.rock >= gp('steady_rock').value
         x_far = min(vision.X_FAR, gp('x_far_flat').value) if hp('x_far_flat') else vision.X_FAR
+        # rule.fast: undistort only the image box the ground ROI uses when nothing else reads the image
+        # (rule plugin at full resolution, no far band / shade test / obstacle detector); same pixels there
+        roi_only = (hp('rule.fast') and bool(gp('rule.fast').value) and p_mode == 'rule' and shade <= 0.0
+                    and not fband and not (hp('obstacle_detect') and gp('obstacle_detect').value)
+                    and (not hp('near_scale') or float(gp('near_scale').value) == 1.0)
+                    and not (hp('far_band') and gp('far_band').value and x_far > gp('far_split').value))
+        und = (lambda im: vision.undistort_roi(im, pitch_cam, x_far)) if roi_only else vision.undistort
+        if p_mode != 'rule' or shade > 0.0 or fband or board_on:
+            bgr = und(bgr)
+        gray = und(gray)
         far = None
         node.far_stats = getattr(node, 'far_stats', [0, 0])
         node.far_stats[1] += 1

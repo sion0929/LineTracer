@@ -47,12 +47,18 @@ class RulePerception(Perception):
         if thin > 1:
             line = vision.remove_thin(line, thin)
         # real-board filters (perception/board.py), both off by default
+        # rule.fast: the exact fast paths (same masks; board.*_fast), False = the original functions
+        fast = gp('rule.fast', False)
         if gp('rule.comp_filter', False):
-            line = board.component_filter(line)
+            line = board.component_filter_fast(line) if fast else board.component_filter(line)
         if gp('rule.board_mask', False):
             bev_bgr, _, _ = vision.bev_roi(bgr, pitch, x_max, scale=1.0)
-            keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
-            line = board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))
+            if fast:
+                line = board.board_filter_fast(line, bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5),
+                                               min_inside=gp('rule.board_min_inside', 0.25))
+            else:
+                keep, _ = board.board_keep(bev_bgr, valid, margin_cm=gp('rule.board_margin_cm', 2.5))
+                line = board.component_board_filter(line, keep, min_inside=gp('rule.board_min_inside', 0.25))
         full_line = np.zeros((vision.BH, vision.BW), np.uint8)
         full_valid = np.zeros((vision.BH, vision.BW), np.uint8)
         full_line[r0:] = line
