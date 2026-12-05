@@ -1,0 +1,23 @@
+# Top speed 0.25 m/s on straights, corners still slow (2026-12-05, user request). Overlay only: no repo
+# file changes. Same as speed_max_0p15.yaml except v_max 0.15 -> 0.25.
+# Put this file LAST in extra_params (later files win), after competition.yaml and real_board_a.yaml.
+#
+# control/rule.py: corner speed = sqrt(a_lat / curvature), clamped to [v_min, v_max]. a_lat 0.05 (lowest
+# allowed) keeps the corner speeds of the 0.15 runs (man_03 replay at a_lat 0.05: 0.066-0.084, all under
+# 0.15, so raising v_max does not change them). Braking 0.25 -> 0.07 at a_dec 0.3 takes ~0.10 m.
+# Motor no-load top is ~0.24 m/s at 11.1 V (robot.yaml): use a charged battery.
+# Every value is a float (an integer raises InvalidParameterTypeException).
+#
+# planner judge:right: at a 3-way junction take the right branch (field only, see speed_max_0p15.yaml).
+follower_node:
+  ros__parameters:
+    v_max: 0.25
+    a_lat: 0.05
+    planner: judge:right
+    # V2 (2026-12-05 16:50, merged from dev): code defaults keep the old behaviour; these turn it on
+    finish_past: 0.10        # drive 10 cm past the finish T, then stop (body centre ~6 cm behind the axle)
+    search_tiny_path: 0.06   # a path ending within 6 cm of the axle = no path (ssd_12 / ssd_16 spun +-3 rad/s)
+    search_arc: false        # V3: off (V2_01 7th corner: the arc creep at the clamped 6.7 1/m circled right); stub -> straight creep then turn
+    image_delay: 0.03        # V3: camera latency (stamp minus capture), from spins in ssd_16 / ssd_12 (map overlap sharpest at 0.03 s)
+    judge:
+      t_min_travel: 10.0     # no finish before 10 m (field finish ~13.8 m; ssd_05 stopped at 2.76 m)

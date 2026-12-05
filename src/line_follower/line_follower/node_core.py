@@ -40,6 +40,32 @@ def path_len(pts):
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts[:-1], pts[1:]))
 
 
+WHEEL_HALF = 0.1435     # half wheel separation [m] (TurtleBot3 Waffle Pi, 0.287 m)
+
+
+class WheelLimitedPublisher:
+    """C-1 wheel limit (base_4th 2026-12-06): every /cmd_vel is scaled by
+    f = min(1, limit / (|v| + |w| * WHEEL_HALF)) so the outer wheel never asks for more than `limit`
+    m/s; v and w shrink by the same factor (curvature kept). Applies to tracking, sharp turns,
+    search, refuse and finish alike. Real robot 12-04/12-05: the XM430 wheels follow only up to
+    ~0.24-0.26 m/s (control/ANALYSIS.md C-1: outer-wheel commands up to 0.49 m/s left the robot
+    spinning / reversing in ssd_12, ssd_16, V2_01). Same as control/scripts/variants.patch_c1."""
+
+    def __init__(self, pub, limit):
+        self.pub = pub
+        self.limit = float(limit)
+
+    def publish(self, msg):
+        s = abs(msg.linear.x) + abs(msg.angular.z) * WHEEL_HALF
+        if s > self.limit:
+            f = self.limit / s
+            msg.linear.x, msg.angular.z = msg.linear.x * f, msg.angular.z * f
+        self.pub.publish(msg)
+
+    def __getattr__(self, name):
+        return getattr(self.pub, name)
+
+
 def declare_follower_parameters(node):
     """Declare every follower_node parameter on `node` (same names, defaults, ranges)."""
     node.declare_parameter('v_max', 0.25, rng(0.05, 1.5, 'max linear speed [m/s]'))
@@ -52,6 +78,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('lookahead_min', 0.10, rng(0.04, 0.5, 'pure pursuit lookahead at zero speed [m]'))
     node.declare_parameter('lookahead_gain', 0.30, rng(0.0, 2.0, 'lookahead growth per m/s [s]'))
     node.declare_parameter('finish_min_dist', 10.0, rng(0.0, 30.0, 'travel before the finish T is accepted [m]'))
+    node.declare_parameter('wheel_limit', 0.0, rng(0.0, 1.0, 'C-1: scale (v, w) so |v| + |w| * 0.1435 <= this before /cmd_vel (curvature kept) [m/s], 0 = off'))
     node.declare_parameter('search_tiny_path', 0.0, rng(0.0, 0.2, 'a path that ends within this of the axle counts as no path: search instead of chasing it [m], 0 = off'))
     node.declare_parameter('search_arc', False)   # search creep keeps the curvature driven over the last 0.15 m (a tight loop that runs into the blind zone) instead of going straight
     node.declare_parameter('finish_past', 0.0, rng(0.0, 0.5, 'after the axle reaches the finish T, drive straight this much further, then stop [m] (real robot: the body centre is ~6 cm behind the axle)'))
@@ -390,6 +417,10 @@ class ControlLoop:
     controller, cmd_pub, prune(), to_robot(), get_parameter / get_clock / get_logger."""
 
     def init_control_state(self):
+        lim = self.get_parameter('wheel_limit').value
+        pub = getattr(self, 'cmd_pub', None)
+        if lim > 0.0 and pub is not None and not isinstance(pub, WheelLimitedPublisher):
+            self.cmd_pub = WheelLimitedPublisher(pub, lim)      # C-1
         self.done = False
         self.finish_from = None     # travel when the axle reached the finish T (finish_past)
         self.blind = 0.0            # distance driven without any path
@@ -589,7 +620,7 @@ SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority'
                 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'rule.comp_filter', 'rule.board_mask',
                 'perf_log_every', 'obstacle_detect', 'x_far_flat',
                 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'pose_sync_imu', 'pose_sync_odom',
-                'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time')
+                'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit')
 
 
 def code_version():
