@@ -187,6 +187,21 @@ def declare_follower_parameters(node):
     node.declare_parameter('pid_kp', 0.0, rng(0.0, 50.0, 'steering per metre of cross-track error [rad/s/m]'))
     node.declare_parameter('pid_ki', 0.0, rng(0.0, 50.0, 'integral gain [rad/s/(m s)]'))
     node.declare_parameter('pid_kd', 0.0, rng(0.0, 10.0, 'derivative gain [rad/s/(m/s)]'))
+    # control phase 5 (control/segment.py, control/TRACK.md): all off by default
+    node.declare_parameter('speed_law', 'curv')   # 'curv' = 6 cm chord curvature (as before), 'seg' = long chord + dead band + hold
+    node.declare_parameter('speed_chord', 0.12, rng(0.04, 0.4, "speed_law seg: chord length for the heading change [m]"))
+    node.declare_parameter('speed_kdead', 0.6, rng(0.0, 5.0, "speed_law seg: curvature below this reads as straight [1/m]"))
+    node.declare_parameter('speed_hold_s', 0.15, rng(0.0, 1.0, "speed_law seg: a lower curvature limit is applied after it has held this long [s]"))
+    node.declare_parameter('vertex_turn', 'off')  # 'off' (pure pursuit) | 'pivot' | 'arc' | 'short': how to take a 90 deg vertex
+    node.declare_parameter('vertex_min_deg', 60.0, rng(30.0, 120.0, 'vertex: heading change between vertex_chord chords [deg]'))
+    node.declare_parameter('vertex_chord', 0.08, rng(0.03, 0.2, 'vertex: chord for the vertex test [m]'))
+    node.declare_parameter('vertex_stop_off', 0.0, rng(-0.1, 0.1, 'pivot: axle stops this far past the vertex [m] (0.0645 = body centre on it)'))
+    node.declare_parameter('vertex_radius', 0.05, rng(0.02, 0.4, 'arc: turn radius of the axle [m]'))
+    node.declare_parameter('vertex_v', 0.08, rng(0.02, 0.3, 'arc / short: speed at the vertex [m/s]'))
+    node.declare_parameter('vertex_w', 1.5, rng(0.3, 3.0, 'pivot: turn rate [rad/s]'))
+    node.declare_parameter('vertex_exit_deg', 6.0, rng(1.0, 30.0, 'pivot / arc: turn ends this close to the outgoing heading [deg]'))
+    node.declare_parameter('vertex_lookahead', 0.05, rng(0.02, 0.3, 'short: lookahead near the vertex [m]'))
+    node.declare_parameter('vertex_engage', 0.35, rng(0.1, 1.0, 'pivot / arc: steer on the incoming line from this far before the vertex [m]'))
     # line restoration: 'path' = extend the planned path when it runs out (legacy),
     # 'map' = perception writes the restored route into the map it hands to planning
     node.declare_parameter('restore_mode', 'path')
@@ -663,7 +678,8 @@ SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority'
                 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'rule.comp_filter', 'rule.board_mask', 'rule.fast',
                 'perf_log_every', 'obstacle_detect', 'x_far_flat',
                 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'pose_sync_imu', 'pose_sync_odom',
-                'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit')
+                'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit',
+                'speed_law', 'vertex_turn')
 
 
 def code_version():

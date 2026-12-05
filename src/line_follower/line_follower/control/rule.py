@@ -19,12 +19,16 @@ AHEAD of the robot.
     0.15 m/s on a frozen pose and overshot a corner. The split control_node stamps node.pose_rx /
     node.path_rx; without them (single node) these checks are off.
 A path that simply ends at the robot is left to the node's search as before.
+
+2026-12-06 (control phase 5, off by default): speed_law 'seg' (long-chord curvature, dead band, hold)
+and vertex_turn 'pivot' / 'arc' / 'short' for 90-degree vertices, see control/segment.py.
 """
 import math
 
 import numpy as np
 
 from .base import Controller
+from .segment import L_HALF, HoldFilter, VertexTurn, seg_vlim
 
 
 def wrap(a):
@@ -50,6 +54,9 @@ class RuleController(Controller):
         self.trail = []            # (x, y) odom, oldest first; kept across reset()
         self.refuse_s = 0.0
         self.e_int, self.e_prev = 0.0, None
+        self.t_acc = 0.0           # controller time (sum of dt)
+        self.hold = HoldFilter()   # speed_law seg
+        self.vt = VertexTurn()     # vertex_turn (memory kept across reset(): a search during a turn)
 
     def reset(self):
         self.e_int, self.e_prev = 0.0, None
@@ -103,6 +110,11 @@ class RuleController(Controller):
         return near, int(off[0]) if len(off) else len(near)
 
     def compute(self, rp, dt):
+        self.t_acc += dt
+        if self._gp('vertex_turn', 'off') != 'off':
+            cmd = self._vertex_pre(rp)
+            if cmd is not None:
+                return cmd
         age = self._age('pose_rx')
         if age is not None and age > self.POSE_TIMEOUT:
             self._warn(f'control: no new pose for {age:.1f} s: stopped')
@@ -151,7 +163,16 @@ class RuleController(Controller):
         # speed limit from the curvature of the path ahead, with braking distance
         v_lim = v_max
         s, a, prev_h = math.hypot(*rp[0]), rp[0], None
-        for b in rp[1:]:
+        law = self._gp('speed_law', 'curv')
+        if law == 'seg':
+            v_c, _, _ = seg_vlim(rp, v_max, v_min, a_lat, a_dec, gp('speed_chord').value, gp('speed_kdead').value)
+            v_lim = self.hold(self.t_acc, v_c, gp('speed_hold_s').value)
+            # the plain path length still counts below (s), the chord loop is skipped
+            s += sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(rp[:-1], rp[1:]))
+            rp_k = []
+        else:
+            rp_k = rp[1:]
+        for b in rp_k:
             seg = math.hypot(b[0] - a[0], b[1] - a[1])
             if seg < 0.05:
                 continue
@@ -172,16 +193,26 @@ class RuleController(Controller):
             # 't' here = a T the planner did not accept as the finish (e.g. judge.t_min_travel): the
             # path still ends there. V2_01 2nd corner: a 9 cm 't' path got no limit, v 0.25 at w -3
             v_lim = min(v_lim, math.sqrt(v_min * v_min + 2.0 * a_dec * max(0.0, s - 0.10)))
+        vx = self._vertex_track(a_dec) if self._gp('vertex_turn', 'off') != 'off' else None
+        if vx is not None:
+            v_lim = min(v_lim, vx['v_lim'])
         v = max(min(v_min, v_lim), min(v_lim, node.v_cmd + a_acc * dt))
         v = max(v, node.v_cmd - 1.0 * dt)
 
         # pure pursuit
         ld = gp('lookahead_min').value + gp('lookahead_gain').value * v
+        if vx is not None and vx.get('ld') is not None:
+            ld = vx['ld']
         tgt = rp[-1]
         for p in rp[start:]:
             if math.hypot(p[0], p[1]) >= ld:
                 tgt = p
                 break
+        if vx is not None and vx.get('line') is not None:
+            # approach: target on the incoming line ld ahead of the axle's foot point (not on the
+            # outgoing leg: pure pursuit would cut the corner from ld before the vertex)
+            F, din = vx['line']
+            tgt = (F[0] + din[0] * ld, F[1] + din[1] * ld)
         d2 = max(1e-4, tgt[0] ** 2 + tgt[1] ** 2)
         alpha = math.atan2(tgt[1], tgt[0])
         if abs(alpha) > math.radians(60):
@@ -204,3 +235,94 @@ class RuleController(Controller):
             w += kp * e + ki * self.e_int + kd * de
         w = max(-w_max, min(w_max, w))
         return v, w
+
+    # ---- control phase 5: vertex turn (control/segment.py) ------------------------
+    def _gp(self, name, default):
+        try:
+            return self.node.get_parameter(name).value
+        except Exception:          # parameter not declared (older node)
+            return default
+
+    def _vertex_cfg(self):
+        gp = self.node.get_parameter
+        cap = self._gp('wheel_limit', 0.0) or 0.24
+        R = gp('vertex_radius').value
+        return dict(mode=gp('vertex_turn').value, chord=gp('vertex_chord').value, min_deg=gp('vertex_min_deg').value,
+                    detect_max=0.8, forget_s=1.0, stop_off=gp('vertex_stop_off').value, R=R,
+                    v_arc=min(gp('vertex_v').value, cap / (1.0 + L_HALF / R)), w=min(gp('vertex_w').value, cap / L_HALF),
+                    exit=math.radians(gp('vertex_exit_deg').value), ld=gp('vertex_lookahead').value,
+                    v_v=gp('vertex_v').value, engage=gp('vertex_engage').value)
+
+    def _vertex_pre(self, rp):
+        """Vertex memory update; the turn itself (pivot / arc) bypasses path tracking. -> (v, w) or None."""
+        pose = getattr(self.node, 'pose', None)
+        if pose is None:
+            return None
+        cfg = self._vertex_cfg()
+        vt, t = self.vt, self.t_acc
+        if vt.state != 'turn' and len(rp) >= 2:
+            vt.observe(rp, pose, t, cfg)
+        if vt.mem is None:
+            vt.state = 'idle'
+            return None
+        Vr, din, d_along, lat = vt.geometry(pose)
+        mode = cfg['mode']
+        if vt.state == 'turn':
+            herr = wrap(vt.mem['hout'] - pose[2])
+            if abs(herr) < cfg['exit'] or t - vt.t_turn > 4.0 or herr * vt.mem['turn'] < -0.2:
+                vt.done = (vt.mem['V'], t)
+                vt.mem, vt.state = None, 'idle'
+                self._info(f'vertex: turn done (heading error {math.degrees(herr):+.0f} deg, {t - vt.t_turn:.1f} s)')
+                return None
+            if mode == 'pivot':
+                w = math.copysign(min(cfg['w'], max(0.5, 3.0 * abs(herr))), herr)
+                return 0.0, w
+            return cfg['v_arc'], math.copysign(cfg['v_arc'] / cfg['R'], vt.mem['turn'])
+        if d_along < -0.10 or (mode == 'short' and d_along < -0.03):
+            vt.done = (vt.mem['V'], t)          # passed it
+            vt.mem, vt.state = None, 'idle'
+            return None
+        if mode in ('pivot', 'arc'):
+            if vt.state == 'idle' and d_along <= cfg['engage'] and abs(lat) < 0.08:
+                vt.state = 'approach'
+            if vt.state == 'approach':
+                if mode == 'pivot':
+                    go = d_along <= -cfg['stop_off'] + 0.003
+                else:
+                    go = d_along <= cfg['R'] * math.tan(0.5 * abs(vt.mem['turn'])) + 0.06 * cfg['v_arc']
+                if go:
+                    vt.state, vt.t_turn = 'turn', t
+                    self._info(f"vertex: {mode} turn {math.degrees(vt.mem['turn']):+.0f} deg at "
+                               f"{d_along:+.3f} m (lateral {lat:+.3f} m)")
+                    return self._vertex_pre(rp)
+        return None
+
+    def _vertex_track(self, a_dec):
+        """Speed limit / lookahead / incoming-line target while a vertex is remembered ahead."""
+        vt = self.vt
+        pose = getattr(self.node, 'pose', None)
+        if vt.mem is None or pose is None:
+            return None
+        cfg = self._vertex_cfg()
+        Vr, din, d_along, lat = vt.geometry(pose)
+        out = {'v_lim': 9.0}
+        mode = cfg['mode']
+        if mode == 'pivot':
+            d = d_along + cfg['stop_off']
+            out['v_lim'] = 0.0 if d <= 0.003 else max(0.03, math.sqrt(2.0 * a_dec * d))
+        elif mode == 'arc':
+            d = d_along - cfg['R'] * math.tan(0.5 * abs(vt.mem['turn']))
+            out['v_lim'] = math.sqrt(cfg['v_arc'] ** 2 + 2.0 * a_dec * max(0.0, d - 0.03))
+        else:
+            out['v_lim'] = math.sqrt(cfg['v_v'] ** 2 + 2.0 * a_dec * max(0.0, d_along - 0.05))
+            if d_along < 0.30:
+                out['ld'] = cfg['ld']
+        if vt.state == 'approach':
+            F = (Vr[0] - din[0] * d_along, Vr[1] - din[1] * d_along)
+            out['line'] = (F, din)
+        return out
+
+    def _info(self, msg):
+        log = getattr(self.node, 'get_logger', None)
+        if log is not None:
+            log().info(msg)
