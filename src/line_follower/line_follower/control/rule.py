@@ -273,6 +273,9 @@ class RuleController(Controller):
             return None
         cfg = self._vertex_cfg()
         vt, t = self.vt, self.t_acc
+        if getattr(self.node, 't_point', None) is not None and vt.state != 'turn':
+            vt.mem, vt.state = None, 'idle'      # the finish T is accepted: the finish stop takes over
+            return None
         if vt.state != 'turn' and len(rp) >= 2:
             vt.observe(rp, pose, t, cfg)
         if vt.mem is None:

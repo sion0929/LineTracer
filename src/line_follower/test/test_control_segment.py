@@ -3,7 +3,7 @@
   * speed_law 'seg' ignores mm path wobble on a straight (rule.py's 6 cm chords read 2 mm as kappa ~1 1/m)
     but still brakes for a 90 deg vertex, also when the vertex is closer than one chord;
   * find_vertex finds sharp and 5 cm-rounded corners, not the r 0.1 m loop nor a straight running into the
-    r 0.09 m teardrop arc (both legs must be straight, the outgoing one >= 0.10 m);
+    r 0.09 m teardrop arc nor the finish T bar (both legs straight, the outgoing one >= 0.15 m);
   * fold_cut cuts a path that turns back on itself at the fold, never a 90 deg corner or the loop arc;
     find_vertex does not take such a fold (turn > 120 deg) for a corner;
   * a right branch shown for a few frames at a crossing (the path then goes straight on) is not turned
@@ -257,3 +257,11 @@ def test_corner_drawn_a_few_cm_off_the_remembered_vertex_is_still_turned_on():
     assert not ctl._path_turns_at(straight, (0.0, 0.0, 0.0))
     other = [(0.02 * k, 0.0) for k in range(-2, 4)] + [(0.06, -0.02 * k) for k in range(1, 30)]
     assert not ctl._path_turns_at(other, (0.0, 0.0, 0.0))
+
+
+def test_finish_bar_is_not_an_outgoing_leg():
+    for turn in (-1, 1):
+        # half bar 0.10 m + half tape 0.01 m and a little map smear: 0.13 m (leg_min 0.10 took it)
+        bar = [(x, 0.0) for x in np.arange(0.0, 0.40, 0.02)] + [(0.40, turn * y) for y in np.arange(0.0, 0.131, 0.01)]
+        assert find_vertex(bar) is None, turn
+    assert find_vertex(corner_path(0.4, leg=0.2)) is not None       # a real corner, 0.2 m of its leg seen

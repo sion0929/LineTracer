@@ -126,12 +126,14 @@ class HoldFilter:
         self.buf = []
 
 
-def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01, leg_tol=0.012, leg_min=0.10, max_deg=120.0):
+def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01, leg_tol=0.012, leg_min=0.15, max_deg=120.0):
     """First vertex of the path ahead: (V (robot frame), h_in, h_out, turn angle, arc distance) or None.
     Both legs must be straight (max residual <= leg_tol about their line) and the outgoing one >= leg_min
     long: a 90 deg arc into the r 0.1 m loop is not a vertex (sim 02:4x: a pivot there lost the loop).
     The turn must be <= max_deg: a path folding back on itself (U-turn, e.g. inside the loop or at a leg
-    end not seen yet) is not a corner to turn on (sim 03:0x: an arc turn of -179 deg lost the loop)."""
+    end not seen yet) is not a corner to turn on (sim 03:0x: an arc turn of -179 deg lost the loop).
+    leg_min 0.15 m: the finish T bar (0.10 m either side) is not an outgoing leg (sim 03:3x: an arc turn
+    onto the bar 10 cm before it, the finish not yet accepted)."""
     P = resample(rp, step)
     n = len(P)
     m = max(2, int(round(chord / step)))
