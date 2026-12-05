@@ -7,7 +7,8 @@
   * fold_cut cuts a path that turns back on itself at the fold, never a 90 deg corner or the loop arc;
     find_vertex does not take such a fold (turn > 120 deg) for a corner;
   * a right branch shown for a few frames at a crossing (the path then goes straight on) is not turned
-    on: at the turn point the current path must still take the remembered outgoing leg;
+    on: at the turn point the current path must still run the remembered outgoing way near V, which it
+    also does when the planner draws the outgoing leg 6 cm off V (sim nm2 C1);
   * lookahead_kappa: curve_kappa reads the r 0.09 m loop (11 1/m), not a vertex; with it pure pursuit
     cuts less into the loop on the way in from the straight;
   * defaults (speed_law curv, vertex_turn off) give exactly the old commands;
@@ -240,3 +241,19 @@ def test_branch_shown_briefly_at_a_crossing_is_not_turned_on():
         # without the check: an arc turn of -90 deg at the crossing, 6 cm off the line before pursuit
         # brings the robot back
         assert x > 1.5 and y_max < 0.01, (mode, x, y_max)
+
+
+def test_corner_drawn_a_few_cm_off_the_remembered_vertex_is_still_turned_on():
+    """sim nm2 seed 4 C1: near the corner the planner drew the outgoing leg from the robot's position,
+    6 cm before the remembered V; that is still the corner (a 3 cm position check dropped it)."""
+    from line_follower.control.rule import RuleController
+    from line_follower.control.segment import VertexTurn
+    ctl = RuleController.__new__(RuleController)
+    ctl.vt = VertexTurn()
+    ctl.vt.mem = dict(V=(0.06, 0.0), hin=0.0, hout=math.radians(88.0), turn=math.radians(88.0))
+    shifted = [(-0.02, 0.0), (0.0, 0.0)] + [(0.0 + 0.001 * k, 0.02 * k) for k in range(1, 30)]
+    assert ctl._path_turns_at(shifted, (0.0, 0.0, 0.0))
+    straight = [(0.02 * k, 0.0) for k in range(-2, 40)]
+    assert not ctl._path_turns_at(straight, (0.0, 0.0, 0.0))
+    other = [(0.02 * k, 0.0) for k in range(-2, 4)] + [(0.06, -0.02 * k) for k in range(1, 30)]
+    assert not ctl._path_turns_at(other, (0.0, 0.0, 0.0))

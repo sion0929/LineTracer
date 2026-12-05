@@ -304,8 +304,8 @@ class RuleController(Controller):
                 else:
                     go = d_along <= cfg['R'] * math.tan(0.5 * abs(vt.mem['turn'])) + 0.06 * cfg['v_arc']
                 if go and not self._path_turns_at(rp, pose):
-                    # the path the robot follows now does not take the outgoing leg (a branch shown for a
-                    # few frames at a crossing, sim c4a nm2 seed 2): no blind turn, back to path tracking
+                    # the path the robot follows now does not go the outgoing way near V (a branch shown for
+                    # a few frames at a crossing, sim c4a nm2 seed 2): no blind turn, back to path tracking
                     self._info(f"vertex: {mode} turn {math.degrees(vt.mem['turn']):+.0f} deg dropped "
                                f"(the path no longer turns there, at {d_along:+.3f} m)")
                     vt.done = (vt.mem['V'], t)
@@ -326,16 +326,25 @@ class RuleController(Controller):
                     return self._vertex_pre(rp)
         return None
 
-    def _path_turns_at(self, rp, pose, ahead=0.06, tol=0.03):
-        """The current path passes the point `ahead` m along the remembered outgoing leg from V."""
+    def _path_turns_at(self, rp, pose, near=0.15, chord=0.03, tol_deg=30.0):
+        """The current path runs along the remembered outgoing direction (within tol_deg) somewhere within
+        `near` m of V. A path straight on through a crossing or into the other branch of a T does not;
+        the real corner does even when the planner draws its outgoing leg a few cm off the remembered V
+        (sim nm2 C1: 6 cm, drawn from the robot's position)."""
         m = self.vt.mem
         if m is None or len(rp) < 2:
             return False
         Vr = self.vt.to_robot(pose, m['V'])
         a = m['hout'] - pose[2]
-        qx, qy = Vr[0] + ahead * math.cos(a), Vr[1] + ahead * math.sin(a)
         P = resample(rp, 0.01)
-        return bool(np.min((P[:, 0] - qx) ** 2 + (P[:, 1] - qy) ** 2) < tol * tol)
+        k = max(1, int(round(chord / 0.01)))
+        if len(P) <= k:
+            return False
+        d = P[k:] - P[:-k]
+        mid = 0.5 * (P[k:] + P[:-k])
+        close = (mid[:, 0] - Vr[0]) ** 2 + (mid[:, 1] - Vr[1]) ** 2 < near * near
+        along = (d[:, 0] * math.cos(a) + d[:, 1] * math.sin(a)) > math.cos(math.radians(tol_deg)) * np.hypot(d[:, 0], d[:, 1])
+        return bool(np.any(close & along))
 
     def _vertex_cut(self, rp):
         """Index of the path point at the remembered vertex (None: no vertex / not on this path)."""
