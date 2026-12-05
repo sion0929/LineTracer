@@ -283,7 +283,7 @@ class RuleController(Controller):
             vt.mem, vt.state = None, 'idle'
             return None
         if mode in ('pivot', 'arc'):
-            if vt.state == 'idle' and d_along <= cfg['engage'] and abs(lat) < 0.08:
+            if vt.state == 'idle' and d_along <= cfg['engage'] and abs(lat) < 0.08 and vt.mem.get('n', 1) >= 3:
                 vt.state = 'approach'
             if vt.state == 'approach':
                 if mode == 'pivot':

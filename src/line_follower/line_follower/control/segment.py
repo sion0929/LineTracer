@@ -203,20 +203,25 @@ class VertexTurn:
             return
         f = find_vertex(rp, cfg['chord'], cfg['min_deg'], cfg['detect_max'])
         if f is None:
-            if self.mem is not None and t - self.mem['t_seen'] > cfg['forget_s'] and self.state == 'idle':
-                self.mem = None
+            # not seen any more: forget it (also while approaching, unless it is already within one
+            # chord of the axle, where the path can no longer show it: e.g. the planner chose the other
+            # branch of a T after a few frames)
+            if self.mem is not None and t - self.mem['t_seen'] > cfg['forget_s']:
+                if self.state == 'idle' or self.geometry(pose)[2] > cfg['chord'] + 0.04:
+                    self.mem, self.state = None, 'idle'
             return
         V, hin, hout, turn, dist = f
         Vo = self.to_odom(pose, V)
         if self.done is not None and math.hypot(Vo[0] - self.done[0][0], Vo[1] - self.done[0][1]) < 0.15 \
                 and t - self.done[1] < 3.0:
             return                 # the vertex just turned (its outgoing leg still starts there)
-        rec = dict(V=Vo, hin=wrap(pose[2] + hin), hout=wrap(pose[2] + hout), turn=turn, t_seen=t, dist=dist)
+        rec = dict(V=Vo, hin=wrap(pose[2] + hin), hout=wrap(pose[2] + hout), turn=turn, t_seen=t, dist=dist, n=1)
         m = self.mem
         if m is None:
             self.mem = rec
         elif math.hypot(Vo[0] - m['V'][0], Vo[1] - m['V'][1]) < 0.08 and turn * m['turn'] > 0:
-            # nearer sightings are better: take the newest
+            # nearer sightings are better: take the newest, count the sightings
+            rec['n'] = m.get('n', 1) + 1
             self.mem = rec
         elif dist < m.get('dist', 9.0) - 0.05 and self.state == 'idle':
             self.mem = rec         # a nearer, different vertex
