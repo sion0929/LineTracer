@@ -195,7 +195,12 @@ def board_filter_fast(mask, bev_bgr, valid, margin_cm=2.5, min_inside=0.25, h=(8
     seen = valid > 0
     n_seen = int(np.count_nonzero(seen))
     if n_seen == 0:
-        return np.zeros_like(mask)
+        # board_keep: nothing seen -> empty keep, every component has 0 cells inside and stays only when
+        # min_inside <= 0 (as component_board_filter)
+        lut = np.zeros(n, mask.dtype)
+        if not min_inside > 0.0:
+            lut[ks] = 255
+        return lut[lab]
     lo, hi = (int(h[0]), int(s[0]), int(v_min)), (int(h[1]), int(s[1]), 255)
     hsv = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2HSV)
     cov = int(np.count_nonzero((cv2.inRange(hsv, lo, hi) > 0) & seen)) / n_seen
