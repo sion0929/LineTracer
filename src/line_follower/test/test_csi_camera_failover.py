@@ -196,3 +196,37 @@ def test_unusable_lock_file_runs_unlocked(tmp_path):
         assert any('without the camera lock' in m for lvl, m in log.lines if lvl == 'W')
     finally:
         path.chmod(0o644)
+
+
+def test_full_disk_lock_write_does_not_stop_the_camera(tmp_path, monkeypatch):
+    # /tmp is on '/': with the disk full the pid write fails (ENOSPC); the camera must still stream
+    import errno as _errno
+    n, log = make_node(tmp_path, [[True] * 3])
+    real_write = cc.os.write
+
+    def full(fd, data):
+        raise OSError(_errno.ENOSPC, 'No space left on device')
+    monkeypatch.setattr(cc.os, 'write', full)
+    n.spin_once()
+    monkeypatch.setattr(cc.os, 'write', real_write)
+    assert n.locked and n.lock.fd is not None and len(n.published) == 1
+    assert any('pid not written' in m for lvl, m in log.lines if lvl == 'W')
+    other = cc.CameraLock(0, lock_dir=str(tmp_path))
+    assert not other.try_acquire()          # the lock itself is held
+    n.close()
+
+
+def test_outage_across_a_reopen_is_one_gap(tmp_path):
+    # ACSync: frames, a failed read, the reopened session's first frame 5 s later -> gap 5 s
+    n, log = make_node(tmp_path, [[True, True, False], [True, True]])
+    t = [100.0]
+    real = cc.time.monotonic
+    cc.time.monotonic = lambda: t[0]
+    try:
+        n.t_log = 100.0
+        for dt in (0.0, 0.033, 5.0, 0.0, 0.033):
+            t[0] += dt
+            n.spin_once()
+        assert n.reopens == 1 and n.gaps == 1 and n.gap_max == pytest.approx(5.0, abs=0.05)
+    finally:
+        cc.time.monotonic = real

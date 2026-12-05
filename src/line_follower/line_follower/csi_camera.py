@@ -23,9 +23,13 @@ Failure handling (system part, 2026-12-06; the frames, stamps and QoS are unchan
   ~5 s = nvarguscamerasrc acquire-wait) reopens at once, as before.
 - acquire_wait_ns > 0 sets nvarguscamerasrc acquire-wait (default 0 = element default 5 s).
   Not tried on the camera yet: off by default.
-- Frame gaps longer than stall_warn_s are counted and reported once per 10 s log window.
+- Frame gaps longer than stall_warn_s (a reopen included) are counted and reported once per 10 s
+  log window, with the longest gap: the line comes with the first frame after an outage.
 - SIGINT/SIGTERM set a flag; the loop ends and the capture is released, so nvargus does not
-  have to clean up after an 'abnormally terminated' client (47 of 153 sessions on 12-04/05).
+  have to clean up after an 'abnormally terminated' client (52 of 149 sessions on 12-04/05).
+  A read blocked in a stall (up to acquire-wait 5 s) delays the exit until it returns; launch's
+  SIGTERM is also caught, so a release that hangs ends with launch's SIGKILL (10 s after SIGINT).
+- No threads: the signal handler only sets the flag; capture, publish and logging run in the loop.
 """
 import errno
 import fcntl
@@ -85,10 +89,16 @@ class CameraLock:
             os.close(fd)
             if e.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
                 return False
-            raise
-        os.ftruncate(fd, 0)
-        os.write(fd, f'{os.getpid()}\n'.encode())
+            self.error = f'{self.path}: flock: {e.strerror}; running without the camera lock'
+            return True
         self.fd = fd
+        try:
+            # the holder's pid, for the other node's message only; /tmp is on '/', which may be full
+            # (ENOSPC): the lock is held either way, so a failed write must not stop the camera
+            os.ftruncate(fd, 0)
+            os.write(fd, f'{os.getpid()}\n'.encode())
+        except OSError as e:
+            self.error = f'{self.path}: pid not written ({e.strerror}); the lock is held'
         return True
 
     def holder(self):
@@ -199,7 +209,7 @@ class CsiCamera(Node):
             self.cap.release()
             self.cap = None
             self.reopens += 1
-            self.t_frame = None
+            # t_frame is kept: the first frame after the reopen counts the whole outage as one gap
             self._session_failed()
             return
         self.session_frames += 1
