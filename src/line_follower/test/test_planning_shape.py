@@ -216,3 +216,61 @@ def test_vertex_output_contract(theta):
     for part, d in ((Q[:k], mem['d1']), (Q[k + 1:], mem['d2'])):
         lat = (part - V) @ np.array([-d[1], d[0]])
         assert np.abs(lat).max() < 1e-9
+
+
+# ---- straight gap link ('judge:gaplink', default off) ---------------------------------------
+def gap_map(gap=0.12, resume_angle=0.0, lat=0.0, side_arm=False):
+    """A line along +x to x=0.5 (seen), a seen-empty gap, the line resumes at x=0.5+gap."""
+    m = LineMap()
+    draw(m, -0.3, 0.0, 0.5, 0.0)
+    a = math.radians(resume_angle)
+    x0 = 0.5 + gap
+    draw(m, x0, lat, x0 + 0.5 * math.cos(a), lat + 0.5 * math.sin(a))
+    if side_arm:
+        draw(m, 0.56, 0.0, 0.56, 0.4)                     # a branch leaving inside the gap (junction)
+        m.grid[C0 - 3:C0 + 4, int(round(0.51 / RES)) + C0:int(round(0.555 / RES)) + C0] = 0
+        m.grid[C0 - 3:C0 + 4, int(round(0.565 / RES)) + C0:int(round(x0 / RES)) + C0 - 1] = 0
+    m.seen[:, :] = 1                                      # all looked at: the gap is seen empty
+    return m
+
+
+def plan_once(flags, m, x=0.30):
+    node = Node()
+    node.map = m
+    node.pose = (x, 0.0, 0.0)
+    node.travel = x
+    pl = JudgePlanner(node, flags)
+    pl.replan()
+    raw = pl._sh_raw if pl._sh_raw is not None else node.path
+    return node, pl, np.asarray(raw)
+
+
+def test_gaplink_joins_a_collinear_paint_gap():
+    m = gap_map(0.12)
+    _, _, base = plan_once('right,freeze', m)
+    assert base[:, 0].max() < 0.52                         # base stops at the gap
+    node, pl, raw = plan_once('right,freeze,gaplink', gap_map(0.12))
+    assert pl.n_gaplink == 1
+    assert raw[:, 0].max() > 0.9                           # runs on along the resumed line
+    assert np.abs(raw[:, 1]).max() < 0.01
+    seg = np.hypot(*np.diff(raw, axis=0).T)
+    assert seg.max() < 0.03
+
+
+@pytest.mark.parametrize('kw', [dict(gap=0.20), dict(resume_angle=45.0), dict(resume_angle=-20.0),
+                                dict(lat=0.04), dict(side_arm=True)])
+def test_gaplink_refuses(kw):
+    """Too long a gap, a line resuming at an angle (C2 mechanism B: a corner stub joined to the other
+    leg at ~45 deg), offset sideways, or a branch at the gap (a junction, T3)."""
+    node, pl, raw = plan_once('right,freeze,gaplink', gap_map(**kw))
+    assert pl.n_gaplink == 0
+
+
+def test_gaplink_off_by_default_and_no_change_without_gap():
+    m = LineMap()
+    draw(m, -0.3, 0.0, 1.5, 0.0)
+    m.seen[:, :] = 1
+    _, _, a = plan_once('right,freeze', m)
+    _, pl, b = plan_once('right,freeze,gaplink', m)
+    assert pl.n_gaplink == 0 and np.array_equal(a, b)
+    assert JudgePlanner(Node(), 'right,freeze').GAP_LINK is False

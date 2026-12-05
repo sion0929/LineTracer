@@ -215,6 +215,21 @@ class JudgePlanner(RulePlanner):
     SHAPE_VTOL = 20.0       # corner angle tolerance around 90 [deg]
     SHAPE_VGAP = 0.16       # rounded stretch between the two straights at most this long [m]
     SHAPE_VREACH = 0.12     # vertex at most this far past the end of either straight [m]
+    # ---- straight gap link (phase 5 / 4, proposal, default off: 'judge:gaplink') -------------------
+    # Real bags 12-05: right after a 90 deg corner the new leg often has a 9-15 cm seen-empty gap (line
+    # missed while turning); trace's bridge reaches 9 cm, link_unseen allows 3 cm seen-empty, so the path
+    # ends there and control creeps (2-4 s, 0.2-0.3 m per corner). Join the line that resumes beyond a
+    # short gap exactly in line with a straight path end. Never across a junction (side arms at the gap)
+    # and never at an angle (C2 mechanism B joined a corner stub to the other leg at ~45 deg over unseen).
+    GAP_LINK = False
+    GAP_BASE = 0.08         # straight path end used for the heading [m]
+    GAP_STRAIGHT = 0.005    # ... its max residual [m]
+    GAP_MIN = 0.03          # line resumes this far beyond the end at the earliest [m]
+    GAP_MAX = 0.15          # ... at the latest [m]
+    GAP_LAT = 0.02          # ... within this of the end line [m]
+    GAP_ALIGN = math.radians(10)    # the resumed line runs within this of the end heading
+    GAP_MIN_TRACE = 0.15    # ... at least this far (or ends in a T)
+    GAP_SIDE = (0.05, 0.08, 0.12)   # no line this far beside the gap on either side (junction) [m]
 
     def __init__(self, node, off=''):
         super().__init__(node)
@@ -240,7 +255,7 @@ class JudgePlanner(RulePlanner):
         conf_on = {'conf', 'cone', 'branch', 'freeze', 'local'}
         conf_off = {'noconf', 'nocone', 'nobranch', 'nofreeze', 'nolocal'}
         conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink', 'fixlinks'}))
-        legacy = {'straight', 'vertex',
+        legacy = {'straight', 'vertex', 'gaplink',
                   'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
                   'bridge', 'nobridge', 'nolink', 'seencut', 'right'}
         unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks'})
@@ -281,6 +296,8 @@ class JudgePlanner(RulePlanner):
         self.FIX_LINKS = 'fixlinks' in off
         self.SHAPE_STRAIGHT = 'straight' in off or self.SHAPE_STRAIGHT
         self.SHAPE_VERTEX = 'vertex' in off or self.SHAPE_VERTEX
+        self.GAP_LINK = 'gaplink' in off or self.GAP_LINK
+        self.n_gaplink = 0
         self.LINK_UNSEEN = 'nolink' not in off and self.LINK_UNSEEN
         self.PREDICT_SEEN_CUT = 'seencut' in off or self.PREDICT_SEEN_CUT
         self.FINISH_SHAPE = 'nofinish' not in off       # False: RulePlanner's travel-gated finish
@@ -699,6 +716,70 @@ class JudgePlanner(RulePlanner):
         if shaping:
             self._shape_apply()
         self.publish_local_path()
+
+    # ---- straight gap link ('judge:gaplink') ---------------------------------------------------
+    def _gap_link(self):
+        """The open path ends on a straight and the line resumes GAP_MIN-GAP_MAX further, in line with
+        it: join them (fill every 2 cm, then the trace from the resumed line)."""
+        node = self.node
+        p = node.path
+        acc, k = 0.0, len(p) - 1
+        while k > 0 and acc < self.GAP_BASE:
+            acc += math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])
+            k -= 1
+        if acc < self.GAP_BASE or len(p) - k < 4:
+            return False
+        seg = np.asarray(p[k:], float)
+        c = seg.mean(axis=0)
+        X = seg - c
+        th = 0.5 * math.atan2(2.0 * float((X[:, 0] * X[:, 1]).sum()), float((X[:, 0] ** 2).sum() - (X[:, 1] ** 2).sum()))
+        d = np.array([math.cos(th), math.sin(th)])
+        if float(np.dot(seg[-1] - seg[0], d)) < 0.0:
+            d = -d
+        nrm = np.array([-d[1], d[0]])
+        if float(np.abs(X @ nrm).max()) > self.GAP_STRAIGHT:
+            return False
+        E = np.asarray(p[-1], float)
+        hit = None
+        for dist in np.arange(self.GAP_MIN, self.GAP_MAX + 1e-9, 0.01):
+            for lat in (0.0, -0.005, 0.005, -0.01, 0.01, -0.015, 0.015, -0.02, 0.02):
+                q = E + dist * d + lat * nrm
+                if abs(lat) <= self.GAP_LAT and node.map.hit(q[0], q[1]):
+                    hit = (dist, q)
+                    break
+            if hit is not None:
+                break
+        if hit is None:
+            return False
+        for dist in np.arange(0.0, hit[0] + 0.031, 0.02):
+            for lat in self.GAP_SIDE:
+                for sg in (1.0, -1.0):
+                    q = E + dist * d + sg * lat * nrm
+                    if node.map.hit(q[0], q[1]):
+                        return False            # a side arm at the gap: a junction, not a paint gap
+        st = node.map.snap(hit[1][0], hit[1][1], 0.015) or (float(hit[1][0]), float(hit[1][1]))
+        pts2, end2 = node.map.trace(st[0], st[1], math.atan2(d[1], d[0]))
+        if path_len(pts2) < self.GAP_MIN_TRACE and end2 != 't':
+            return False
+        q2 = np.asarray(pts2, float)
+        L = np.r_[0.0, np.cumsum(np.hypot(*np.diff(q2, axis=0).T))]
+        first = q2[L <= 0.10]
+        if len(first) < 3:
+            return False
+        c2 = first.mean(axis=0)
+        Y = first - c2
+        th2 = 0.5 * math.atan2(2.0 * float((Y[:, 0] * Y[:, 1]).sum()), float((Y[:, 0] ** 2).sum() - (Y[:, 1] ** 2).sum()))
+        d2 = np.array([math.cos(th2), math.sin(th2)])
+        if abs(float(np.dot(d2, nrm))) > math.sin(self.GAP_ALIGN):
+            return False
+        if abs(float(np.dot(q2[0] - c, nrm))) > self.GAP_LAT:
+            return False
+        gap = float(np.hypot(*(q2[0] - E)))
+        m = int(gap / 0.02 + 0.5)
+        fill = [(float(E[0] + (q2[0][0] - E[0]) * i / m), float(E[1] + (q2[0][1] - E[1]) * i / m)) for i in range(1, m)]
+        node.path = list(p) + fill + [(float(x), float(y)) for x, y in pts2]
+        node.path_end = end2
+        return True
 
     # ---- output shaping ('judge:straight' / 'judge:vertex', planning/shape.py) -------------------
     def prune(self):
@@ -1661,6 +1742,9 @@ class JudgePlanner(RulePlanner):
         if self.LINK_UNSEEN and node.path_end == 'open' and len(node.path) >= 3:
             if self.link_unseen():
                 self.n_link += 1
+        if self.GAP_LINK and node.path_end == 'open' and len(node.path) >= 4:
+            if self._gap_link():
+                self.n_gaplink += 1
         if node.path_end == 'open' and len(node.path) >= 3:
             if self.USE_CONF and self.CONF_CONE:
                 self._conf_cone()
