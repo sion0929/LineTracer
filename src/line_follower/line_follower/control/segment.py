@@ -106,10 +106,12 @@ class HoldFilter:
         self.buf = []
 
 
-def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01, leg_tol=0.012, leg_min=0.10):
+def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01, leg_tol=0.012, leg_min=0.10, max_deg=120.0):
     """First vertex of the path ahead: (V (robot frame), h_in, h_out, turn angle, arc distance) or None.
     Both legs must be straight (max residual <= leg_tol about their line) and the outgoing one >= leg_min
-    long: a 90 deg arc into the r 0.1 m loop is not a vertex (sim 02:4x: a pivot there lost the loop)."""
+    long: a 90 deg arc into the r 0.1 m loop is not a vertex (sim 02:4x: a pivot there lost the loop).
+    The turn must be <= max_deg: a path folding back on itself (U-turn, e.g. inside the loop or at a leg
+    end not seen yet) is not a corner to turn on (sim 03:0x: an arc turn of -179 deg lost the loop)."""
     P = resample(rp, step)
     n = len(P)
     m = max(2, int(round(chord / step)))
@@ -144,7 +146,7 @@ def find_vertex(rp, chord=0.08, min_deg=60.0, max_dist=0.8, step=0.01, leg_tol=0
     if _leg_res(P[a0:a1 + 1], hin) > leg_tol or _leg_res(P[b0:b1 + 1], hout) > leg_tol:
         return None
     turn = wrap(hout - hin)
-    if abs(turn) < thr:
+    if abs(turn) < thr or abs(turn) > math.radians(max_deg):
         return None
     V = _intersect(P[a0:a1 + 1].mean(axis=0), hin, P[b0:b1 + 1].mean(axis=0), hout)
     if V is None or math.hypot(V[0] - P[i, 0], V[1] - P[i, 1]) > 0.06:

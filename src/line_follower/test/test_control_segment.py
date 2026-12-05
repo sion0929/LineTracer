@@ -5,6 +5,7 @@
   * find_vertex finds sharp and 5 cm-rounded corners, not the r 0.1 m loop nor a straight running into the
     r 0.09 m teardrop arc (both legs must be straight, the outgoing one >= 0.10 m);
   * fold_cut cuts a path that turns back on itself at the fold, never a 90 deg corner or the loop arc;
+    find_vertex does not take such a fold (turn > 120 deg) for a corner;
   * defaults (speed_law curv, vertex_turn off) give exactly the old commands;
   * vertex_turn pivot: a unicycle driven by the controller up a straight into a right-angle corner stops
     with the axle on the vertex, turns on the spot and leaves along the outgoing leg.
@@ -161,3 +162,10 @@ def test_fold_cut_cuts_a_u_turn_not_a_corner_or_the_loop():
     arc = [(x, 0.0) for x in np.arange(0.0, 0.30, 0.02)]
     arc += [(0.30 + 0.09 * math.sin(a), -0.09 + 0.09 * math.cos(a)) for a in np.arange(0.2, 5.0, 0.2)]
     assert fold_cut(arc) is None
+
+
+def test_find_vertex_not_on_a_fold():
+    out = [(x, 0.0) for x in np.arange(0.0, 0.40, 0.02)] + [(0.40, 0.0)]
+    for dy in (-0.012, 0.03, 0.06):           # U-turn back over itself / a hairpin 3-6 cm wide
+        back = [(0.40, dy)] + [(x, dy) for x in np.arange(0.38, 0.0, -0.02)]
+        assert find_vertex(out + back) is None, dy

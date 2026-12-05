@@ -295,6 +295,14 @@ class RuleController(Controller):
                     go = d_along <= -cfg['stop_off'] + 0.003
                 else:
                     go = d_along <= cfg['R'] * math.tan(0.5 * abs(vt.mem['turn'])) + 0.06 * cfg['v_arc']
+                if go and abs(lat) > 0.04:
+                    # not on the incoming line at the turn point: the remembered vertex does not fit what
+                    # the robot is following; no blind turn, back to path tracking
+                    self._info(f"vertex: {mode} turn {math.degrees(vt.mem['turn']):+.0f} deg dropped "
+                               f"(lateral {lat:+.3f} m at {d_along:+.3f} m)")
+                    vt.done = (vt.mem['V'], t)
+                    vt.mem, vt.state = None, 'idle'
+                    return None
                 if go:
                     vt.state, vt.t_turn = 'turn', t
                     self._info(f"vertex: {mode} turn {math.degrees(vt.mem['turn']):+.0f} deg at "
