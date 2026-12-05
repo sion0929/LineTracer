@@ -234,3 +234,26 @@ class VertexTurn:
         d_along = Vr[0] * din[0] + Vr[1] * din[1]          # axle -> V along the incoming line
         lat = -Vr[0] * din[1] + Vr[1] * din[0]             # + = incoming line left of the axle
         return Vr, din, d_along, lat
+
+
+def fold_cut(rp, chord=0.03, fold_deg=150.0, step=0.01):
+    """Index into rp of the first point where the path turns back on itself (heading change > fold_deg
+    between chords of `chord`), or None. A 90 deg corner or the r 0.09 m loop never folds."""
+    p = np.asarray(rp, np.float64)
+    if len(p) < 4:
+        return None
+    d = np.hypot(np.diff(p[:, 0]), np.diff(p[:, 1]))
+    s = np.r_[0.0, np.cumsum(d)]
+    if s[-1] < 3 * chord:
+        return None
+    q = np.arange(0.0, s[-1] + 1e-9, step)
+    P = np.c_[np.interp(q, s, p[:, 0]), np.interp(q, s, p[:, 1])]
+    m = max(2, int(round(chord / step)))
+    thr = math.radians(fold_deg)
+    for i in range(m, len(P) - m):
+        h1 = math.atan2(P[i, 1] - P[i - m, 1], P[i, 0] - P[i - m, 0])
+        h2 = math.atan2(P[i + m, 1] - P[i, 1], P[i + m, 0] - P[i, 0])
+        if abs(wrap(h2 - h1)) > thr:
+            # back to the original points: the last one at or before this arc length
+            return int(np.searchsorted(s, q[i], side='right') - 1)
+    return None
