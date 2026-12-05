@@ -197,3 +197,22 @@ def test_control_prune_keeps_a_vertex_ahead(theta):
     node.pose = (-0.035, 0.0, 0.0)
     pl.prune()
     assert (0.0, 0.0) in node.path
+
+
+@pytest.mark.parametrize('theta', [90.0, 91.0, -89.0, 105.0])
+def test_vertex_output_contract(theta):
+    """Contract with control (lead 12-06): V is one exact point, the points before / after it are on one
+    straight line through V each, no duplicate points and no piece shorter than 1 cm."""
+    P = corner(theta, noise=0.0015, seed=3)
+    out, mem = shape_path(P, CFG)
+    assert mem is not None
+    Q = np.array(out)
+    V = np.asarray(mem['V'])
+    iv = [k for k, q in enumerate(out) if np.hypot(*(np.asarray(q) - V)) < 1e-12]
+    assert len(iv) == 1
+    k = iv[0]
+    seg = np.hypot(*np.diff(Q, axis=0).T)
+    assert seg.min() >= 0.01 - 1e-12
+    for part, d in ((Q[:k], mem['d1']), (Q[k + 1:], mem['d2'])):
+        lat = (part - V) @ np.array([-d[1], d[0]])
+        assert np.abs(lat).max() < 1e-9

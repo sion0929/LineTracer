@@ -196,12 +196,13 @@ def shape_path(pts, cfg, pose=None, mem=None):
     if n < 5:
         return [tuple(map(float, q)) for q in pts], None
     runs, s = straight_runs(P, cfg)
+    runs = list(runs)
     Q = P.copy()
     if cfg['straight']:
         for a, b, c, d in runs:
             Q[a:b + 1] = c + np.outer((P[a:b + 1] - c) @ d, d)
     if not cfg['vertex']:
-        return [tuple(map(float, q)) for q in Q], None
+        return _dedupe(Q, []), None
     # vertices between consecutive straights
     verts = []
     for i in range(len(runs) - 1):
@@ -232,7 +233,7 @@ def shape_path(pts, cfg, pose=None, mem=None):
                 if ang <= math.radians(10.0) and off <= 0.02 and float(np.dot(P[r[0]] - V, d2)) >= -0.03:
                     V2 = _intersect(V, d1, r[2], r[3])
                     if V2 is not None and float(np.hypot(*(V2 - V))) <= 0.02 \
-                            and _inside_corner(P[np.hypot(*(P - V) .T) <= 0.08], V, d1, r[3], 0.012):
+                            and _inside_corner(P[np.hypot(*(P - V).T) <= 0.08], V, d1, r[3], 0.012):
                         # keep the remembered vertex fixed (no drift); both legs drawn through it
                         head = [k for k in range(0, r[0]) if float(np.dot(P[k] - V, d1)) < -0.005]
                         h0, h1 = (head[0], head[-1]) if head else (0, 0)
@@ -241,7 +242,11 @@ def shape_path(pts, cfg, pose=None, mem=None):
                         new_mem = dict(mem)
                     break
     if not verts:
-        return [tuple(map(float, q)) for q in Q], new_mem
+        return _dedupe(Q, []), new_mem
+    # every vertex: both legs drawn through it exactly (V one point, the legs' points collinear with it)
+    for i, V in verts:
+        runs[i] = (runs[i][0], runs[i][1], V, runs[i][3])
+        runs[i + 1] = (runs[i + 1][0], runs[i + 1][1], V, runs[i + 1][3])
     # assemble: points outside the corners as above, the two legs of a corner cut at its vertex
     step = cfg['step']
     after = {i: V for i, V in verts}
@@ -269,4 +274,20 @@ def shape_path(pts, cfg, pose=None, mem=None):
         else:
             nxt = runs[i + 1][0] if i + 1 < len(runs) else n
             out.extend(tuple(q) for q in Q[b + 1:nxt])
-    return [(float(x), float(y)) for x, y in out], new_mem
+    return _dedupe(out, [V for _, V in verts]), new_mem
+
+
+def _dedupe(out, keep, dmin=0.01):
+    """Drop points closer than dmin to the previous kept one (never a vertex): no duplicate points and
+    no piece shorter than 1 cm next to a vertex (control reads the corner as straight + V + straight)."""
+    res = []
+    kv = [(float(V[0]), float(V[1])) for V in keep]
+    for q in out:
+        q = (float(q[0]), float(q[1]))
+        isv = any(abs(q[0] - v[0]) < 1e-12 and abs(q[1] - v[1]) < 1e-12 for v in kv)
+        if res and math.hypot(q[0] - res[-1][0], q[1] - res[-1][1]) < dmin:
+            if isv:
+                res[-1] = q            # the vertex wins over the point just before it
+            continue
+        res.append(q)
+    return res
