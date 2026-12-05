@@ -2,7 +2,9 @@
 
   * speed_law 'seg' ignores mm path wobble on a straight (rule.py's 6 cm chords read 2 mm as kappa ~1 1/m)
     but still brakes for a 90 deg vertex, also when the vertex is closer than one chord;
-  * find_vertex finds sharp and 5 cm-rounded corners, not the r 0.1 m loop;
+  * find_vertex finds sharp and 5 cm-rounded corners, not the r 0.1 m loop nor a straight running into the
+    r 0.09 m teardrop arc (both legs must be straight, the outgoing one >= 0.10 m);
+  * fold_cut cuts a path that turns back on itself at the fold, never a 90 deg corner or the loop arc;
   * defaults (speed_law curv, vertex_turn off) give exactly the old commands;
   * vertex_turn pivot: a unicycle driven by the controller up a straight into a right-angle corner stops
     with the axle on the vertex, turns on the spot and leaves along the outgoing leg.
@@ -12,7 +14,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from line_follower.control.segment import find_vertex, seg_vlim
+from line_follower.control.segment import find_vertex, fold_cut, seg_vlim
 
 BASE = dict(v_max=0.25, v_min=0.06, a_lat=0.05, a_dec=0.3, a_acc=0.6, omega_max=3.0,
             speed_profile=[0.0], v_hill=0.30, lookahead_min=0.10, lookahead_gain=0.30,
@@ -142,3 +144,20 @@ def test_plain_pursuit_cuts_the_corner_pivot_does_not():
         cut.append(q[on_bis].max() if on_bis.any() else 0.0)
     assert cut[0] > 0.02                    # pure pursuit (lookahead 0.10 + 0.3 v) cuts inside
     assert cut[1] < 0.01
+
+
+def test_find_vertex_not_on_a_straight_into_the_loop_arc():
+    pts = [(x, 0.0) for x in np.arange(0.0, 0.40, 0.02)]
+    pts += [(0.40 + 0.09 * math.sin(a), -0.09 + 0.09 * math.cos(a)) for a in np.arange(0.2, 4.5, 0.2)]
+    assert find_vertex(pts) is None
+
+
+def test_fold_cut_cuts_a_u_turn_not_a_corner_or_the_loop():
+    out = [(x, 0.0) for x in np.arange(0.0, 0.50, 0.02)] + [(0.50, 0.0)]
+    back = [(x, 0.012) for x in np.arange(0.49, 0.20, -0.02)]
+    k = fold_cut(out + back)
+    assert k is not None and abs(out[min(k, len(out) - 1)][0] - 0.50) < 0.03, k
+    assert fold_cut(corner_path(0.4)) is None
+    arc = [(x, 0.0) for x in np.arange(0.0, 0.30, 0.02)]
+    arc += [(0.30 + 0.09 * math.sin(a), -0.09 + 0.09 * math.cos(a)) for a in np.arange(0.2, 5.0, 0.2)]
+    assert fold_cut(arc) is None
