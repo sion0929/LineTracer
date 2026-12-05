@@ -1,0 +1,358 @@
+{
+ "20261204T091531_61cbb0d3": {
+  "기본": {
+   "frames": 153,
+   "states": {
+    "flat": 153,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 1.6827337601434764,
+   "max_elev": 0.0,
+   "tape_n": 7663,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.5,
+   "map": {
+    "cells": 6854,
+    "components": 323,
+    "isolated": 289,
+    "width_cm": 2.0,
+    "n_width": 15
+   },
+   "ms_mean": 3.393158787599722,
+   "ms_p95": 5.04786716774107
+  },
+  "hill_off+IMU": {
+   "frames": 153,
+   "states": {
+    "flat": 153,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 1.6827337601434764,
+   "max_elev": 0.0,
+   "tape_n": 7663,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.5,
+   "map": {
+    "cells": 6854,
+    "components": 323,
+    "isolated": 289,
+    "width_cm": 2.0,
+    "n_width": 15
+   },
+   "ms_mean": 2.7603537271870606,
+   "ms_p95": 3.9868816034868364
+  },
+  "hill_off noIMU": {
+   "frames": 153,
+   "states": {
+    "flat": 153,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 1.6827337601434764,
+   "max_elev": 0.0,
+   "tape_n": 8089,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.5,
+   "map": {
+    "cells": 6786,
+    "components": 336,
+    "isolated": 304,
+    "width_cm": 2.196899890899658,
+    "n_width": 13
+   },
+   "ms_mean": 2.871122220348494,
+   "ms_p95": 3.9638661779463296
+  }
+ },
+ "20261204T102336_f3d4fa4d": {
+  "기본": {
+   "frames": 81,
+   "states": {
+    "flat": 81,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 1.7522433594060516,
+   "max_elev": 0.0,
+   "tape_n": 2744,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.5,
+   "map": {
+    "cells": 4918,
+    "components": 171,
+    "isolated": 124,
+    "width_cm": 2.196899890899658,
+    "n_width": 26
+   },
+   "ms_mean": 2.872211382139561,
+   "ms_p95": 4.155433241976425
+  },
+  "hill_off+IMU": {
+   "frames": 81,
+   "states": {
+    "flat": 81,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 1.7522433594060516,
+   "max_elev": 0.0,
+   "tape_n": 2744,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.5,
+   "map": {
+    "cells": 4918,
+    "components": 171,
+    "isolated": 124,
+    "width_cm": 2.196899890899658,
+    "n_width": 26
+   },
+   "ms_mean": 3.118955274383256,
+   "ms_p95": 7.49505971907638
+  },
+  "hill_off noIMU": {
+   "frames": 81,
+   "states": {
+    "flat": 81,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 1.7522433594060516,
+   "max_elev": 0.0,
+   "tape_n": 2812,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.5,
+   "map": {
+    "cells": 4818,
+    "components": 171,
+    "isolated": 117,
+    "width_cm": 2.196899890899658,
+    "n_width": 26
+   },
+   "ms_mean": 2.6861544763452785,
+   "ms_p95": 3.8075815537013113
+  }
+ },
+ "cam_20261204T182612": {
+  "기본": {
+   "frames": 62,
+   "states": {
+    "flat": 62,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 0.7441671514775773,
+   "max_elev": 0.0,
+   "tape_n": 4645,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 1.5,
+   "tape_p75_cm": 2.0,
+   "map": {
+    "cells": 1080,
+    "components": 45,
+    "isolated": 34,
+    "width_cm": 2.098449945449829,
+    "n_width": 4
+   },
+   "ms_mean": 2.376581783979558,
+   "ms_p95": 3.045179625041783
+  },
+  "hill_off+IMU": {
+   "frames": 62,
+   "states": {
+    "flat": 62,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 0.7441671514775773,
+   "max_elev": 0.0,
+   "tape_n": 4645,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 1.5,
+   "tape_p75_cm": 2.0,
+   "map": {
+    "cells": 1080,
+    "components": 45,
+    "isolated": 34,
+    "width_cm": 2.098449945449829,
+    "n_width": 4
+   },
+   "ms_mean": 2.9662043823359103,
+   "ms_p95": 2.6541338535025716
+  },
+  "hill_off noIMU": {
+   "frames": 62,
+   "states": {
+    "flat": 62,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 0.7441671514775773,
+   "max_elev": 0.0,
+   "tape_n": 4949,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 1.5,
+   "tape_p75_cm": 2.0,
+   "map": {
+    "cells": 1163,
+    "components": 55,
+    "isolated": 44,
+    "width_cm": 2.196899890899658,
+    "n_width": 5
+   },
+   "ms_mean": 2.263031812169804,
+   "ms_p95": 2.7241201838478446
+  }
+ },
+ "teleop_20261204T192753": {
+  "기본": {
+   "frames": 85,
+   "states": {
+    "flat": 85,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 0.5433261737043336,
+   "max_elev": 0.0,
+   "tape_n": 5053,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.0,
+   "map": {
+    "cells": 1177,
+    "components": 53,
+    "isolated": 37,
+    "width_cm": 2.0,
+    "n_width": 7
+   },
+   "ms_mean": 2.7773982079071535,
+   "ms_p95": 3.796427248744294
+  },
+  "hill_off+IMU": {
+   "frames": 85,
+   "states": {
+    "flat": 85,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 0.5433261737043336,
+   "max_elev": 0.0,
+   "tape_n": 5053,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.0,
+   "map": {
+    "cells": 1177,
+    "components": 53,
+    "isolated": 37,
+    "width_cm": 2.0,
+    "n_width": 7
+   },
+   "ms_mean": 2.584564265372708,
+   "ms_p95": 3.652719489764422
+  },
+  "hill_off noIMU": {
+   "frames": 85,
+   "states": {
+    "flat": 85,
+    "climb": 0,
+    "deck": 0,
+    "descent": 0
+   },
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "view_shrink": 0,
+   "view_shrink_frac": 0.0,
+   "max_view": 1.2850000000000001,
+   "max_abs_pitch": 0.5433261737043336,
+   "max_elev": 0.0,
+   "tape_n": 5097,
+   "tape_median_cm": 2.0,
+   "tape_p25_cm": 2.0,
+   "tape_p75_cm": 2.0,
+   "map": {
+    "cells": 1211,
+    "components": 48,
+    "isolated": 30,
+    "width_cm": 2.196899890899658,
+    "n_width": 6
+   },
+   "ms_mean": 2.5384549787917803,
+   "ms_p95": 3.590456733945757
+  }
+ }
+}

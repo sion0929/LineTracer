@@ -17,7 +17,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from line_follower import node_core, terrain, vision
+from line_follower import node_core, vision
 from line_follower import perception
 from line_follower.perception import stage
 from line_follower.perception.log import SLOPE_CODES, load
@@ -240,10 +240,6 @@ def run_benchmark(run_dir, overlay, frame_limit):
         with ExitStack() as stack:
             for component, obj, names in (
                 ('plugin', node.perception, ('process',)),
-                ('hill/terrain', pipeline.slope, ('update',)),
-                ('hill/terrain', pipeline.hill_memory, ('update', 'mask')),
-                ('hill/terrain', terrain, ('estimate', 'line_mask_profile')),
-                ('hill/terrain', stage, ('_shape_filters', 'middle_band')),
                 ('obstacle', stage.obstacle_mod, ('detect',)),
                 ('map incl. path', node.map, ('freeze', 'update', 'update_obstacles')),
                 ('log', pipeline.log, ('record',)),

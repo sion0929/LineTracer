@@ -29,7 +29,6 @@ from . import restore
 from .line_map import RES, C0
 from .perception import make_perception
 from .control import make_controller
-from . import terrain
 from .scanmatch import ScanMatcher
 from .perception.base import PerceptionOutput
 from .perception.stage import PerceptionStage, REST_PITCH  # noqa: F401

@@ -39,7 +39,7 @@ W, H, P = 1920, 720, 620
 SLOPE = ['flat', 'climb', 'deck', 'descent']
 MAP_KEYS = ('map_mode', 'map_l_hit', 'map_l_miss', 'map_l_min', 'map_l_max', 'map_l_thresh', 'map_near_priority',
             'map_near_margin', 'map_near_erase', 'map_far_confirm', 'map_far_conf', 'map_miss_confirm',
-            'map_edge_guard', 'map_far_miss_keep', 'map_hill_elev', 'map_path_map', 'map_planning_layer')
+            'map_edge_guard', 'map_far_miss_keep', 'map_path_map', 'map_planning_layer')
 
 
 def follower_params(overlay):

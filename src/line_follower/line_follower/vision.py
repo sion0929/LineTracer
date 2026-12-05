@@ -112,6 +112,97 @@ _ONES = np.full((H, W), 255, np.uint8)
 VIEW_ERODE = int(os.environ.get('LF_VIEW_ERODE', '7'))
 _ERODE = np.ones((VIEW_ERODE, VIEW_ERODE), np.uint8)
 
+# The camera range is one fixed ground rectangle (x_near..x_far_flat, +-y_half). Only the image
+# rows/cols that rectangle projects to are warped and filtered (the ROI crop). ROI_MARGIN is how
+# many BEV cells of context are kept on each side of that rectangle so the filters at the ROI edge
+# see the same neighbourhood as the old full-frame path. It is the largest half-size among:
+#   * view validity erosion VIEW_ERODE 7 -> radius 3 cells
+#   * black-hat closing disc rule.bh_kernel 9 -> radius 4 cells (larger bh_kernel2 -> up to ~10)
+#   * board background medianBlur 11 -> radius 5 cells, plus board rim rule.board_margin_cm 2.5
+#     -> 5 cells
+#   * thin opening rule.thin_open 3 -> radius 1 cell
+#   * bilinear sampling at the crop edge -> 1-2 cells
+# 10 + 2 = 12 cells suffice; 16 gives slack for a larger bh_kernel2 / board margin.
+ROI_MARGIN = 16
+
+
+def _roi_box(theta, x_max, margin=ROI_MARGIN):
+    """Image pixel box (u0, u1, v0, v1) the ground ROI + margin projects to."""
+    x_far = min(X_FAR, x_max + margin * RES)
+    x_near = max(0.0, X_NEAR - margin * RES)
+    y = Y_HALF + margin * RES
+    us, vs = [], []
+    for gx in (x_far, x_near):
+        for gy in (y, -y):
+            u, v = ground_to_image(gx, gy, theta)
+            us.append(u)
+            vs.append(v)
+    if not all(math.isfinite(w) for w in us + vs):
+        return 0, W, 0, H
+    # A corner at or behind the camera plane (e.g. X_NEAR below CAM_X) makes the projected box
+    # spuriously wide/full. The full-frame warp already covers such a ground point, so fall back
+    # to the whole frame to stay bit-identical to bev_warp.
+    for gx in (x_far, x_near):
+        for gy in (y, -y):
+            if (gx - CAM_X) * math.cos(theta) - CAM_H * math.sin(theta) <= 0.0:
+                return 0, W, 0, H
+    u0 = max(0, int(math.floor(min(us))) - 2)
+    u1 = min(W, int(math.ceil(max(us))) + 3)
+    v0 = max(0, int(math.floor(min(vs))) - 2)
+    v1 = min(H, int(math.ceil(max(vs))) + 3)
+    if u1 - u0 < 2 or v1 - v0 < 2:
+        return 0, W, 0, H
+    return u0, u1, v0, v1
+
+
+def roi_row0(x_max=X_FAR, margin=ROI_MARGIN):
+    """First full-BEV row the cropped warp writes (rows above it are the margin / unused far rows)."""
+    cut = int((X_FAR - x_max) / RES) if x_max < X_FAR else 0
+    return max(0, cut - int(margin))
+
+
+def roi_view(img, theta=0.0, x_max=X_FAR, scale=1.0, margin=ROI_MARGIN):
+    """Crop `img` to the ROI projection and return (crop, homography, r0).
+
+    The homography maps crop pixels to a BEV array of shape (BH - r0, BW); paste it at row r0.
+    The projection itself is the same as bev_warp (same ground corners -> same BEV grid), only the
+    source is translated to the crop origin, so the BEV coordinates do not change.
+    """
+    u0, u1, v0, v1 = _roi_box(theta, x_max, margin)
+    if scale != 1.0:
+        # INTER_AREA reduction averages whole blocks aligned to pixel 0; start the crop on a
+        # block boundary so crop->resize matches the full-frame resize->warp result exactly.
+        blk = max(1, int(round(1.0 / scale)))
+        u0 -= u0 % blk
+        v0 -= v0 % blk
+    crop = img[v0:v1, u0:u1]
+    if scale != 1.0:
+        crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    r0 = roi_row0(x_max, margin)
+    src = np.float32([ground_to_image(x, y, theta) for x, y in _GP]) * scale
+    m = cv2.getPerspectiveTransform(src, _DST)
+    if r0 > 0:
+        m = np.float64([[1, 0, 0], [0, 1, -r0], [0, 0, 1]]) @ m
+    m = m @ np.float64([[1, 0, u0 * scale], [0, 1, v0 * scale], [0, 0, 1]])
+    return crop, m, r0
+
+
+def bev_roi(img, theta=0.0, x_max=X_FAR, scale=1.0, margin=ROI_MARGIN):
+    """BEV warp of the ROI crop only: (bev, valid, r0) with rows full-BEV r0..BH-1."""
+    crop, m, r0 = roi_view(img, theta, x_max, scale, margin)
+    h = BH - r0
+    if crop.size == 0:
+        return (np.zeros((h, BW) + img.shape[2:], img.dtype),
+                np.zeros((h, BW), np.uint8), r0)
+    valid = cv2.warpPerspective(np.full(crop.shape[:2], 255, np.uint8), m, (BW, h),
+                                flags=cv2.INTER_NEAREST)
+    valid = cv2.erode(valid, _ERODE, borderValue=0)
+    cut = int((X_FAR - x_max) / RES) if x_max < X_FAR else 0
+    if cut > r0:
+        valid[:cut - r0] = 0
+    bev = cv2.warpPerspective(crop, m, (BW, h), flags=cv2.INTER_LINEAR)
+    return bev, valid, r0
+
 
 def bev_to_robot(col, row):
     return X_FAR - row * RES, Y_HALF - col * RES
@@ -147,16 +238,19 @@ def bev_warp(img, theta=0.0, x_max=X_FAR, scale=1.0):
 
 def line_mask(gray, theta=0.0, x_max=X_FAR, thresh_cap=125.0, scale=1.0):
     """Gray camera image -> (BEV line mask, BEV validity mask), both 0/255 (rule plugin).
-    scale < 1: work on the image downscaled by this factor (near range, low resolution)."""
-    if scale != 1.0:
-        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    bev, valid = bev_warp(gray, theta, x_max, scale)
-    seen = valid > 0
+    scale < 1: work on the image downscaled by this factor (near range, low resolution).
+    Only the ROI crop is warped (bev_roi); the output keeps the full BEV shape."""
+    bev, valid_sub, r0 = bev_roi(gray, theta, x_max, scale)
+    valid = np.zeros((BH, BW), np.uint8)
+    valid[r0:] = valid_sub
+    line = np.zeros((BH, BW), np.uint8)
+    seen = valid_sub > 0
     if not seen.any():
-        return np.zeros((BH, BW), np.uint8), valid
+        return line, valid
     # the line is black on a bright mat: anything much darker than the typical ground
     t = min(thresh_cap, 0.62 * float(np.median(bev[seen])))
-    return ((bev < t) & seen).astype(np.uint8) * 255, valid
+    line[r0:] = ((bev < t) & seen).astype(np.uint8) * 255
+    return line, valid
 
 
 def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_diff=30.0, rel=0.25, kernel2=0,
@@ -170,10 +264,14 @@ def line_mask_blackhat(gray, theta=0.0, x_max=X_FAR, scale=1.0, kernel=9, min_di
     brighter or darker (auto exposure, gamma), and blobs wider than the kernel (shadows) become
     their own background instead of a false line.
     """
-    if scale != 1.0:
-        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    bev, valid = bev_warp(gray, theta, x_max, scale)
-    return blackhat_bev(bev, valid, kernel, min_diff, rel, kernel2, edge_fill), valid
+    # Only the image rows/cols the ROI projects to are warped and tested; rows above x_max are
+    # never reported (valid is zero there) so this is the same result inside the ROI.
+    bev, valid_sub, r0 = bev_roi(gray, theta, x_max, scale)
+    line = np.zeros((BH, BW), np.uint8)
+    valid = np.zeros((BH, BW), np.uint8)
+    line[r0:] = blackhat_bev(bev, valid_sub, kernel, min_diff, rel, kernel2, edge_fill)
+    valid[r0:] = valid_sub
+    return line, valid
 
 
 def blackhat_bev(bev, valid, kernel=9, min_diff=30.0, rel=0.25, kernel2=0, edge_fill=0):
@@ -260,19 +358,22 @@ def reject_shaded(line, valid, bgr, theta=0.0, x_max=X_FAR, scale=1.0, ratio=2.5
     unchanged. Isaac harsh light (0-255): lit mat ~24, black line ~33, shadow ~87."""
     if ratio <= 0.0:
         return line
-    if scale != 1.0:
-        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    mx = bgr.max(axis=2).astype(np.float32)
-    mn = bgr.min(axis=2).astype(np.float32)
+    # crop first: only the ROI saturation is warped, same as the line mask
+    crop, m, r0 = roi_view(bgr, theta, x_max, scale)
+    mx = crop.max(axis=2).astype(np.float32)
+    mn = crop.min(axis=2).astype(np.float32)
     sat = np.clip(255.0 * (mx - mn) / (mx + 1.0), 0, 255).astype(np.uint8)
-    sbev, _ = bev_warp(sat, theta, x_max, scale)
-    ground = (valid > 0) & (line == 0)
+    sbev = cv2.warpPerspective(sat, m, (BW, BH - r0), flags=cv2.INTER_LINEAR)
+    lsub = line[r0:]
+    ground = (valid[r0:] > 0) & (lsub == 0)
     if not ground.any():
         return line
     g = float(np.median(sbev[ground]))
     if g < 255.0 * min_ground:
         return line
-    return np.where(sbev.astype(np.float32) > ratio * g, 0, line).astype(np.uint8)
+    out = line.copy()
+    out[r0:] = np.where(sbev.astype(np.float32) > ratio * g, 0, lsub).astype(np.uint8)
+    return out
 
 
 def cut_thick(mask, width_m):

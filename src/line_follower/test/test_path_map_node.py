@@ -159,7 +159,7 @@ def _bev(pose, k):
 
 
 def test_five_node_path_map_pipeline_equals_single_node():
-    kw = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3, map_hill_elev=True)
+    kw = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3)
     direct = LineMap(map_path_map=True, map_planning_layer='path', **kw)
     authority_raw = LineMap(map_path_map=False, **kw)
     pm_node_map = LineMap(map_path_map=True, map_planning_layer='path', **kw)

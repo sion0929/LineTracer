@@ -1,15 +1,12 @@
-# V8 + crest_guard + map_far_miss_keep 169 (closed-loop check of the far-miss rule on top of the crest fix)
 follower_node:
   ros__parameters:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
     map_far_miss_keep: 169
 /**:
   ros__parameters:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
     map_far_miss_keep: 169

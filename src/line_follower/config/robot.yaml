@@ -19,45 +19,18 @@ follower_node:
     finish_min_dist: 14.0
     debug_image: true      # /line_follower/debug for checking detection on the robot
     restore_model: ''      # restoration off (hurt the official track)
-    # Ramp handling with the IMU (adopted 2026-11-25, docs/OPEN_SOURCE_SURVEY.md 5-9):
-    # never-pass case maps 5.4 % -> 16.7 % per run (Fisher p = 0.003), no regression on the
-    # 251 always-pass maps, official track 8/8, hills60 subset 0/24 -> 2/24 (progress +56 %).
-    imu_slip: true          # encoder vs IMU speed: ignore wheel spin ...
-    imu_slip_rate: 0.3      # ... only while the body tips over a crest (|pitch rate| > 0.3 rad/s)
-    imu_floor: true         # project onto the floor tracked with the IMU while on/near a ramp
-    deck_xfar: 0.45         # deck cap when the deck model is not active
-    # V3-NearRule640Hill (adopted 2026-11-27, docs/PERCEPTION_HANDOFF.md 7): on a slope only the
-    # near ground (0.31-0.40 m); on the deck the full range with the ground ahead modelled from the
-    # climb (symmetric hill). Held-out test maps: deck map precision 0.672 -> 0.826 (15/15 maps),
-    # official track closed loop of this exact setting: 8/10 (both failures at the 12.6 m loop crossing);
-    # 10/10 was the earlier Slope40DeckSym2 variant (x_far_unsteady 0.40); one smoke run left the line at 5.64 m.
-    x_far_slope: 0.36       # camera range on a slope only (rocking on flat ground keeps x_far_unsteady 0.50) [m]
-    crest_guard: true       # V9 (2026-11-29): a frame tipped over a ramp edge before the filter follows gets the ramp view (tiles60 14/30 -> 25/30)
-    deck_model: symmetric   # deck: full range, ground ahead from the measured climb (perception/slope.py)
-    # V4-NearRule640HillMem (2026-11-27): remember climbed hills; frames from flat ground write no
-    # line cells on them (ramp edges / shadow). Held-out test maps: up 0.640 -> 0.801, down 0.660 -> 0.990.
-    hill_memory: true
-    # V5: slope range 0.36 m — decoy1000_test hill maps deck 0.945 -> 0.999 (15/15).
     # V6-NearRule640MapSync (2026-11-27): the image is mapped with the heading at its own time from the
     # IMU history (the node used one frame old heading while turning), the dead-reckoned pose that
     # control gets is unchanged. Official closed loop (this exact setting): 10/10, 13.8/14 sections
     # within 2 cm, S11 1.83-1.98 cm (0/10 over 2 cm), node map precision 0.76 -> 0.97-0.99.
-    # real robot: rest body pitch = mean IMU pitch during the 20 s start wait (an IMU bias of 0.5 deg
-    # would otherwise integrate to 8.7 cm of imaginary hill over 10 m and cut the view to 0.45 m)
+    # real robot: rest body pitch = mean IMU pitch during the 20 s start wait, so an IMU bias does
+    # not tilt the flat-ground projection
     rest_pitch_auto: true
-    # real robot: the integrated elevation must not climb on the flat (IMU bias, rocking) and must
-    # return to the floor after the hill, or the stage leaves the black-hat test and cuts the view
-    # the level-ground pitch while driving is the baseline (follows an IMU bias or its drift)
+    # real robot: the level-ground pitch while driving is the baseline (follows an IMU bias or its drift)
     rest_pitch_track_m: 1.0
     # real robot: the flat-ground camera pitch from the filtered IMU pitch, not the raw sample (a 0.3 deg
     # IMU jitter went straight into the projection: Isaac strong noise 0/8 with imu, 8/8 with lowpass)
     camera_pitch_source: lowpass
-    elev_deadband_deg: 1.5
-    elev_reset_after_m: 0.3
-    # real robot: a 'wheel slip' longer than 0.5 s is IMU speed drift (an IMU pitch bias froze the
-    # odometry on the ramp in noisy Isaac runs); and the 20 s start wait is done inside the node
-    # (robot.launch starts it after 2 s) so the rest pitch and accelerometer residual get measured
-    imu_slip_max_s: 0.5
     start_hold_s: 18.0
     pose_sync_imu: true
     pose_sync_odom: false
@@ -75,10 +48,6 @@ follower_node:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    # V10-NearBlackhat640HillPathMap (2026-11-30): preserve hill/deck lines via IMU elevation,
-    # clear flat-only ramp-side false cells, and hand planning the refined path_map (via path_map_node in split mode).
-    map_hill_elev: true
-    deck_crest_deg: 1.2
     map_path_map: false        # 2026-12-01: planning (judge) reads the raw map; path_map read by planning was 45/59 vs 50/59, and saves Jetson time
     map_planning_layer: raw
     use_path_map_node: false

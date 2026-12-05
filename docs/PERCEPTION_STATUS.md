@@ -4,16 +4,14 @@
 
 ## 1. 기본값과 설정
 
-- **인지 기본값: V10-NearBlackhat640HillPathMap** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, 넓은 시야 0.31–1.3 m × ±0.8 m, 근거리 우선 + 먼 선 3프레임 확인, 경사로 꼭대기 보호(`crest_guard`), **IMU 고도 언덕 선 보호(`map_hill_elev: true`)**, **정제 지도 + 5노드 `path_map_node` (`map_path_map: true`, `map_planning_layer: path`, `use_path_map_node: true`)**.
+- **인지 기본값: V10-NearBlackhat640HillPathMap 계열** (`config/rule.yaml`, `robot.yaml`). 블랙햇 선 판정, **고정 시야 하나**(`x_near..x_far_flat`, 좌우 ±`y_half`), 근거리 우선 + 먼 선 3프레임 확인. **2026-12-05 언덕 전용 시야 축소는 코드·설정에서 삭제**(`experiments/hill_delete_v4/RESULT.md`).
 - **실물 전용 설정 (`robot.yaml`에만 켬, 시뮬 `rule.yaml`은 끔):**
   - `rest_pitch_auto: true` — 출발 전 정지 동안 IMU 정지 피치·가속도 잔차 측정
   - `rest_pitch_track_m: 1.0` — 평지 주행 중 피치를 기준선으로 따라감(사용자 아이디어)
-  - `elev_deadband_deg: 1.5`, `elev_reset_after_m: 0.3` — 평지에서 고도 안 쌓음, 내리막 뒤 평지 복귀
-  - `imu_slip_max_s: 0.5` — 0.5 s 넘는 "미끄러짐"은 IMU 표류로 보고 바퀴를 믿음
   - `camera_pitch_source: lowpass` — 평지 카메라 피치를 거른 IMU 피치로(강한 잡음 0/8 → 8/8)
   - R3 20 s는 `robot.launch`의 `start_after`(20)가 지킴: 단일 노드는 `start_hold_s`를 launch가 강제(yaml 무관), 4노드는 판단·제어를 20 s에 띄움. 인지·지도는 `start_delay` 2 s에 떠서 정지 피치 측정. **판단·제어 팀에 알릴 것**(공용 launch 변경)
   - `pose_sync_imu: true`(첫날은 `real_day1_nosync.yaml`로 끔), Fast DDS 공유 메모리 프로필 자동(`config/fastdds_shm.xml`)
-- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `hill_blackhat`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3), `map_far_miss_keep`(먼 놓침이 선을 못 지움, V9 후보 169).
+- **옵션(기본 꺼짐):** `map_edge_guard`, `map_miss_confirm`, `rule.thick_cut_m`, `rule.shade_ratio`, `rule.bh_kernel2`, `map_near_erase`, `rule.thin_open`(타일 이음매, 첫날 사진에서 틈이 보이면 3), `map_far_miss_keep`(먼 놓침이 선을 못 지움, V9 후보 169).
 - Isaac 오버레이: `experiments/isaac/params/` — `v7_map.yaml`, `v8_map.yaml`, `real_pose_guard.yaml`(실물 설정 묶음, 시뮬용 hold 3 s), `real_day1_nosync.yaml`, `calib_*.yaml`.
 
 ## 2. 오늘까지 확인한 것 (요약)
@@ -57,13 +55,13 @@
 - **먼 시야 재현율(새 지표 `range_offline.py`)**: 예전 오프라인 시험은 정답이 0.85 m까지뿐이었다. 넓은 시야 정답으로 재니 1.05–1.3 m 재현율 0.615, 가로지르는 선 0.309(영상에 대비가 거의 없음, 문턱 낮추기는 정밀도만 깎음). 판단 팀 전달: 먼 구간 무검출을 '길 없음'으로 쓰지 말 것.
 - **`map_far_miss_keep 169`(옵션, 기본 꺼짐)**: 먼 놓침이 선을 못 지움 → 공식 트랙 결정 순간 틈 4.04 % → 3.47 %, 늘어난 거짓 칸은 경로 0.5 m 밖. V9 후보(첫날 뒤 폐루프 약 60회로 결정).
 
-- **`crest_guard`(옵션, 기본 꺼짐)**: 경사로 꼭대기에서 몸체가 이미 기운 프레임을 경사로 시야로 → tiles60 30맵 짝 비교 V8 14/30 → 25/30(p = 0.0034). 기본값 후보 1순위(팀 결정).
+- **`crest_guard`**: 삭제됨(12-05, 오너 지시). 경사로 꼭대기 시야 보호 옵션은 코드·설정에서 제거됐다.
 - **`map_far_miss_keep 169` 폐루프**: `crest_guard` 위에서 50/60 대 51/60, 차이 없음 → 기본값에 넣지 않음.
 - **먼 시야 재현율 올리기**(합성 재현): 초점이 가장 민감(번짐 0.3 px 0.96, 0.7 px 0.61), 카메라 15 cm·6° 숙임이면 0.92(사각지대 0.33 m 유지), 1280 해상도는 효과 작음, 소프트웨어 선명화는 잡음에서 정밀도 0.35라 안 됨. 첫날 초점 확인 추가.
 
 ## 3-3. V10 언덕 선 보호 · 정제 지도(path_map_node) · 병렬 검증 (2026-11-30)
 
-- **코드 수정**: `stage.py` `level_pitch()` 실물 정지 피치 오프셋 반영 및 `tipped(..., deck_deg=deck_crest_deg)`(`1.0°` 시뮬 / `1.2°` 실물) 평대 이탈 보호, 언덕 `terrain.line_mask_profile` 모양 필터 및 `VIEW_ERODE` 일관 적용, 미사용 BGR 왜곡보정 생략, `line_map.py` `map_hill_elev`(언덕/정상 선 보호 + 평지 경사로 옆 0.26–0.37 m 오검출 소급 제거 + 평대 `cobs >= 195` 승격 · 먼 선 2프레임 확인 · 연속 2프레임 미관측 시에만 삭제), `path_map.py` `scipy` 제거 + `clean(raw)` 전체 재현율 보존 + `near_prio` 바닥 다리 차단, `split/path_map_node.py` 5노드 분리.
+- **코드 수정**: `stage.py` `level_pitch()` 실물 정지 피치 오프셋 반영, 미사용 BGR 왜곡보정 생략, `path_map.py` `scipy` 제거 + `clean(raw)` 전체 재현율 보존 + `near_prio` 바닥 다리 차단, `split/path_map_node.py` 5노드 분리. 언덕 보호(`tipped(..., deck_deg=deck_crest_deg)` 평대 이탈 보호, `terrain.line_mask_profile` 모양 필터, `line_map.py` `map_hill_elev`)는 삭제됨(12-05, 오너 지시).
 - **60회 24코어 CPU 로그 재현 (`experiments/eval/v10_hill_pathmap_eval.py`)**: `crest_tiles`(30회) 정밀도 `0.9786→0.9795`, 거짓 칸 `6508→6331`, 전체 재현율 `0.9268→0.9345`, 경사로 재현율 `0.8661→0.8757`, `gap>9cm` `11.9%→8.7%`; `coverage_val`(10회) 경사로 재현율 `0.9947→0.9993`, 전체 재현율 `0.9835→0.9870`, `gap>9cm` `5.8%→5.5%`; `split_v8c`(20회) 정밀도 `0.9659`, 재현율 `1.0000`, `gap>9cm` `3.7%→3.6%`.
 - **RTX 3090 GPU Isaac Sim 직결 (`experiments/isaac/direct_follower_client.py --split`)**: 데크 보호 뒤 `tile_014` 데크 앞길 RED `58→5 cm` (`54.10 s` 완주), `tile_036` 데크 앞길 RED `59→0 cm` (`FP 272→194`), `tile_005` `45.80 s` (`RED 0, FP 0`), `tile_058` `46.97 s` (`RED 8`), `official` **65.03 s** 완주 (S1 `0.23`, S2 `0.21 cm`, `13.0/14` ≤ 2 cm).
 - **판단 파트 전달 메모**: `planning/rule.py:30-37` `RulePlanner.prune()`에서 `lock[:-1] + pts`가 동일 연속 좌표를 만들 때 `ux=uy=0` (`0 <= 0`)으로 경로가 영구 동결됨(`tile_036` `8.86 m` 정지 원인). `tile_029` `4.62 m`는 데크 선 보완으로 코너 진입 속도가 빨라지며 U턴 출구 사각지대에 들어간 사례(권한 경계상 인지 파트 미수정).

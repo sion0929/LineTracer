@@ -4,24 +4,14 @@ follower_node:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
-    hill_blackhat: false
-    deck_crest_deg: 0.0
-    map_hill_elev: false
     map_path_map: false
     map_planning_layer: raw
     use_path_map_node: false
-    view_switch: direct
 /**:
   ros__parameters:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
-    hill_blackhat: false
-    deck_crest_deg: 0.0
-    map_hill_elev: false
     map_path_map: false
     map_planning_layer: raw
     use_path_map_node: false
-    view_switch: direct

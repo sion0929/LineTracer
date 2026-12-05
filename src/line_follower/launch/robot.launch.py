@@ -3,7 +3,11 @@
     ros2 launch line_follower robot.launch.py [mode:=single|split] [control:=python|cpp] [camera:=true] [base:=true]
                                               [start_after:=20.0] [start_delay:=2.0] [params_file:=<robot.yaml>]
                                               [extra_params:=<a.yaml>,<b.yaml>]
-                                              [camera_calib:=calib_real_1204.yaml] [x_near:=0.350]
+                                              [camera_calib:=calib_real_1205.yaml] [x_near:=0.350]
+
+- camera_calib / x_near default to the real-robot model measured on 2026-12-05
+                (calib_real_1205.yaml, x_near 0.350); camera_calib:=calib_real_1204.yaml
+                switches back to the 12-04 estimate, and '' leaves the environment as it is.
 
 - extra_params  overlays on top of robot.yaml (later wins): give only the keys that change.
                 params_file REPLACES robot.yaml - a partial file there silently falls back to the
@@ -49,7 +53,8 @@ def _nodes(context):
     if profile and not os.environ.get('FASTRTPS_DEFAULT_PROFILES_FILE'):
         out.append(SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE', profile))
     # camera_calib / x_near: real-camera model for vision.py (read at import, so set before the
-    # nodes start). '' (default) leaves the environment as it is.
+    # nodes start). Defaults are the real-robot model measured on 2026-12-05; '' leaves the
+    # environment as it is.
     calib = lc('camera_calib')
     if calib:
         if os.sep not in calib:   # a bare name: a file in the package config folder
@@ -62,14 +67,18 @@ def _nodes(context):
     if lc('camera') == 'true':
         out.append(Node(package='line_follower', executable='csi_camera', name='csi_camera',
                         output='screen', parameters=[{'sensor_id': int(lc('sensor_id')),
-                                                      'exposure_ns': int(lc('exposure_ns'))}]))
+                                                      'exposure_ns': int(lc('exposure_ns')),
+                                                      'flip_method': int(lc('flip_method'))}]))
     if lc('base') == 'true':
         try:
             share = get_package_share_directory('turtlebot3_bringup')
             get_package_share_directory('turtlebot3_node')
             model = lc('tb3_model')
             out.append(Node(package='turtlebot3_node', executable='turtlebot3_ros', output='screen',
-                            parameters=[os.path.join(share, 'param', f'{model}.yaml')],
+                            # Jazzy turtlebot3_node: 'namespace' must be set or it aborts, and the
+                            # stock yaml subscribes TwistStamped while our nodes publish Twist.
+                            parameters=[os.path.join(share, 'param', f'{model}.yaml'),
+                                        {'namespace': '', 'enable_stamped_cmd_vel': False}],
                             arguments=['-i', lc('usb_port')]))
         except PackageNotFoundError:
             out.append(LogInfo(msg='[robot.launch] turtlebot3_node is not installed: start the base '
@@ -116,13 +125,16 @@ def generate_launch_description():
         DeclareLaunchArgument('mode', default_value='single', description='single | split'),
         DeclareLaunchArgument('control', default_value='python',
                               description='python | cpp (C++ local_path_controller, config/local_cpp.yaml)'),
-        DeclareLaunchArgument('camera_calib', default_value='',
+        DeclareLaunchArgument('camera_calib', default_value='calib_real_1205.yaml',
                               description="camera model yaml (sets LF_CAMERA_CALIB); a bare name is looked up "
                                           "in the package config folder, e.g. calib_real_1204.yaml. '' = unchanged"),
-        DeclareLaunchArgument('x_near', default_value='',
+        DeclareLaunchArgument('x_near', default_value='0.350',
                               description="nearest ground written [m] (sets LF_X_NEAR), e.g. 0.350. '' = unchanged"),
         DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('sensor_id', default_value='0', description='CSI slot (IMX219-A = 0)'),
+        DeclareLaunchArgument('flip_method', default_value='2',
+                              description='nvvidconv flip-method: 0 = none, 2 = rotate 180 deg '
+                                          '(camera mounted upside down on our robot, 2026-12-04)'),
         DeclareLaunchArgument('exposure_ns', default_value='8333333',
                               description='fixed exposure [ns]: 8.33 ms = one 120 Hz lamp-flicker period (no '
                                           'rolling-shutter bands; blur is harmless, docs/VERSIONS.md), 0 = auto; gain stays auto'),

@@ -15,7 +15,6 @@ import v10_hill_pathmap_eval as v10
 from line_follower import vision
 from line_follower.line_map import SIZE, LineMap
 from line_follower.perception import log
-from line_follower.perception.stage import deck_far_crossline
 
 
 ARMS = {'V10': (0, False), 'cand1': (1, False), 'cand2': (0, True), 'both': (1, True)}
@@ -79,7 +78,7 @@ def replay(lm, data, used, poses, *, crossline=False, deck_zone=None, route=None
         valid = data['valid'][fi].astype(np.uint8) * 255
         slope = int(data['slope'][fi])
         state = SLOPES[slope] if 0 <= slope <= 3 else 'flat'
-        effective = deck_far_crossline(line, valid, state, crossline)
+        effective = line
         if effective is not line:
             added += cv2.countNonZero(effective) - cv2.countNonZero(line)
         kwargs = {name if name == 'add_only' else 'far_mask':
@@ -123,12 +122,12 @@ def run_one(task):
     data, pts, tree, used, poses, geo, official, has_ramps = v10.load_run(rd, load_log, resolve_map)
     if official or not len(used):
         raise ValueError(f'Expected map JSON and usable perception frames: {rd}')
-    map_opts = v10.CONDITIONS['V10_raw']
+    map_opts = dict(v10.CONDITIONS['V10_raw'])
     zone = np.zeros((SIZE, SIZE), bool)
     out = dict(run=rd.name, frames=len(used), deck_frames=int((data['slope'][used] == 2).sum()),
                has_ramps=has_ramps, arms={})
     for name, (confirm, crossline) in ARMS.items():
-        lm = LineMap(**map_opts, map_deck_far_confirm=confirm)
+        lm = LineMap(**map_opts)
         trace, gaps = replay(lm, data, used, poses, crossline=crossline, route=(pts, tree),
                              deck_zone=zone if name == 'V10' else None)
         out['arms'][name] = dict(**v10.map_quality(lm, geo, has_ramps, zone), **gaps,

@@ -80,7 +80,7 @@
 |---|---|---|---|
 | 오케스트레이터 | `node.py` (지금 `follower_node.py`) | 공통 | ROS 구독·발행, 파라미터, 타이머, 단계 연결만. 계산은 하지 않는다 |
 | 상태 추정 | `state/` (`StateEstimator`) | 인지 | odom 기록, IMU 피치, 미끄러짐 보정, 시각별 자세 조회 `pose_at(t)`, `pitch_at(t)`. 지금 노드 안의 `on_odom`, `on_imu`, `pose_at`, `pitch_at`, `scanmatch.py`를 옮긴다 |
-| 인지 | `perception/` (`PerceptionStage` + 검출 플러그인 rule / depth / hybrid / dl) | 인지 | 영상 → BEV 선 마스크 → 지도 갱신. 지형(`terrain.py`), 먼 띠(`far_band.py`), 복원(`restore.py`), TensorRT(`trt_runner.py`), 카메라 기하(`vision.py`) 포함 |
+| 인지 | `perception/` (`PerceptionStage` + 검출 플러그인 rule / depth / hybrid / dl) | 인지 | 영상 → BEV 선 마스크 → 지도 갱신. 먼 띠(`far_band.py`), 복원(`restore.py`), TensorRT(`trt_runner.py`), 카메라 기하(`vision.py`) 포함 |
 | 지도 | `perception/line_map.py` (`LineMap`) + `MapView` | 인지 | odom 고정 격자. 판단에는 읽기 전용 `MapView`만 넘긴다 |
 | 판단 | `planning/` (`Planner` 플러그인: rule …) | 판단 | MapView + Pose → LocalPath. 교차로·가짜 길 선택, 결승 T 인식 |
 | 제어 | `control/` (`Controller` 플러그인: pure pursuit + PID, learned) | 제어 | LocalPath + Pose → Command. 속도 프로파일, 결승 정지 |

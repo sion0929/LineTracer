@@ -17,7 +17,7 @@ from line_follower import vision
 from line_follower.line_map import C0, RES, LineMap, _bev_band_table
 from line_follower.perception import p_line_lut as lut
 from line_follower.split import codec
-from test_hill_elev_map import bev_masks, cell
+from _bev_helpers import bev_masks, cell
 from test_linemap_far_confirm import observation
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -168,27 +168,6 @@ def test_p_line_band_edges_are_0_6_and_1_0_m():
         assert _band_at(distance) == _band(distance)
 
 
-def test_p_line_hill_cleanup_zeroes_removed_cells():
-    m = LineMap(map_near_priority=True, map_far_confirm=3, map_hill_elev=True, map_p_line=True)
-    pose = (0.0, 0.0, 0.0)
-    line, valid = bev_masks([
-        (0.60, 0.32, 0.85, 0.32, 0.012),      # ramp-side false line: across 0.32
-        (0.35, -0.32, 0.50, -0.32, 0.012),    # high-confidence real line
-    ])
-    m.update(line, valid, pose, slope='flat', elev=0.0)
-    assert cell(m.grid, 0.70, 0.32) > 0 and cell(m.p_line, 0.70, 0.32) > 0
-    assert cell(m.grid, 0.45, -0.32) > 0 and cell(m.p_line, 0.45, -0.32) > 0
-
-    line, valid = bev_masks([], valid_half=0.25)
-    m.update(line, valid, pose, slope='climb', elev=0.06)
-    line, valid = bev_masks([(0.35, 0.0, 0.85, 0.0, 0.012)], valid_half=0.25)
-    m.update(line, valid, pose, slope='deck', elev=0.06)
-
-    assert cell(m.grid, 0.70, 0.32) == 0                 # ramp-side false line removed
-    assert cell(m.p_line, 0.70, 0.32) == 0               # its p_line goes with it
-    assert cell(m.hits, 0.70, 0.32) == 0
-    assert cell(m.grid, 0.45, -0.32) > 0                 # high-confidence real line kept
-    assert cell(m.p_line, 0.45, -0.32) > 0
 
 
 def test_line_probability_nan_contract():
@@ -213,7 +192,7 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
     head_map = _load_head(tmp_path, 'line_follower._line_map_head', MAP_PATH)
     head_codec = _load_head(tmp_path, 'line_follower.split._codec_head', CODEC_PATH)
     options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                   map_hill_elev=True, map_obs_layers=True, map_miss_confirm=2)
+                   map_obs_layers=True, map_miss_confirm=2)
     baseline = head_map.LineMap(**options)
     off = LineMap(**options)
     on = LineMap(**options, map_p_line=True)
@@ -228,7 +207,7 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
         far = valid.copy() if k % 3 == 0 else None
         if far is not None:
             far[:vision.BH // 3] = 0
-        slope = ('flat', 'flat', 'climb', 'deck', 'descent')[k % 5]
+        slope = 'flat'
         pose = (0.0, 0.0, 0.0)
         rects = []
         for mapping in (baseline, off, on):
@@ -239,7 +218,7 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
         if rect is None:
             continue
         extent = codec.union(extent, rect)
-        for layer in ('grid', 'seen', 'conf', 'near', 'miss', 'hill_line', 'hits'):
+        for layer in ('grid', 'seen', 'conf', 'near', 'miss', 'hits'):
             expected = getattr(baseline, layer)
             assert np.array_equal(getattr(off, layer), expected), (k, layer)
             assert np.array_equal(getattr(on, layer), expected), (k, 'on-' + layer)
@@ -251,7 +230,7 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
         assert 'p_line' not in off_patch and set(off_patch) == set(head_patch)
 
     assert extent is not None
-    for layer in ('grid', 'seen', 'conf', 'near', 'miss', 'hill_line', 'hits'):
+    for layer in ('grid', 'seen', 'conf', 'near', 'miss', 'hits'):
         assert np.array_equal(getattr(off, layer), getattr(baseline, layer)), layer
         assert np.array_equal(getattr(on, layer), getattr(baseline, layer)), 'on-' + layer
     assert codec.make_patch(off, extent, full=True) == head_codec.make_patch(baseline, extent, full=True)
@@ -259,13 +238,12 @@ def test_p_line_off_is_bit_identical_and_codec_bytes_unchanged(tmp_path):
 
 
 def test_p_line_does_not_change_grid_seen_conf_against_option_off():
-    options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3,
-                   map_hill_elev=True, map_deck_far_confirm=1)
+    options = dict(map_near_priority=True, map_near_margin=0, map_far_confirm=3)
     off, on = LineMap(**options), LineMap(**options, map_p_line=True)
     for k in range(30):
         line, valid = observation(0.5 + 0.7 * (k % 6) / 5.0, hit=(k % 4 != 2))
         pose = (0.43, 0.0, 0.0)
-        rects = [m.update(line, valid, pose, slope=('flat', 'climb', 'deck')[k % 3])
+        rects = [m.update(line, valid, pose, slope='flat')
                  for m in (off, on)]
         assert rects[0] == rects[1]
         if rects[0] is not None:

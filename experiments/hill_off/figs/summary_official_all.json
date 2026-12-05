@@ -1,0 +1,114 @@
+{
+ "AB": {
+  "기본": {
+   "frames": 1006,
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "tape_n": 28113,
+   "tape_median_cm": 2.5,
+   "map": {
+    "cells": 12360,
+    "components": 21,
+    "isolated": 1,
+    "width_cm": 3.0,
+    "n_width": 17
+   },
+   "path_len_m": 0.0,
+   "path_len_mean_m": 0.49009221050989654,
+   "ms_mean": 2.5041340966014634,
+   "ms_p95": 3.875076479744166
+  },
+  "hill_off+IMU": {
+   "frames": 1006,
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "tape_n": 28113,
+   "tape_median_cm": 2.5,
+   "map": {
+    "cells": 12360,
+    "components": 21,
+    "isolated": 1,
+    "width_cm": 3.0,
+    "n_width": 17
+   },
+   "path_len_m": 0.0,
+   "path_len_mean_m": 0.49009221050989654,
+   "ms_mean": 2.433095660702201,
+   "ms_p95": 3.57942350092344
+  },
+  "hill_off noIMU": {
+   "frames": 1006,
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "tape_n": 27969,
+   "tape_median_cm": 2.5,
+   "map": {
+    "cells": 12861,
+    "components": 20,
+    "isolated": 2,
+    "width_cm": 3.0,
+    "n_width": 17
+   },
+   "path_len_m": 0.2777175339755197,
+   "path_len_mean_m": 0.4796472199369779,
+   "ms_mean": 2.4521618011772306,
+   "ms_p95": 3.829263790976256
+  }
+ },
+ "BA": {
+  "기본": {
+   "frames": 914,
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "tape_n": 32889,
+   "tape_median_cm": 2.5,
+   "map": {
+    "cells": 8942,
+    "components": 15,
+    "isolated": 4,
+    "width_cm": 3.0,
+    "n_width": 11
+   },
+   "path_len_m": 0.0,
+   "path_len_mean_m": 0.23400735701479058,
+   "ms_mean": 2.8362475300953607,
+   "ms_p95": 4.7557249490637306
+  },
+  "hill_off+IMU": {
+   "frames": 914,
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "tape_n": 32889,
+   "tape_median_cm": 2.5,
+   "map": {
+    "cells": 8942,
+    "components": 15,
+    "isolated": 4,
+    "width_cm": 3.0,
+    "n_width": 11
+   },
+   "path_len_m": 0.0,
+   "path_len_mean_m": 0.23400735701479058,
+   "ms_mean": 2.875733590369975,
+   "ms_p95": 5.466578213963657
+  },
+  "hill_off noIMU": {
+   "frames": 914,
+   "hill_active": 0,
+   "hill_active_frac": 0.0,
+   "tape_n": 32249,
+   "tape_median_cm": 2.5,
+   "map": {
+    "cells": 9102,
+    "components": 16,
+    "isolated": 4,
+    "width_cm": 3.0,
+    "n_width": 12
+   },
+   "path_len_m": 0.10004566400280147,
+   "path_len_mean_m": 0.45841350620897175,
+   "ms_mean": 2.854856892480745,
+   "ms_p95": 5.191694776294751
+  }
+ }
+}

@@ -4,10 +4,6 @@ follower_node:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
-    hill_blackhat: false
-    deck_crest_deg: 1.0
-    map_hill_elev: true
     map_path_map: true
     map_planning_layer: path
     use_path_map_node: true
@@ -16,10 +12,6 @@ follower_node:
     map_near_priority: true
     map_near_margin: 0
     map_far_confirm: 3
-    crest_guard: true
-    hill_blackhat: false
-    deck_crest_deg: 1.0
-    map_hill_elev: true
     map_path_map: true
     map_planning_layer: path
     use_path_map_node: true

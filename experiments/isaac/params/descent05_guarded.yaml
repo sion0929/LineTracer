@@ -1,9 +1,0 @@
-# Optional 0.50 m descent view with the camera-leveling guard.
-follower_node:
-  ros__parameters:
-    x_far_descent: 0.50
-    descent_exit_guard: true
-/**:
-  ros__parameters:
-    x_far_descent: 0.50
-    descent_exit_guard: true
