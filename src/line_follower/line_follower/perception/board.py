@@ -93,15 +93,18 @@ def component_board_filter(mask, keep, min_inside=0.25):
 # The functions below give bit-identical masks (verified on recorded frames, perception/bench).
 
 def component_filter_fast(mask, min_span_cells=9, min_area=14, min_elong=1.6,
-                          max_width_m=0.05, curve_span=24, _tol=1e-6):
+                          max_width_m=0.05, curve_span=24, _tol=1e-6, return_labels=False):
     """component_filter with the same decisions: per-label moments by bincount (centred second moments, float64)
     give span / thickness for every component at once; a component whose metric lies within _tol (relative) of a
     threshold is decided again with the original per-component arithmetic (np.cov + eigh on the same coordinate
-    arrays), so rounding differences cannot flip a decision. Paint by lookup table."""
+    arrays), so rounding differences cannot flip a decision. Paint by lookup table.
+    Labels come from connectedComponents (no stats: area = per-label count; withStats costs ~6x in OpenCV 4.6).
+    return_labels: also return the label image, which board_filter_fast can reuse (the kept components are
+    whole components of this mask, so their labels are the components of the output)."""
     binary = (mask > 0).astype(np.uint8)
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    n, lab = cv2.connectedComponents(binary, connectivity=8)
     if n <= 1:
-        return np.zeros_like(mask)
+        return (np.zeros_like(mask), None) if return_labels else np.zeros_like(mask)
     ys, xs = np.nonzero(binary)
     lb = lab[ys, xs]
     xf, yf = xs.astype(np.float64), ys.astype(np.float64)
@@ -114,7 +117,7 @@ def component_filter_fast(mask, min_span_cells=9, min_area=14, min_elong=1.6,
     half = 0.5 * (vxx + vyy)
     ev = half + np.sqrt(np.maximum(half * half - (vxx * vyy - vxy * vxy), 0.0))
     span = 4.0 * np.sqrt(np.maximum(ev, 1e-6)) + 1.0
-    area = stats[:, cv2.CC_STAT_AREA].astype(np.float64)
+    area = cnt
     thick = area / np.maximum(span, 1.0)
     elong = span / np.maximum(thick, 1e-3)
     max_t = max_width_m / vision.RES
@@ -140,7 +143,7 @@ def component_filter_fast(mask, min_span_cells=9, min_area=14, min_elong=1.6,
             el = sp / max(th, 1e-3)
             keep[k] = not (th > max_t) and not (sp < min_span_cells or (el < min_elong and sp < curve_span))
     lut = np.where(keep, 255, 0).astype(mask.dtype)
-    return lut[lab]
+    return (lut[lab], (n, lab)) if return_labels else lut[lab]
 
 
 def component_board_filter_fast(mask, keep, min_inside=0.25):
@@ -164,7 +167,7 @@ def _hsv_in(hsv, h, s, v_min):
 
 
 def board_filter_fast(mask, bev_bgr, valid, margin_cm=2.5, min_inside=0.25, h=(8, 45), s=(10, 130), v_min=90,
-                      min_cov=0.25, ksize=11):
+                      min_cov=0.25, ksize=11, labels=None):
     """component_board_filter(mask, board_keep(bev_bgr, valid, margin_cm, ...)[0], min_inside) without the
     whole-BEV median.
 
@@ -172,43 +175,63 @@ def board_filter_fast(mask, bev_bgr, valid, margin_cm=2.5, min_inside=0.25, h=(8
     i.e. on the BEV within m + ksize // 2 cells. Each component is evaluated on its bounding box grown by that much:
     the median there equals the full-image median at every cell the component reads (a crop edge that is not the
     image edge is at least ksize // 2 cells away from them; one that is the image edge has the same replicated
-    border). When the boxes cover more than the BEV itself the whole-BEV median is used once instead."""
-    binary = (mask > 0).astype(np.uint8)
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    border). When the boxes cover more than the BEV itself the whole-BEV median is used once instead.
+    labels: (n, label image) from component_filter_fast(return_labels=True) on the mask this one came from; its
+    components are whole components of that mask, so the same labels name them (no second labelling).
+    Range tests by cv2.inRange (same inclusive bounds), coverage by counts (the same float as the mean)."""
+    if labels is None:
+        n, lab = cv2.connectedComponents((mask > 0).astype(np.uint8), connectivity=8)
+    else:
+        n, lab = labels
     if n <= 1:
         return np.zeros_like(mask)
-    seen = valid > 0
-    if not seen.any():
+    ys, xs = np.nonzero(mask)
+    if len(ys) == 0:
         return np.zeros_like(mask)
+    lb = lab[ys, xs]
+    cnt = np.bincount(lb, minlength=n)
+    ks = np.flatnonzero(cnt)
+    ks = ks[ks > 0]
+    seen = valid > 0
+    n_seen = int(np.count_nonzero(seen))
+    if n_seen == 0:
+        return np.zeros_like(mask)
+    lo, hi = (int(h[0]), int(s[0]), int(v_min)), (int(h[1]), int(s[1]), 255)
     hsv = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2HSV)
-    cov = float(_hsv_in(hsv, h, s, v_min)[seen].mean())
-    if cov < min_cov:
-        return component_board_filter_fast(mask, seen.astype(np.uint8) * 255, min_inside)
-    m = max(1, int(round((margin_cm / 100.0) / vision.RES))) if margin_cm > 0 else 0
-    g = m + ksize // 2
-    H_, W_ = mask.shape
-    boxes, area = [], 0
-    for k in range(1, n):
-        x, y, w, hh = (int(v) for v in stats[k, :4])
-        y0, y1, x0, x1 = max(0, y - g), min(H_, y + hh + g), max(0, x - g), min(W_, x + w + g)
-        boxes.append((k, y0, y1, x0, x1))
-        area += (y1 - y0) * (x1 - x0)
+    cov = int(np.count_nonzero((cv2.inRange(hsv, lo, hi) > 0) & seen)) / n_seen
     lut = np.zeros(n, mask.dtype)
-    if area >= H_ * W_:
-        keep, _ = board_keep(bev_bgr, valid, margin_cm, h, s, v_min, min_cov)
-        inside = np.bincount(lab[(keep > 0) & (binary > 0)], minlength=n)
+    if cov < min_cov:
+        inside = np.bincount(lb[seen[ys, xs]], minlength=n)
     else:
-        inside = np.zeros(n, np.int64)
-        kern = np.ones((2 * m + 1, 2 * m + 1), np.uint8) if m else None
-        for k, y0, y1, x0, x1 in boxes:
-            hm = cv2.cvtColor(cv2.medianBlur(np.ascontiguousarray(bev_bgr[y0:y1, x0:x1]), ksize), cv2.COLOR_BGR2HSV)
-            kp = _hsv_in(hm, h, s, v_min)
-            if kern is not None:
-                kp = kp & ~(cv2.dilate((~kp).astype(np.uint8), kern) > 0)
-            sub = lab[y0:y1, x0:x1] == k
-            inside[k] = int((sub & kp & seen[y0:y1, x0:x1]).sum())
-    for k in range(1, n):
-        a = int(stats[k, cv2.CC_STAT_AREA])
+        m = max(1, int(round((margin_cm / 100.0) / vision.RES))) if margin_cm > 0 else 0
+        g = m + ksize // 2
+        H_, W_ = mask.shape
+        # per-component bounding boxes from the coordinates (rows come sorted from np.nonzero)
+        order = np.argsort(lb, kind='stable')
+        lbs, yss, xss = lb[order], ys[order], xs[order]
+        cuts = np.searchsorted(lbs, ks)
+        top, bot = yss[cuts], yss[np.r_[cuts[1:], len(lbs)] - 1]
+        left, right = np.minimum.reduceat(xss, cuts), np.maximum.reduceat(xss, cuts)
+        boxes, area = [], 0
+        for k, y, yb, x, xr in zip(ks, top, bot, left, right):
+            y0, y1, x0, x1 = max(0, int(y) - g), min(H_, int(yb) + 1 + g), max(0, int(x) - g), min(W_, int(xr) + 1 + g)
+            boxes.append((int(k), y0, y1, x0, x1))
+            area += (y1 - y0) * (x1 - x0)
+        if area >= H_ * W_:
+            keep, _ = board_keep(bev_bgr, valid, margin_cm, h, s, v_min, min_cov)
+            inside = np.bincount(lb[keep[ys, xs] > 0], minlength=n)
+        else:
+            inside = np.zeros(n, np.int64)
+            kern = np.ones((2 * m + 1, 2 * m + 1), np.uint8) if m else None
+            for k, y0, y1, x0, x1 in boxes:
+                hm = cv2.cvtColor(cv2.medianBlur(np.ascontiguousarray(bev_bgr[y0:y1, x0:x1]), ksize), cv2.COLOR_BGR2HSV)
+                kp = cv2.inRange(hm, lo, hi) > 0
+                if kern is not None:
+                    kp = kp & ~(cv2.dilate((~kp).astype(np.uint8), kern) > 0)
+                sub = lab[y0:y1, x0:x1] == k
+                inside[k] = int((sub & kp & seen[y0:y1, x0:x1]).sum())
+    for k in ks:
+        a = int(cnt[k])
         if a and float(inside[k]) / a >= min_inside:
             lut[k] = 255
     return lut[lab]
