@@ -955,8 +955,31 @@ class LineMap:
     def _branch_runs(self, X, Y, h, a, radii=(0.08, 0.14, 0.20), tol=math.radians(30)):
         """The line seen at angle a (relative to h) at the 3 cm ring goes on at every radius in
         `radii` within `tol` of a: a branch at least ~20 cm long (finish-bar arms are 10 cm, a
-        corner drawn twice leaves 13 cm stubs)."""
-        return all(any(abs(c - a) <= tol for c in self._clusters(X, Y, h, rad)) for rad in radii)
+        corner drawn twice leaves 13 cm stubs).
+
+        J-2 (2026-12-06, base_4th): each ring angle counts as line when the ring point OR one of its
+        4 neighbours one cell away (+-RES in x or y) is line, i.e. the ring is dilated by one cell.
+        A thin or slightly broken branch line (ssd_02 / V3 north 3-way: the 4 deg samples fell
+        between line cells) was missed and the junction went unresolved. Same as the planning
+        part's replay variant 'b2' (planning/tools/p2_variants.py)."""
+        return all(any(abs(c - a) <= tol for c in self._clusters_dilated(X, Y, h, rad)) for rad in radii)
+
+    def _clusters_dilated(self, X, Y, h, radius, span=_ANGLES):
+        """_clusters() on a ring dilated by one cell (J-2): an angle is set when hit() is true at
+        the ring point or at one of its 4 neighbours (+-RES in x or y)."""
+        flags = np.zeros(len(span), bool)
+        for dx, dy in ((0.0, 0.0), (RES, 0.0), (-RES, 0.0), (0.0, RES), (0.0, -RES)):
+            flags |= np.asarray(self._ring(X + dx, Y + dy, h, radius, span), bool)
+        out, s = [], None
+        for i, f in enumerate(flags):
+            if f and s is None:
+                s = i
+            if not f and s is not None:
+                out.append(0.5 * (span[s] + span[i - 1]))
+                s = None
+        if s is not None:
+            out.append(0.5 * (span[s] + span[-1]))
+        return out
 
     def _cell_conf(self, X, Y):
         """conf (0-255) of the line cell at / next to (X, Y), -1 if no line there."""
