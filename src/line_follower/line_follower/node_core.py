@@ -192,6 +192,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('speed_chord', 0.12, rng(0.04, 0.4, "speed_law seg: chord length for the heading change [m]"))
     node.declare_parameter('speed_kdead', 0.6, rng(0.0, 5.0, "speed_law seg: curvature below this reads as straight [1/m]"))
     node.declare_parameter('speed_hold_s', 0.15, rng(0.0, 1.0, "speed_law seg: a lower curvature limit is applied after it has held this long [s]"))
+    node.declare_parameter('lookahead_kappa', 0.0, rng(0.0, 2.0, "lookahead at most this / kappa in a sustained tight curve (0 = off; 0.6: r 0.09 m loop -> 0.054 m)"))
     node.declare_parameter('path_fold_cut', False)  # a path folding back to the robot (U-turn at a leg end not seen yet) is cut at the fold instead of being a stub
     node.declare_parameter('vertex_turn', 'off')  # 'off' (pure pursuit) | 'pivot' | 'arc' | 'short': how to take a 90 deg vertex
     node.declare_parameter('vertex_min_deg', 60.0, rng(30.0, 120.0, 'vertex: heading change between vertex_chord chords [deg]'))
@@ -690,7 +691,7 @@ SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority'
                 'perf_log_every', 'obstacle_detect', 'x_far_flat',
                 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'pose_sync_imu', 'pose_sync_odom',
                 'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit',
-                'speed_law', 'vertex_turn', 'path_fold_cut')
+                'speed_law', 'vertex_turn', 'path_fold_cut', 'lookahead_kappa')
 
 
 def code_version():

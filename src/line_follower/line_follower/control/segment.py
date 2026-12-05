@@ -54,6 +54,26 @@ def resample(rp, step=0.01):
     return np.c_[np.interp(q, s, p[:, 0]), np.interp(q, s, p[:, 1])]
 
 
+def curve_kappa(rp, span=0.03, offsets=(0.0, 0.06, 0.12), step=0.01):
+    """Sustained curvature of the path just ahead [1/m]: the smallest Menger curvature of the point
+    triples (o, o + span, o + 2 span) for o in offsets, three 6 cm pieces one after the other over the
+    first 0.18 m. An arc (the r 0.09 m teardrop loop: 11 1/m) reads its curvature on every piece; a
+    vertex lies inside one piece at most, the straight ones read ~0, so it does not count. 0 if too short."""
+    P = resample(rp, step)
+    m = int(round(span / step))
+    k_min = None
+    for o in offsets:
+        i = int(round(o / step))
+        if i + 2 * m >= len(P):
+            return 0.0
+        a, b, c = P[i], P[i + m], P[i + 2 * m]
+        ab, bc, ca = math.hypot(*(b - a)), math.hypot(*(c - b)), math.hypot(*(a - c))
+        cross = abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+        k = 2.0 * cross / max(ab * bc * ca, 1e-12)
+        k_min = k if k_min is None else min(k_min, k)
+    return float(k_min or 0.0)
+
+
 def seg_vlim(rp, v_max, v_min, a_lat, a_dec, chord=0.12, kdead=0.6, step=0.01):
     """Long-chord curvature speed limit (see module doc). Returns (v_lim, s_bind, kappa_bind)."""
     P = resample(rp, step)

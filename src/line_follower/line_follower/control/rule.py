@@ -21,14 +21,15 @@ AHEAD of the robot.
 A path that simply ends at the robot is left to the node's search as before.
 
 2026-12-06 (control phase 5, off by default): speed_law 'seg' (long-chord curvature, dead band, hold)
-and vertex_turn 'pivot' / 'arc' / 'short' for 90-degree vertices, see control/segment.py.
+and vertex_turn 'pivot' / 'arc' / 'short' for 90-degree vertices, see control/segment.py; lookahead_kappa:
+lookahead at most k / kappa in a sustained tight curve (the teardrop loop).
 """
 import math
 
 import numpy as np
 
 from .base import Controller
-from .segment import L_HALF, HoldFilter, VertexTurn, seg_vlim
+from .segment import L_HALF, HoldFilter, VertexTurn, curve_kappa, seg_vlim
 
 
 def wrap(a):
@@ -208,6 +209,13 @@ class RuleController(Controller):
         ld = gp('lookahead_min').value + gp('lookahead_gain').value * v
         if vx is not None and vx.get('ld') is not None:
             ld = vx['ld']
+        k_ld = self._gp('lookahead_kappa', 0.0)
+        if k_ld > 0.0:
+            # phase 5 option: in a sustained tight curve the lookahead is at most k / kappa (pure pursuit
+            # with ld > R collapses into the r 0.09 m teardrop loop and leaves it pointing the wrong way)
+            kc = curve_kappa(rp[start:] if len(rp) - start >= 2 else rp)
+            if kc >= 5.0:          # R <= 0.2 m only: mm path noise on a straight reads 1-3 1/m
+                ld = max(0.04, min(ld, k_ld / kc))
         tgt = rp[-1]
         for p in rp[start:]:
             if math.hypot(p[0], p[1]) >= ld:

@@ -6,6 +6,8 @@
     r 0.09 m teardrop arc (both legs must be straight, the outgoing one >= 0.10 m);
   * fold_cut cuts a path that turns back on itself at the fold, never a 90 deg corner or the loop arc;
     find_vertex does not take such a fold (turn > 120 deg) for a corner;
+  * lookahead_kappa: curve_kappa reads the r 0.09 m loop (11 1/m), not a vertex; with it pure pursuit
+    cuts less into the loop on the way in from the straight;
   * defaults (speed_law curv, vertex_turn off) give exactly the old commands;
   * vertex_turn pivot: a unicycle driven by the controller up a straight into a right-angle corner stops
     with the axle on the vertex, turns on the spot and leaves along the outgoing leg.
@@ -15,7 +17,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from line_follower.control.segment import find_vertex, fold_cut, seg_vlim
+from line_follower.control.segment import curve_kappa, find_vertex, fold_cut, seg_vlim
 
 BASE = dict(v_max=0.25, v_min=0.06, a_lat=0.05, a_dec=0.3, a_acc=0.6, omega_max=3.0,
             speed_profile=[0.0], v_hill=0.30, lookahead_min=0.10, lookahead_gain=0.30,
@@ -169,3 +171,47 @@ def test_find_vertex_not_on_a_fold():
     for dy in (-0.012, 0.03, 0.06):           # U-turn back over itself / a hairpin 3-6 cm wide
         back = [(0.40, dy)] + [(x, dy) for x in np.arange(0.38, 0.0, -0.02)]
         assert find_vertex(out + back) is None, dy
+
+
+def test_curve_kappa_reads_the_loop_not_a_vertex():
+    loop = [(0.09 * math.sin(a), 0.09 - 0.09 * math.cos(a)) for a in np.arange(0.0, 4.0, 0.1)]
+    assert abs(curve_kappa(loop) - 11.1) < 0.5
+    for d in (0.0, 0.03, 0.06, 0.09, 0.12, 0.2):
+        assert curve_kappa(corner_path(d, step=0.01)) < 1.0, d
+
+
+def run_loop(params, t_end=20.0, dt=0.02):
+    """Straight y = 0 into a clockwise r 0.09 m loop (centre (0, -0.09)), 3 turns; returns the robot's
+    distance from the loop centre while it is on the loop."""
+    world = [(x, 0.0) for x in np.arange(-0.6, 0.0, 0.01)]
+    world += [(0.09 * math.sin(a), -0.09 + 0.09 * math.cos(a)) for a in np.arange(0.0, 6.0 * math.pi, 0.01 / 0.09)]
+    ctl, node, clock = make(params, pose=(-0.5, 0.0, 0.0))
+    x, y, th, k0 = -0.5, 0.0, 0.0, 0
+    r = []
+    for _ in range(int(t_end / dt)):
+        node.pose = (x, y, th)
+        rp = to_robot(world, node.pose)
+        win = range(k0, min(len(rp), k0 + 30))          # follow the path index forward (the loop overlaps)
+        k0 = min(win, key=lambda i: rp[i][0] ** 2 + rp[i][1] ** 2)
+        if k0 > len(world) - 40:
+            break
+        v, w = ctl.compute(rp[k0:k0 + 60], dt)
+        node.v_cmd, node.w_cmd = v, w
+        x += v * dt * math.cos(th)
+        y += v * dt * math.sin(th)
+        th += w * dt
+        clock.t += dt
+        if k0 > 60 + 20:                                 # on the loop, past its first 0.2 m
+            r.append(math.hypot(x, y + 0.09))
+    return np.array(r)
+
+
+def test_lookahead_kappa_stays_on_the_loop():
+    plain = run_loop(dict(BASE, v_max=0.15))
+    short = run_loop(dict(BASE, v_max=0.15, lookahead_kappa=0.6))
+    assert len(plain) > 50 and len(short) > 50
+    # steady state on the circle is the same (pure pursuit with the robot on the arc draws the arc);
+    # the entry from the straight cuts inside: p10 of the radius 0.057 m plain, 0.071 m with the option
+    assert abs(np.median(plain) - 0.09) < 0.005 and abs(np.median(short) - 0.09) < 0.005
+    assert np.percentile(plain, 10) < 0.062
+    assert np.percentile(short, 10) > 0.066 and short.max() < 0.1
