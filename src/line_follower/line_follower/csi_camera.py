@@ -68,9 +68,17 @@ class CameraLock:
     def __init__(self, sensor_id, lock_dir=LOCK_DIR):
         self.path = os.path.join(lock_dir, f'lf_csi_camera_{int(sensor_id)}.lock')
         self.fd = None
+        self.error = None
 
     def try_acquire(self):
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o666)
+        """True = we hold the lock (or cannot use one); False = another live process holds it."""
+        try:
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o666)
+        except OSError as e:
+            # e.g. a lock file left by another user in sticky /tmp (fs.protected_regular): run unlocked
+            # rather than not at all
+            self.error = f'{self.path}: {e.strerror}; running without the camera lock'
+            return True
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
@@ -165,6 +173,8 @@ class CsiCamera(Node):
         if not self.locked:
             if self.lock.try_acquire():
                 self.locked = True
+                if self.lock.error:
+                    self.get_logger().warning(self.lock.error)
                 if self.lock_warned:
                     self.get_logger().info('camera lock acquired')
             else:

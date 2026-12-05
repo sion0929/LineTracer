@@ -180,3 +180,19 @@ def test_stop_flag_skips_reopen(tmp_path):
     assert n.slept == [] and n.reopens == 0
     n.close()
     assert n.cap is None
+
+
+def test_unusable_lock_file_runs_unlocked(tmp_path):
+    # a lock file we may not open (another user's, sticky /tmp): warn once and stream anyway
+    n, log = make_node(tmp_path, [[True] * 3])
+    path = tmp_path / 'lf_csi_camera_0.lock'
+    path.write_text('1\n')
+    path.chmod(0o000)
+    try:
+        if os.access(path, os.R_OK | os.W_OK):
+            pytest.skip('running as root: permissions not enforced')
+        n.spin_once()
+        assert n.locked and len(n.published) == 1
+        assert any('without the camera lock' in m for lvl, m in log.lines if lvl == 'W')
+    finally:
+        path.chmod(0o644)
