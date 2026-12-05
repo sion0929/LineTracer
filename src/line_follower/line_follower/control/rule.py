@@ -333,7 +333,11 @@ class RuleController(Controller):
         """The current path runs along the remembered outgoing direction (within tol_deg) somewhere within
         `near` m of V. A path straight on through a crossing or into the other branch of a T does not;
         the real corner does even when the planner draws its outgoing leg a few cm off the remembered V
-        (sim nm2 C1: 6 cm, drawn from the robot's position)."""
+        (sim nm2 C1: 6 cm, drawn from the robot's position).
+        It must do so as its next move: within |V| + near of path length from the robot. A path that first
+        goes round the teardrop loop and passes V outward only on its way out does not turn here (sim c5ax
+        nm0, odom drift: the remembered stem -> west turn at the neck passed on that exit leg 0.5 m further
+        on and skipped the loop)."""
         m = self.vt.mem
         if m is None or len(rp) < 2:
             return False
@@ -347,7 +351,10 @@ class RuleController(Controller):
         mid = 0.5 * (P[k:] + P[:-k])
         close = (mid[:, 0] - Vr[0]) ** 2 + (mid[:, 1] - Vr[1]) ** 2 < near * near
         along = (d[:, 0] * math.cos(a) + d[:, 1] * math.sin(a)) > math.cos(math.radians(tol_deg)) * np.hypot(d[:, 0], d[:, 1])
-        return bool(np.any(close & along))
+        i0 = int(np.argmin(P[:11, 0] ** 2 + P[:11, 1] ** 2))           # the path point at the robot (path starts there)
+        s_mid = (np.arange(len(mid)) + 0.5 * k - i0) * 0.01             # path length robot -> chord middle
+        soon = s_mid <= math.hypot(Vr[0], Vr[1]) + near
+        return bool(np.any(close & along & soon))
 
     def _vertex_cut(self, rp):
         """Index of the path point at the remembered vertex (None: no vertex / not on this path)."""

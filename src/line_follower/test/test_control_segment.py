@@ -259,6 +259,28 @@ def test_corner_drawn_a_few_cm_off_the_remembered_vertex_is_still_turned_on():
     assert not ctl._path_turns_at(other, (0.0, 0.0, 0.0))
 
 
+def test_outgoing_way_reached_only_after_the_loop_is_not_a_turn_here():
+    """sim c5ax nm0 (odom drift) 65.3-69.3 s: one path showed stem -> west at the teardrop neck; the next
+    ones went round the loop (no vertex) and only then west past the neck. At V the remembered west turn
+    passed the check on the path's exit leg 0.5 m further on and skipped the loop (arc turn -92 deg)."""
+    from line_follower.control.rule import RuleController
+    from line_follower.control.segment import VertexTurn
+    ctl = RuleController.__new__(RuleController)
+    ctl.vt = VertexTurn()
+    ctl.vt.mem = dict(V=(0.055, 0.0), hin=0.0, hout=math.radians(-92.0), turn=math.radians(-92.0))
+    c, r = (0.16, 0.08), 0.10                       # clockwise loop on the left, robot frame (sim path 69.0 s)
+    loop = [(-0.02, 0.0), (0.0, 0.0), (0.03, 0.02)]
+    loop += [(c[0] + r * math.cos(a), c[1] + r * math.sin(a)) for a in np.arange(math.pi, -0.6 * math.pi, -0.1)]
+    loop += [(0.07, -0.02 - 0.02 * k) for k in range(15)]
+    assert not ctl._path_turns_at(loop, (0.0, 0.0, 0.0))
+    # the same exit drawn straight from the robot is the turn
+    direct = [(-0.02, 0.0), (0.0, 0.0), (0.03, 0.0), (0.06, 0.0)] + [(0.06, -0.02 * k) for k in range(1, 15)]
+    assert ctl._path_turns_at(direct, (0.0, 0.0, 0.0))
+    # a corner 0.3 m ahead (V remembered there) is still the turn
+    ctl.vt.mem = dict(V=(0.30, 0.0), hin=0.0, hout=math.radians(-90.0), turn=math.radians(-90.0))
+    assert ctl._path_turns_at(corner_path(0.30), (0.0, 0.0, 0.0))
+
+
 def test_finish_bar_is_not_an_outgoing_leg():
     for turn in (-1, 1):
         # half bar 0.10 m + half tape 0.01 m and a little map smear: 0.13 m (leg_min 0.10 took it)
