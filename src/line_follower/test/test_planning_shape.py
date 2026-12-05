@@ -161,7 +161,7 @@ def test_decisions_identical_with_shaping(theta):
         assert rb == rs and eb == es and tb == ts, x
 
 
-@pytest.mark.parametrize('theta', [90.0, 91.0])
+@pytest.mark.parametrize('theta', [90.0, 91.0, 100.0, -101.0])
 def test_fk_kink_guard_keeps_the_output_vertex_near_the_robot(theta):
     rec = drive('right,freeze,straight,vertex', theta)
     V = np.array([0.6, 0.0])
@@ -171,6 +171,17 @@ def test_fk_kink_guard_keeps_the_output_vertex_near_the_robot(theta):
         Q = np.array(out)
         # the output still passes through the vertex the robot is driving up to (within 12 cm)
         assert np.min(np.hypot(*(Q - V).T)) < 0.006, x
+
+
+@pytest.mark.parametrize('theta,vtx', [(90.0, True), (91.0, True), (-89.0, True), (101.0, True), (-79.0, True),
+                                       (75.0, False), (105.0, False), (-120.0, False)])
+def test_default_corner_tolerance_is_90_pm_12(theta, vtx):
+    """The planner defaults (SHAPE_VTOL 12 deg, trim 3 mm): a vertex for 90 +- 12 deg corners only."""
+    pl = JudgePlanner(Node(), 'right,freeze,straight,vertex')
+    assert pl.SHAPE_VTOL == 12.0
+    cfg = dict(CFG, vtol=math.radians(pl.SHAPE_VTOL), trim=pl.SHAPE_TRIM)
+    out, mem = shape_path(corner(theta, noise=0.001), cfg)
+    assert (mem is not None) == vtx
 
 
 @pytest.mark.parametrize('theta,cut', [(89.0, False), (90.0, False), (91.0, True), (100.0, True)])

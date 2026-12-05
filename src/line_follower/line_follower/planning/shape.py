@@ -202,6 +202,8 @@ def _inside_corner(Q, V, d1, d2, tol=0.01):
 
 
 MEM_W_MAX = 1.0     # vertex memory weight cap [m of shorter leg]
+MEM_RAW = 0.06      # a remembered vertex is kept while the raw path passes within this of it [m] (the raw
+                    # rounding cuts deeper as the robot nears the corner: 5.6 cm on a 100 deg L map)
 
 
 def _unit(v):
@@ -223,7 +225,7 @@ def _apply_memory(P, runs, m, mang=math.radians(10.0)):
             if V2 is None or float(np.hypot(*(V2 - V))) > 0.02 \
                     or not _inside_corner(P[np.hypot(*(P - V).T) <= 0.08], V, d1, r[3], 0.012):
                 return None
-            hd = _head(P, r[0], V, d1)
+            hd = _head(P, r[0], V, d1, r[3])
             if hd is None:
                 return None
             return (hd[0], hd[1], V, d1), (r[0], r[1], V, r[3]), j
@@ -237,13 +239,13 @@ def _apply_memory(P, runs, m, mang=math.radians(10.0)):
         return None
     if not _inside_corner(P[np.hypot(*(P - V).T) <= 0.08], V, d1, d2, 0.012):
         return None
-    hd = _head(P, k[0], V, d1)
+    hd = _head(P, k[0], V, d1, d2)
     if hd is None:
         return None
     return (hd[0], hd[1], V, d1), (k[0], k[-1], V, d2), len(runs)
 
 
-def _head(P, k2, V, d1, lat=0.015):
+def _head(P, k2, V, d1, d2, lat=0.015):
     """Indices (h0, h1) of the path points before leg 2 that lead up to V along d1, or None when any of
     them lies more than lat off the d1 line through V (the raw path no longer runs along the remembered
     leg: projecting it would move the output path off the line, V3_06 108 s C11)."""
@@ -255,8 +257,10 @@ def _head(P, k2, V, d1, lat=0.015):
     along, off = q @ d1, np.abs(q @ n1)
     # before the rounded corner (> 10 cm ahead of V) the raw path must run on the leg; inside it the
     # rounding cuts up to ~5 cm (the inside-corner test has checked its side; the last 2 cm before V are
-    # dropped from the output anyway)
-    if (off[along < -0.10] > lat).any() or (off[along < -0.02] > 0.06).any():
+    # dropped from the output anyway). A rounding point already on leg 2 (within 2 cm of its line: a
+    # corner over 90 deg leans leg 2 back along -d1) is not off the corner.
+    off2 = np.abs(q @ np.array([-d2[1], d2[0]]))
+    if (off[along < -0.10] > lat).any() or ((off > 0.06) & (off2 > 0.02) & (along < -0.02)).any():
         return None
     return head[0], head[-1]
 
@@ -315,7 +319,7 @@ def shape_path(pts, cfg, pose=None, mem=None):
             continue
         V = m['V']
         dV = np.hypot(*(P - V).T)
-        if float(np.dot(np.asarray(pose[:2]) - V, m['d1'])) < -0.005 and float(dV.min()) <= 0.05:
+        if float(np.dot(np.asarray(pose[:2]) - V, m['d1'])) < -0.005 and float(dV.min()) <= cfg.get('mem_raw', MEM_RAW):
             pending.append((int(np.argmin(dV)), m))
     pending.sort(key=lambda t: t[0])
     if pending and (not verts or runs[verts[0][0]][1] > pending[0][0]):
