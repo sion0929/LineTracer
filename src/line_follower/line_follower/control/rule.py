@@ -1,9 +1,28 @@
 """Rule-based control: pure pursuit + curvature speed limit (original user algorithm).
 
-Owner: rule-based teammate. Moved verbatim from FollowerNode.control(); behaviour is
-unchanged. Tune via the node parameters (v_max, a_lat, lookahead_* ...).
+Owner: rule-based teammate. Moved verbatim from FollowerNode.control(). Tune via the node
+parameters (v_max, a_lat, lookahead_* ...).
+
+2026-12-05 (real-robot bags man_03 .. man_08): the lookahead target is only taken from the path
+AHEAD of the robot.
+  * passed points: after a corner the path could still start 12-18 cm behind the axle (prune keeps
+    them when the path's first segment runs sideways); the target was the first point >= lookahead
+    away, i.e. that point behind, and the robot spun round on the spot. Now the points before the
+    path point closest to the robot are skipped.
+  * driven trail: the controller remembers where the robot drove (odom, last TRAIL_LEN m). A path
+    whose leading points all lie on that trail leads back the way the robot came: it is refused
+    (stand still REFUSE_HOLD s, then turn on the spot so the camera sweeps for the way on) and only
+    taken after REFUSE_MAX s (a real dead end).
+  * camera stalls: while no new /lf/path comes (camera stalled 1.5-9 s) the robot keeps following the
+    remembered path with the live odometry pose, as before (logged). It stops only while the POSE is
+    older than POSE_TIMEOUT s: man_08 58.7 s, pose frozen 2.8 s with the camera, the robot drove on at
+    0.15 m/s on a frozen pose and overshot a corner. The split control_node stamps node.pose_rx /
+    node.path_rx; without them (single node) these checks are off.
+A path that simply ends at the robot is left to the node's search as before.
 """
 import math
+
+import numpy as np
 
 from .base import Controller
 
@@ -13,10 +32,103 @@ def wrap(a):
 
 
 class RuleController(Controller):
-    def reset(self):
+    TRAIL_STEP = 0.02      # m between remembered positions of the driven trail
+    TRAIL_LEN = 3.0        # m of trail remembered (older ground may be driven again, e.g. a crossing)
+    TRAIL_SKIP = 0.10      # m: the newest trail (under / just behind the axle) is not checked
+    TRAIL_R = 0.05         # m: a path point this close to the trail counts as driven over
+    # the closest path point is searched among the first NEAR_WINDOW points (~1 m: after a 5.8 s camera
+    # stall the path still started 0.77 m back along the trail)
+    NEAR_WINDOW = 50
+    REFUSE_HOLD = 1.0      # s: path only leads back -> stand still first (planning may change it)
+    REFUSE_TURN = 0.8      # rad/s: then turn on the spot (same rate as the node's search turn)
+    REFUSE_MAX = 5.0       # s: then follow it after all (a real dead end); 0 = never refuse
+    POSE_TIMEOUT = 0.5     # s without a new pose (node.pose_rx, split control_node): stop
+    PATH_STALE = 0.5       # s without a new path: log that the remembered path is followed
+
+    def __init__(self, node):
+        super().__init__(node)
+        self.trail = []            # (x, y) odom, oldest first; kept across reset()
+        self.refuse_s = 0.0
         self.e_int, self.e_prev = 0.0, None
 
+    def reset(self):
+        self.e_int, self.e_prev = 0.0, None
+        self.refuse_s = 0.0
+        self._remember()           # the node's search creep is driven trail too
+
+    # ---- path ahead -------------------------------------------------------------
+    def _warn(self, msg):
+        log = getattr(self.node, 'get_logger', None)
+        if log is not None:
+            log().warning(msg, throttle_duration_sec=1.0)
+
+    def _age(self, attr):
+        """Seconds since node.<attr> was stamped (split control_node), or None (unknown)."""
+        rx = getattr(self.node, attr, None)
+        clock = getattr(self.node, 'get_clock', None)
+        if rx is None or clock is None:
+            return None
+        return clock().now().nanoseconds * 1e-9 - rx
+
+    def _remember(self):
+        pose = getattr(self.node, 'pose', None)
+        if pose is None:
+            return
+        tr = self.trail
+        if not tr or math.hypot(pose[0] - tr[-1][0], pose[1] - tr[-1][1]) >= self.TRAIL_STEP:
+            tr.append((float(pose[0]), float(pose[1])))
+            keep = int(round(self.TRAIL_LEN / self.TRAIL_STEP))
+            if len(tr) > keep:
+                del tr[:len(tr) - keep]
+
+    def _ahead(self, rp):
+        """(near, start): near = rp from the path point closest to the robot on (the points before
+        it are passed); start = index in near of the first point not on the driven trail
+        (len(near) when every point lies on it)."""
+        win = min(len(rp), self.NEAR_WINDOW)
+        k = min(range(win), key=lambda i: rp[i][0] * rp[i][0] + rp[i][1] * rp[i][1])
+        near = rp[k:] if len(rp) - k >= 2 else rp[-2:]
+        pose = getattr(self.node, 'pose', None)
+        old = self.trail[:len(self.trail) - int(round(self.TRAIL_SKIP / self.TRAIL_STEP))]
+        if pose is None or not old:
+            return near, 0
+        t = np.asarray(old, np.float64)
+        c, s = math.cos(pose[2]), math.sin(pose[2])
+        dx, dy = t[:, 0] - pose[0], t[:, 1] - pose[1]
+        tx, ty = c * dx + s * dy, -s * dx + c * dy             # trail in the robot frame
+        p = np.asarray(near, np.float64)
+        d2 = (p[:, 0:1] - tx[None, :]) ** 2 + (p[:, 1:2] - ty[None, :]) ** 2
+        on = d2.min(axis=1) < self.TRAIL_R * self.TRAIL_R
+        off = np.nonzero(~on)[0]
+        return near, int(off[0]) if len(off) else len(near)
+
     def compute(self, rp, dt):
+        age = self._age('pose_rx')
+        if age is not None and age > self.POSE_TIMEOUT:
+            self._warn(f'control: no new pose for {age:.1f} s: stopped')
+            return 0.0, 0.0
+        age = self._age('path_rx')
+        if age is not None and age > self.PATH_STALE:
+            self._warn(f'control: no new path for {age:.1f} s (camera stalled?): following the remembered path')
+        self._remember()
+        near, start = self._ahead(rp)
+        if len(near) - start < 2:
+            # every point ahead lies on the trail just driven: the path leads back
+            self.refuse_s += dt
+            if self.REFUSE_MAX > 0.0 and self.refuse_s < self.REFUSE_MAX:
+                if self.refuse_s < self.REFUSE_HOLD:
+                    self._warn('control: path leads back over the driven trail: holding')
+                    return 0.0, 0.0
+                self._warn('control: path leads back over the driven trail: turning to search')
+                return 0.0, self.REFUSE_TURN * getattr(self.node, 'last_turn', 1.0)
+            self._warn(f'control: path led back for {self.refuse_s:.1f} s: following it (dead end)')
+            start = 0
+        else:
+            self.refuse_s = 0.0
+        return self.track(near, start, dt)
+
+    def track(self, rp, start, dt):
+        """Pure pursuit on rp (robot frame, nearest first); the target is taken from rp[start:]."""
         node = self.node
         gp = node.get_parameter
         v_max, v_min = gp('v_max').value, gp('v_min').value
@@ -56,7 +168,9 @@ class RuleController(Controller):
         if node.t_point is not None:
             d = math.hypot(*node.to_robot(*node.t_point))
             v_lim = min(v_lim, math.sqrt(2.0 * a_dec * max(0.0, d - 0.01)) + 0.04)
-        elif node.path_end == 'open':
+        elif node.path_end in ('open', 't'):
+            # 't' here = a T the planner did not accept as the finish (e.g. judge.t_min_travel): the
+            # path still ends there. V2_01 2nd corner: a 9 cm 't' path got no limit, v 0.25 at w -3
             v_lim = min(v_lim, math.sqrt(v_min * v_min + 2.0 * a_dec * max(0.0, s - 0.10)))
         v = max(min(v_min, v_lim), min(v_lim, node.v_cmd + a_acc * dt))
         v = max(v, node.v_cmd - 1.0 * dt)
@@ -64,7 +178,7 @@ class RuleController(Controller):
         # pure pursuit
         ld = gp('lookahead_min').value + gp('lookahead_gain').value * v
         tgt = rp[-1]
-        for p in rp:
+        for p in rp[start:]:
             if math.hypot(p[0], p[1]) >= ld:
                 tgt = p
                 break

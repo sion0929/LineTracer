@@ -52,6 +52,9 @@ def declare_follower_parameters(node):
     node.declare_parameter('lookahead_min', 0.10, rng(0.04, 0.5, 'pure pursuit lookahead at zero speed [m]'))
     node.declare_parameter('lookahead_gain', 0.30, rng(0.0, 2.0, 'lookahead growth per m/s [s]'))
     node.declare_parameter('finish_min_dist', 10.0, rng(0.0, 30.0, 'travel before the finish T is accepted [m]'))
+    node.declare_parameter('search_tiny_path', 0.0, rng(0.0, 0.2, 'a path that ends within this of the axle counts as no path: search instead of chasing it [m], 0 = off'))
+    node.declare_parameter('search_arc', False)   # search creep keeps the curvature driven over the last 0.15 m (a tight loop that runs into the blind zone) instead of going straight
+    node.declare_parameter('finish_past', 0.0, rng(0.0, 0.5, 'after the axle reaches the finish T, drive straight this much further, then stop [m] (real robot: the body centre is ~6 cm behind the axle)'))
     node.declare_parameter('steady_rock', 0.08, rng(0.0, 1.0, 'max body rocking for the full camera range'))
     node.declare_parameter('image_delay', 0.0, rng(0.0, 0.3, 'image stamp minus the actual capture time [s] (real camera latency), 0 in Isaac / Gazebo'))
     node.declare_parameter('search_creep', 0.35, rng(0.0, 1.0, 'no path: drive straight this far before turning on the spot to search [m] (0 = turn at once: lost the first right-angle corner in 5-8 of 10 laps)'))
@@ -145,6 +148,10 @@ def declare_follower_parameters(node):
     node.declare_parameter('hybrid.gate_px', 2)          # cells from the depth line that gate a rule component
     node.declare_parameter('controller', 'rule')    # rule | learned
     node.declare_parameter('planner', 'rule')       # rule
+    # judge planner: travel before a finish-bar-shaped T is accepted (JudgePlanner.T_MIN_TRAVEL, 1 m
+    # so that unknown short tracks still finish). Real field 2026-12-05 (finish at ~13.8 m): ssd_05
+    # stopped at 2.76 m on a corner whose double-drawn stub looked like a finish bar.
+    node.declare_parameter('judge.t_min_travel', 1.0, rng(0.0, 30.0, 'judge: travel before the finish T is accepted [m]'))
     node.declare_parameter('control_external', False)   # True: the C++ local_path_controller drives; this node publishes /lf/pose + /lf/path and no /cmd_vel
     # control (role 3): pure pursuit + PID trim on the cross-track error (0 = plain PP)
     node.declare_parameter('pid_kp', 0.0, rng(0.0, 50.0, 'steering per metre of cross-track error [rad/s/m]'))
@@ -255,6 +262,14 @@ class PoseEstimator(Frames):
             if dx * math.cos(oyaw) + dy * math.sin(oyaw) < 0.0:
                 ds = -ds
             t_od = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            # odometry glitch (real robot V3_03 2026-12-05 32.54 s: one /odom message jumped
+            # 47 km, vx 2e6 m/s, then settled 2.9 km off): a step faster than 1 m/s is not motion;
+            # drop it and keep dead reckoning from the new odometry origin
+            dt_od = min(1.0, max(0.0, t_od - self.hist[-1][0])) if self.hist else 0.1
+            if abs(ds) > 0.05 + 1.0 * dt_od:
+                if hasattr(self, 'get_logger'):
+                    self.get_logger().warning(f'odom jump {ds:+.2f} m in {dt_od:.3f} s ignored')
+                ds = 0.0
             if self.imu_yaw is not None:
                 imu_yaw = self.imu_yaw
                 if (self.get_parameter('pose_sync_imu').value and self.get_parameter('pose_sync_odom').value
@@ -376,8 +391,33 @@ class ControlLoop:
 
     def init_control_state(self):
         self.done = False
+        self.finish_from = None     # travel when the axle reached the finish T (finish_past)
         self.blind = 0.0            # distance driven without any path
         self.last_t = None
+
+    def note_heading(self):
+        """(travel, yaw) history while tracking a path, for recent_kappa()."""
+        h = getattr(self, 'heading_hist', None)
+        if h is None:
+            h = self.heading_hist = []
+        if self.pose is None:
+            return
+        if not h or self.travel - h[-1][0] >= 0.01:
+            h.append((self.travel, self.pose[2]))
+            if len(h) > 40:
+                del h[0]
+
+    def recent_kappa(self, span=0.15, kmax=1.0 / 0.15):
+        """Curvature driven over the last `span` metres (heading change / distance), |k| <= kmax."""
+        h = getattr(self, 'heading_hist', None) or []
+        if len(h) < 2 or self.pose is None:
+            return 0.0
+        old = next((p for p in reversed(h) if self.travel - p[0] >= span), h[0])
+        d = self.travel - old[0]
+        if d < 0.05:
+            return 0.0
+        k = wrap(self.pose[2] - old[1]) / d
+        return max(-kmax, min(kmax, k))
 
     def stop(self):
         self.v_cmd = self.w_cmd = 0.0
@@ -411,29 +451,56 @@ class ControlLoop:
 
         if self.t_point is not None:
             tx, ty = self.to_robot(*self.t_point)
-            if tx < 0.01 and math.hypot(tx, ty) < 0.15:
-                self.get_logger().info(f'reached finish, stopping (driven {self.travel:.2f} m)')
-                self.done = True
-                self.stop()
+            past = self.get_parameter('finish_past').value
+            if self.finish_from is None and tx < 0.01 and math.hypot(tx, ty) < 0.15:
+                self.finish_from = self.travel
+                if past > 0.0:
+                    self.get_logger().info(f'reached finish T (driven {self.travel:.2f} m): {past:.2f} m more')
+            if self.finish_from is not None:
+                if self.travel - self.finish_from >= past:
+                    self.get_logger().info(f'reached finish, stopping (driven {self.travel:.2f} m)')
+                    self.done = True
+                    self.stop()
+                    return
+                # past the T bar there is no line to follow: straight on at v_min
+                self.v_cmd, self.w_cmd = v_min, 0.0
+                cmd = Twist()
+                cmd.linear.x = v_min
+                self.cmd_pub.publish(cmd)
                 return
 
         self.prune()
         rp = [self.to_robot(*p) for p in self.path]
         cmd = Twist()
-        if len(rp) < 2:
+        tiny = self.get_parameter('search_tiny_path').value
+        # ssd_12 2026-12-05 (teardrop): the path shrank to an 11 cm stub ending at the axle; pure
+        # pursuit chased a target beside / behind the robot and spun +-3 rad/s for 15 s
+        # ssd_16 (2nd corner): a 20 cm path from beside / behind the robot ending at the axle, same spin.
+        # -> the path ends within `tiny` of the axle (nothing ahead to follow)
+        stub = (tiny > 0.0 and len(rp) >= 2 and self.t_point is None
+                and math.hypot(rp[-1][0], rp[-1][1]) < tiny)
+        if len(rp) < 2 or stub:
             # nothing known ahead: (optionally creep straight search_creep metres, then) turn on the spot to search
             self.controller.reset()
+            if not getattr(self, 'searching', False):
+                self.searching = True
+                self.search_kappa = self.recent_kappa() if self.get_parameter('search_arc').value else 0.0
+                if stub or self.search_kappa:
+                    self.get_logger().info(f'search: {"path stub" if stub else "no path"}, '
+                                           f'creep curvature {self.search_kappa:+.1f} 1/m')
             self.blind += self.v_cmd * dt
             creep = self.blind < self.get_parameter('search_creep').value
             self.v_cmd = v_min if creep else 0.0
             # turn toward the side the robot was last turning to: losing the path in a corner
             # means the line went that way (always turning left lost right-hand corners)
             turn = getattr(self, 'last_turn', 1.0) if self.get_parameter('search_follow_turn').value else 1.0
-            self.w_cmd = 0.0 if creep else 0.8 * turn
+            self.w_cmd = v_min * self.search_kappa if creep else 0.8 * turn
             cmd.linear.x, cmd.angular.z = self.v_cmd, self.w_cmd
             self.cmd_pub.publish(cmd)
             return
         self.blind = 0.0
+        self.searching = False
+        self.note_heading()
 
         # drive: the controller plugin turns the path ahead into (v, w)
         v, w = self.controller.compute(rp, dt)
@@ -526,7 +593,19 @@ SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority'
 
 
 def code_version():
-    """Commit hash of the source tree this node runs from (reads .git directly), or 'unknown'."""
+    """Commit hash of the source tree this node runs from (reads .git directly), or 'unknown';
+    with the field version label (LF_VERSION file at the tree root, e.g. 'V2') when there is one."""
+    from pathlib import Path
+    label = ''
+    for root in Path(__file__).resolve().parents:
+        f = root / 'LF_VERSION'
+        if f.is_file():
+            label = '+' + f.read_text().strip() + '(' + root.name + ')'
+            break
+    return _git_version() + label
+
+
+def _git_version():
     from pathlib import Path
     for root in Path(__file__).resolve().parents:
         git = root / '.git'

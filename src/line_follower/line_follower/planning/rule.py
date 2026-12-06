@@ -30,7 +30,10 @@ class RulePlanner(Planner):
         while n + 1 < len(node.path) and n < 30:
             (ax, ay), (bx, by) = node.path[n], node.path[n + 1]
             ux, uy = bx - ax, by - ay
-            if (px - ax) * ux + (py - ay) * uy <= 0.5 * (ux * ux + uy * uy):
+            # a repeated point (zero-length segment) is not a reason to stop: the test below is
+            # 0 <= 0 there, so 6 copies of the first point kept a passed corner section 17 cm
+            # behind the axle and control turned round toward it (real robot 2026-12-05)
+            if ux * ux + uy * uy > 1e-12 and (px - ax) * ux + (py - ay) * uy <= 0.5 * (ux * ux + uy * uy):
                 break
             n += 1
         if n:

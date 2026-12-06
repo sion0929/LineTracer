@@ -48,6 +48,7 @@ class JudgePlanner(RulePlanner):
     ROUND_MIN = math.radians(45)
     ROUND_T = 0.06          # tangent length of the rounding before / after the vertex [m]
     ROUND_AHEAD = 0.6
+    PREFER_RIGHT = False    # 'judge:right': 3-way junctions take the right branch (line_map.trace)
     CROSS_ON = True
     CROSS_AHEAD = 0.5       # look for a committed turn this far along the path
     CROSS_TURN = math.radians(45)
@@ -112,7 +113,9 @@ class JudgePlanner(RulePlanner):
     T_CLOSE_SEEN = 1        # of the 4 points past an arm end, this many must be seen (3: 96+96, 1: 96+98 finishes, 0 false T either way)
     T_THICK_MAX = 0.035     # bar thickness along the heading (line 2 cm; shadows are blobs)
     T_NEUTRAL = ('far', 'arm end unseen', 'beyond unseen')
-    T_BESIDE_LAT = 0.05     # past an arm end, a line this close across means the arm is part of it
+    T_BESIDE_LAT = 0.08     # past an arm end, a line this close across means the arm is part of it
+                            # (0.05 -> 0.08 2026-12-05: real robot, a corner drawn twice 7 cm apart
+                            # gave a 9 + 13 cm 'bar' accepted as the finish after 2.74 m)
     T_BEYOND = (0.06, 0.16)  # past the bar along the heading: no line
     T_BEYOND_SEEN = False   # also require it seen: a T right after a corner is never seen past
                             # the bar (it enters the 0.31 m blind zone during the turn); the
@@ -223,7 +226,7 @@ class JudgePlanner(RulePlanner):
         conf_off = {'noconf', 'nocone', 'nobranch', 'nofreeze', 'nolocal'}
         conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink', 'fixlinks'}))
         legacy = {'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
-                  'bridge', 'nobridge', 'nolink', 'seencut'}
+                  'bridge', 'nobridge', 'nolink', 'seencut', 'right'}
         unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks'})
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
@@ -232,6 +235,12 @@ class JudgePlanner(RulePlanner):
         self.CROSS_ON = 'nocross' not in off and self.CROSS_ON
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
+        # 'right' (planner: 'judge:right'): at a 3-way junction trace() takes the right branch
+        # instead of the straightest one (crossings stay straight). Real field 2026-12-05: the
+        # straightest branch led off the field at the 3-way where the track turns right.
+        self.PREFER_RIGHT = 'right' in off or self.PREFER_RIGHT
+        if getattr(node, 'map', None) is not None:
+            node.map.prefer_right = self.PREFER_RIGHT
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
         if not conf_ctx:
             self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
@@ -1063,6 +1072,10 @@ class JudgePlanner(RulePlanner):
             # (a path folding back on itself, > 135 deg, is never right: no cross line needed)
             turn = _wrap(h_out - h_in)
             if abs(turn) < math.radians(135) and not self._cross_both_sides(X, Y, c, s_, 1 if turn > 0 else -1):
+                continue
+            # 'judge:right': a right turn at a 3-way junction stays; only a real crossing (a square
+            # line on the left of the turn as well) is passed straight
+            if self.PREFER_RIGHT and turn < 0 and not self._cross_both_sides(X, Y, c, s_, 1):
                 continue
             # the straight arm starts again within CROSS_GAP (paint / map gap at the bar) and then
             # runs on solid: >= 80 % of the next 14 cm (a collinear line further away is another
