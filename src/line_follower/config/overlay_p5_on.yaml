@@ -1,0 +1,13 @@
+# Phase-5 options ON (2026-12-06, lead): put LAST in extra_params, after overlay_4th.yaml:
+#   extra_params:=$P/competition.yaml,$P/real_board_a.yaml,$P/speed_max_0p25.yaml,$P/overlay_4th.yaml,$P/overlay_p5_on.yaml
+# Only for a SUPERVISED real-robot test (eval/real_1205/control/TRACK.md 1.3 abort criteria, first run v_max 0.15).
+# Without this file the phase-5 code runs exactly like base_4th (all options default off).
+# Tested combination: eval/real_1205/test_manager/gates/trees/COMBO_PP7 (closed-loop sim only, no real-robot evidence).
+follower_node:
+  ros__parameters:
+    # planning phase 5 (planning/SHAPE.md): straight legs with zero residual (judge:straight) and the
+    # corner vertex instead of a rounded cut (judge:vertex), on top of the 4th verdict judge:right,freeze
+    planner: judge:right,freeze,straight,vertex
+    # control phase 5 (control/TRACK.md): 90 deg vertex taken on an R 0.05 m arc, long-chord speed law
+    vertex_turn: arc
+    speed_law: seg
