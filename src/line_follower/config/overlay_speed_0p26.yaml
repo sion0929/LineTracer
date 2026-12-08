@@ -1,0 +1,8 @@
+# Top speed 0.26 m/s (2026-12-08, user request). Put it LAST in extra_params, after overlay_4th.yaml:
+# that file sets wheel_limit 0.24 (|v| + |w| * 0.1435 <= wheel_limit), which would cap the speed at 0.24.
+# Corner speed is unchanged (a_lat 0.05 from speed_max_0p25.yaml); only the straights get faster.
+# Motor no-load top ~0.266 m/s at 12 V; under load at 11.1 V the robot may not reach 0.26 (check /odom).
+follower_node:
+  ros__parameters:
+    v_max: 0.26
+    wheel_limit: 0.26
