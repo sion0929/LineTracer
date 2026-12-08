@@ -1,0 +1,5 @@
+time: 2026-12-09 03:06:09
+stage: 판단 2 = blind-link v2 (judge.py LINK_STUB_BLIND=True, LINK_STUB_RESUME=0.12)
+code: ~/lf_run_1205/p6_plan2 branch plan/blind-link-v2-test-20261209 @ a3bc7612 (P6 0595230a + go_gate draft + /home/a/lf_blind_link/blind_link_v2_gated.patch)
+settings: P6_04 set, no corner overlay (a_lat 0.05)
+command: bash ~/lf_run_1205/tools/run_plan2.sh ; bag: bash ~/lf_run_1205/tools/bag_plan2.sh -> P6_plan2_NN

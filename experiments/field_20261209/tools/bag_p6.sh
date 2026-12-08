@@ -1,0 +1,3 @@
+#!/bin/bash
+# Record a P6 run to the external drive: P6_01, P6_02 ...
+LF_CODE=$HOME/lf_run_1205/p6 exec ~/bag.sh "$@"

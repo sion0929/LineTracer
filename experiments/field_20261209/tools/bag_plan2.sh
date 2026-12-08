@@ -1,0 +1,3 @@
+#!/bin/bash
+# Record a 판단 2단계 run to the external drive: P6_plan2_01, _02 ...
+LF_CODE=$HOME/lf_run_1205/p6_plan2 exec ~/bag.sh "$@"

@@ -1,0 +1,11 @@
+time: 2026-12-09 02:50:18
+stage: 1
+overlay: /home/a/orca/workspaces/LineTracer/제어/src/line_follower/config/overlay_corner_fast_1_alat010.yaml
+overlay_sha1: 515ee91f64842bf5c83da493cf56b94b7bf2d11f
+code: ~/lf_run_1205/p6 (0595230a + uncommitted wait_go draft), LF_VERSION=P6
+command: bash ~/lf_run_1205/tools/run_ctrl.sh 1
+bag: /media/a/외장/bag/P6_ctrl1_01 (planned)
+actual_run: launch started 2026-12-09 03:02:32 (run_ctrl.sh 1, old version with exec; overlays checked from /proc cmdline)
+actual_bag: /media/a/외장/bag/p5_pp7_13 (named by ~/bag.sh default LF_CODE=p5_pp7, but the code is P6 + 제어 1단계)
+note: an earlier run left orphan planning/control nodes (started ~02:57, bag p5_pp7_12 at 02:59, config not verified); killed by 총괄 just before 03:02:32
+run_end: launch ended 03:05:05; its planning/control orphans killed 03:0x by kill_orphans.sh (first version had a pgrep -E bug, fixed)

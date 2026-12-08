@@ -1,0 +1,5 @@
+time: 2026-12-09 03:08:56
+stage: 2 (prepared)
+overlay_sha1: 1f9159b7583e16b83cdb10fca753fa256df05a7a (a_lat 0.12, speed_law seg)
+command: bash ~/lf_run_1205/tools/run_ctrl.sh 2 ; bag: bash ~/lf_run_1205/tools/bag_p6.sh P6_ctrl2_01
+note: at 03:08:3x the user started 'run_ctrl.sh 1' (stage 1, not 2), bag p5_pp7_15; p5_pp7_14 (03:08:15) is another short run

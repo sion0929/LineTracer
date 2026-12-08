@@ -1,0 +1,13 @@
+# Faster corners, stage 2 of 2 (2026-12-09, control) = recommended setting ("② keep speed, turn faster"):
+# corner speed a_lat 0.12 and the long-chord speed law (control/segment.py speed_law 'seg': no braking for
+# mm-level path wiggles on straights). Opt-in overlay, put it LAST in extra_params (instead of stage 1):
+#   extra_params:=...,$P/overlay_speed_0p26.yaml,$P/overlay_corner_fast_2_alat012_seg.yaml
+# Run stage 1 (overlay_corner_fast_1_alat010.yaml) on the robot first.
+# Simulator (P6_04 reference line, real planner paths, 10 seeds; experiments/control/corner/README.md):
+# lap 100.3 -> 78.0 s (-22 %), axle |lat| mean 1.26 -> 1.29 cm, max 5.4 -> 5.5 cm, sections > 2 cm 0 -> 0/140,
+# clean-path mode 104.5 -> 76.7 s, 0/140. NOT run on the robot yet.
+# Abort as in stage 1: > ~5 cm off the line in a corner, a spin, or a missed turn.
+follower_node:
+  ros__parameters:
+    a_lat: 0.12
+    speed_law: seg

@@ -1,0 +1,4 @@
+follower_node:
+  ros__parameters:
+    v_max: 0.15
+    a_lat: 0.05
