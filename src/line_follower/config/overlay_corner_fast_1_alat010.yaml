@@ -1,0 +1,16 @@
+# Faster corners, stage 1 of 2 (2026-12-09, control): corner speed a_lat 0.05 -> 0.10. Opt-in overlay,
+# put it LAST in extra_params, after overlay_speed_0p26.yaml (the P6_04 set):
+#   extra_params:=$P/competition.yaml,$P/real_board_a.yaml,$P/speed_max_0p25.yaml,$P/overlay_4th.yaml,\
+#                 $P/overlay_shake_skip.yaml,$P/overlay_speed_0p26.yaml,$P/overlay_corner_fast_1_alat010.yaml
+# control/rule.py corner speed = sqrt(a_lat / curvature); the wheel limit (overlay_4th / 0p26:
+# |v| + |w| * 0.1435 <= 0.26) still caps every command, so tight corners run at what the wheels allow.
+# Evidence (experiments/control/corner/README.md, simulator validated on P6_04: lap 100.2 vs 102.5 s,
+# |lat| 1.25 vs 1.23 cm): lap 100.3 -> 83.7 s, axle |lat| mean 1.26 -> 1.28 cm, sections > 2 cm 0 -> 2/140
+# (p 0.50), 10/10 finished. Real laps V3_06 / p5_pp7_06 / P6_04 (36 corners of 60-130 deg): corners driven
+# at 0.10-0.13 m/s had a corner max error of 2.67 cm vs 2.45 cm below 0.10 m/s (corr 0.08); no real corner
+# data above 0.14 m/s. NOT run on the robot with this file yet.
+# Abort (stop the run, go back to the P6_04 set): the axle leaves the line by more than ~5 cm in a corner,
+# a spin on the spot, or a missed turn.
+follower_node:
+  ros__parameters:
+    a_lat: 0.10

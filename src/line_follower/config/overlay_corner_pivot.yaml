@@ -1,0 +1,19 @@
+# "① split the corner: straight, stop, turn on the spot, straight" (2026-12-09, control), opt-in overlay,
+# put it LAST in extra_params (after overlay_speed_0p26.yaml). control/segment.py vertex_turn 'pivot' on
+# the vertices find_vertex() accepts (straight legs, 60-120 deg: on the real P6_04 paths about 4 of the 12
+# right-angle corners), axle stopped 4 cm before the leg intersection (on a rounded corner the intersection
+# lies outside the line: stop_off 0 pivoted 3.7-5.6 cm off the line, -0.04 0.4-2.4 cm), turn 1.8 rad/s
+# (the wheel cap 0.26 / 0.1435), braking 0.5 m/s^2; every other curve at a_lat 0.15 (wheel-capped).
+# Simulator, 10 seeds: lap 100.3 -> 79.7 s, |lat| mean 1.26 -> 1.25 cm, max 6.2 cm, sections > 2 cm 0/140.
+# Most of that gain is the a_lat 0.15 below (a_lat 0.15 alone: 78.1 s, 1/140): the pivots themselves cost
+# ~1.6 s and take the sections > 2 cm from 1 to 0 (clean-path mode 2 to 0).
+# Slower than overlay_corner_fast_2_alat012_seg.yaml (78.0 s): each stop + 90 deg turn costs ~1.6 s more
+# than a wheel-capped arc. Pivots at all corners (vertex_chord 0.12) were slower (83.9 s) and less
+# accurate (|lat| 1.40 cm, 3/140 sections > 2 cm). NOT run on the robot yet.
+follower_node:
+  ros__parameters:
+    vertex_turn: pivot
+    vertex_w: 1.8
+    vertex_stop_off: -0.04
+    a_dec: 0.5
+    a_lat: 0.15
