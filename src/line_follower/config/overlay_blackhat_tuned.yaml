@@ -1,0 +1,27 @@
+# Real-board Black-hat Tuned Overlay — Balanced (2026-12-08, opt-in)
+# Learned via non-circular multi-view ECC-aligned GT across 24 real-robot MCAP bags
+# (12 Train / 6 Val / 6 Locked Holdout Test; calib_real_1205.yaml, x_near=0.350, x_far=1.10).
+#
+# Locked Holdout Test (6 unseen bags, 527 keyframes, 382,912 GT pixels):
+#   Overall F1: 0.8900 -> 0.9160 (+0.0260, Wilcoxon p=7.85e-32, 6/6 bags improved,
+#               bag-bootstrap 95% CI [+0.0207, +0.0313])
+#   Overall IoU: 0.8017 -> 0.8451 (+0.0434) | Precision: 0.9749 -> 0.9685 | Recall: 0.8186 -> 0.8690
+#   Far-range (0.75-1.10 m) Recall: 0.7187 -> 0.8002 (+8.1%p), Far F1: 0.8260 -> 0.8730 (+4.7%p)
+#   Glare Recall: 0.7525 -> 0.8280 (+7.5%p) | Dark Recall: 0.7962 -> 0.8070 (+1.1%p)
+#   Off-board FP: 3.7 -> 3.3 px/frame | CPU runtime: 1.82 -> 1.89 ms/frame
+#
+# Usage: append AFTER real_board_a.yaml (and overlay_4th.yaml if used) in extra_params.
+# Every double parameter keeps a decimal point (ROS 2 rejects int for declared double).
+follower_node:
+  ros__parameters:
+    rule.method: blackhat
+    rule.bh_kernel: 9
+    rule.bh_min: 36.0
+    rule.bh_rel: 0.18
+    rule.bh_kernel2: 0
+    rule.bh_edge_fill: 0
+    rule.thin_open: 3
+    rule.comp_filter: true
+    rule.board_mask: true
+    rule.board_margin_cm: 2.5
+    rule.board_min_inside: 0.25
