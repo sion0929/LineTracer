@@ -117,6 +117,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
     node.declare_parameter('pose_sync_imu', False)      # heading at the image / odom stamp from the IMU history (not the latest sample)
     node.declare_parameter('rock_v_cap', 0.0, rng(0.0, 1.0, 'speed cap while the body rocks on flat ground [m/s], 0 = off'))
+    node.declare_parameter('map_skip_rock', 0.0, rng(0.0, 1.0, 'skip the map write while the fast |pitch rate| (0.12 s filter) is at least this [rad/s], 0 = off'))
     node.declare_parameter('restore_model', '')            # ONNX of the line-restoration net ('' = off)
     node.declare_parameter('restore_replace', False)
     node.declare_parameter('restore_gate', 0.0, rng(0.0, 1.0, 'replace mode: keep the map path while the net agrees with it (mean route prob along it >= gate); 0 = always replace'))       # follow the learned route every frame (not only when the path runs out)
@@ -682,7 +683,7 @@ def spin(node, finalize=()):
             rclpy.shutdown()
 
 
-SETTING_KEYS = ('perception', 'finish_min_dist', 'map_mode', 'map_near_priority', 'map_near_margin',
+SETTING_KEYS = ('perception', 'map_skip_rock', 'finish_min_dist', 'map_mode', 'map_near_priority', 'map_near_margin',
                 'map_far_confirm', 'map_far_conf', 'map_miss_confirm', 'map_edge_guard', 'map_far_miss_keep',
                 'map_path_map', 'map_path_every', 'map_path_tiles', 'map_obs_layers', 'map_obs_pending_max_age',
                 'map_p_line', 'map_noline', 'map_noline_weak_keep', 'map_planning_layer', 'local_endpoint_every',

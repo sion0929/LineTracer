@@ -1,0 +1,23 @@
+# Real-board Black-hat Tuned Overlay — Strict Precision (2026-12-08, opt-in)
+# Conservative operating point maintaining Precision >= Baseline on both pixel and 2 cm metrics.
+#
+# Locked Holdout Test (6 unseen bags, 527 keyframes):
+#   Overall F1: 0.8900 -> 0.9035 (+0.0135, Wilcoxon p=7.00e-09, 5/6 bags improved)
+#   Precision: 0.9749 -> 0.9753 (strict) / 0.9778 -> 0.9789 (2 cm tol)
+#   Far-range (0.75-1.10 m) Recall: 0.7187 -> 0.7590 (+4.0%p) | Glare Recall: 0.7525 -> 0.7970 (+4.4%p)
+#   Off-board FP: 3.7 -> 2.8 px/frame (-24%) | CPU runtime: 1.82 -> 2.13 ms/frame
+#
+# Usage: append AFTER real_board_a.yaml (and overlay_4th.yaml if used) in extra_params.
+follower_node:
+  ros__parameters:
+    rule.method: blackhat
+    rule.bh_kernel: 9
+    rule.bh_min: 38.0
+    rule.bh_rel: 0.15
+    rule.bh_kernel2: 0
+    rule.bh_edge_fill: 1
+    rule.thin_open: 3
+    rule.comp_filter: true
+    rule.board_mask: true
+    rule.board_margin_cm: 2.5
+    rule.board_min_inside: 0.25

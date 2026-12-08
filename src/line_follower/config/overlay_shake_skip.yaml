@@ -1,0 +1,6 @@
+# Shake gate (2026-12-08, opt-in): no map write while the body jolts. map_skip_rock compares the fast
+# |pitch rate| filter (rock_fast, 0.12 s) in rad/s. Real runs p5_pp7_01/03/06: >= 0.08 for 0-0.4 % of
+# driving time, so normal driving keeps mapping and only jolts are skipped. Put it LAST in extra_params.
+follower_node:
+  ros__parameters:
+    map_skip_rock: 0.08

@@ -197,7 +197,13 @@ class PerceptionStage:
                 pose_ts = node.pose_at(ts)
         if gp('freeze_passed').value and pose_ts is not None and node.travel > 0.05:
             node.map.freeze(pose_ts[0], pose_ts[1], gp('freeze_radius').value)
-        if pose_ts is not None:
+        # shake gate: while the body jolts (fast |pitch rate| over map_skip_rock) the camera-to-ground
+        # angle is unreliable, so this frame does not touch the map (real runs: >= 0.08 for 0-0.4 % of
+        # driving time on p5_pp7_01/03/06)
+        skip_rock = gp('map_skip_rock').value if hp('map_skip_rock') else 0.0
+        shaking = skip_rock > 0.0 and getattr(node, 'rock_fast', 0.0) >= skip_rock
+        node.map_skipped = getattr(node, 'map_skipped', 0) + (1 if shaking and pose_ts is not None else 0)
+        if pose_ts is not None and not shaking:
             node.map.update(out.line, out.valid, pose_ts, add_only,
                             far_mask=far[1] if far is not None else None,
                             slope='flat', elev=0.0)

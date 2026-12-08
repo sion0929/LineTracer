@@ -1,0 +1,32 @@
+# Real-robot camera model measured on 2026-12-08 (6-tape 40..130 cm ground grid + 0.01 m/s straight drive).
+# Replaces calib_real_1205.yaml; revert with camera_calib:=calib_real_1205.yaml.
+#
+# Intrinsics: kept from calib_real_1205.yaml (126-image checkerboard, 640x480, plumb_bob).
+# Extrinsics (cam_h, pitch, roll, yaw):
+#   - Measured from two independent 2026-12-08 captures (straight_001ms_20261208T212347 &
+#     rest10_straight_001ms_20261208T213513) with full-width horizontal tapes whose BOTTOM edges
+#     lie at x = 40, 60, 80, 100, 120, 130 cm from the wheel axle, plus a 48 cm straight drive
+#     along the floor center seam (placement-invariant wheel-motion MOUNT_YAW).
+#   - 40..130 cm ground x RMS: 1205 calib 12.5-13.1 mm (120 cm: -19..-22 mm) -> 1208 calib 5.0-5.3 mm
+#     (mean per tape within +-2.7 mm on rest10, +-4.4 mm on straight across 40..130 cm).
+#   - Total camera-to-floor pitch: +1.0905 deg (+0.019033 rad).
+#   - pitch = total_pitch (+1.0905 deg) - REST_PITCH (0.3300 deg)
+#           = +0.7605 deg = +0.013273 rad.
+#     NOTE: Competition runs use overlay_4th.yaml (camera_pitch_source: rest, rest_pitch_auto: false),
+#     where node_core.pitch_at() computes REST_PITCH (0.33 deg) + calib.pitch = +1.0905 deg.
+#     (The lab floor during 12-08 capture sloped ~+0.54 deg vs gravity, giving static IMU pitch +0.87 deg,
+#     so REST_PITCH 0.33 deg is subtracted rather than lab-floor IMU pitch.)
+#   - yaw: placement-invariant straight-drive wheel-motion measurement:
+#     rest10_213513 = +1.406 deg, straight_212347 = +1.386 deg
+#     -> mean +1.3961 deg (+0.024367 rad) (consistent with Dec 5-6 11-run +1.57 deg).
+#   - roll: -0.4094 deg (-0.007146 rad), cam_h: 0.1143 m (vs 0.1141 m on Dec 5).
+#
+fx: 499.60165
+cx: 318.08724
+cy: 250.93945
+dist: [0.150301, -0.263672, -0.000922, 0.001680, 0.0]
+cam_h: 0.1143
+cam_x: 0.080
+pitch: 0.013273
+roll: -0.007146
+yaw: 0.024367
