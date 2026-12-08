@@ -51,3 +51,30 @@ ros2 launch line_follower robot.launch.py \
 python3 experiments/blackhat_gt/extract_dataset.py
 python3 experiments/blackhat_gt/optimize_blackhat.py
 ```
+
+## 2026-12-09 퍼즐 매트 bag 재학습 (`experiments/blackhat_gt_mat/`)
+
+같은 다중시점 GT 방법을 2026-12-09 매트 주행 bag 6개에 다시 적용했다. 바뀐 점: 카메라 모델 `calib_real_1209_mat.yaml`(요 +1.72° 포함), bag 로더 `rosbag2_py`, 기준선 = 그날 로봇 설정 `overlay_blackhat_tuned`(36 / 0.18), 정밀도 규칙 = val에서 기준선 대비 0.3 %p 넘게 떨어지면 탈락.
+
+- 분할: train `p5_pp7_12, 14, 16` (321 키프레임) / val `p5_pp7_13` (99) / test `P6_04, p5_pp7_15` (204). test는 선택 뒤 한 번만 평가.
+- val 선택 결과 → [`overlay_blackhat_mat1209.yaml`](../src/line_follower/config/overlay_blackhat_mat1209.yaml): `bh_edge_fill 1, bh_min 26, bh_rel 0.21, shade_ratio 3.0, board_margin_cm 1.5, board_min_inside 0.15` (kernel 9, thin_open 3 그대로).
+- 아래 숫자는 평가기 근사가 아니라 bag 원본 프레임에 런타임 `RulePerception.process()`를 그대로 돌린 값 (`e2e_runtime_check.py`).
+
+| test (P6_04 + p5_pp7_15) | P | R | F1 | 원거리 P | 원거리 R | 오검출 px/프레임 |
+|---|---|---|---|---|---|---|
+| 이전 기본 (30 / 0.25) | 0.9816 | 0.8396 | 0.9050 | 0.979 | 0.766 | 6.3 |
+| 기준선 `overlay_blackhat_tuned` | 0.9826 | 0.8548 | 0.9143 | 0.983 | 0.790 | 6.0 |
+| **`overlay_blackhat_mat1209`** | **0.9825** | **0.8822** | **0.9296** | 0.971 | **0.829** | 6.3 |
+
+- 두 test bag 모두 F1 상승(P6_04 0.903 → 0.918, p5_pp7_15 0.926 → 0.941), 정밀도 같음.
+- 남은 위험: 원거리 정밀도 −1.2 %p. 늘어난 오검출은 대부분 매트 밖(반짝이는 물체 테두리, 회색 바닥)이고, 매트가 시야의 25 % 미만이라 `board_mask`가 꺼진 프레임에서 나온다. 매트 위에서는 이음새 점 한두 개.
+- GT 한계: P6_04 일부 프레임(매트 가장자리 반사체)에서 GT가 반사 무늬를 선으로 칠했다. 두 설정 모두 같은 손해.
+- 비용: `shade_ratio`가 numpy 채도 계산 때문에 프레임당 +5.7 ms였다. `vision.saturation_u8`(룩업표, 비트 동일)과 shade 켠 상태에서도 ROI 경로 유지(`stage.py`, 14,511건 비트 동일)로 2.50 → 3.55 ms (x86 1스레드). Jetson 실측은 안 돌림.
+- 실차 주행 비교는 안 돌림.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+python3 experiments/blackhat_gt_mat/extract_dataset.py      # ~/bags → ~/lf_field/blackhat_gt_mat/cache (git 밖)
+python3 experiments/blackhat_gt_mat/optimize_blackhat.py    # → ~/lf_field/blackhat_gt_mat/results
+python3 experiments/blackhat_gt_mat/e2e_runtime_check.py train val test
+```

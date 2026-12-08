@@ -1,0 +1,26 @@
+# Black-hat overlay learned on the 2026-12-09 puzzle-mat bags (opt-in, not on-robot tested yet)
+# Multi-view non-circular GT (experiments/blackhat_gt_mat, calib_real_1209_mat.yaml, x_near 0.350,
+# x_far 1.10), bag split train p5_pp7_12/14/16, val p5_pp7_13, locked test P6_04 + p5_pp7_15.
+# Selected on val only (precision may not drop > 0.3 %p vs overlay_blackhat_tuned), test run once.
+#
+# Runtime RulePerception.process on the raw test frames (204 keyframes), vs overlay_blackhat_tuned:
+#   P 0.9826 -> 0.9825 | R 0.8548 -> 0.8822 | F1 0.9143 -> 0.9296 | both test bags F1 up, P equal
+#   far (0.75-1.10 m): R 0.790 -> 0.829, P 0.983 -> 0.971 (extra FP mostly off the mat: shiny object
+#   rims / grey floor when the mat fills < 25 % of the view and board_mask is inactive)
+# CPU (x86, 1 thread, stage path): 2.50 -> 3.55 ms/frame (shade test; LUT saturation + ROI path).
+#
+# Use: append AFTER real_board_a.yaml (and overlay_blackhat_tuned.yaml if listed) in extra_params.
+follower_node:
+  ros__parameters:
+    rule.method: blackhat
+    rule.bh_kernel: 9
+    rule.bh_min: 26.0
+    rule.bh_rel: 0.21
+    rule.bh_kernel2: 0
+    rule.bh_edge_fill: 1
+    rule.thin_open: 3
+    rule.shade_ratio: 3.0
+    rule.comp_filter: true
+    rule.board_mask: true
+    rule.board_margin_cm: 1.5
+    rule.board_min_inside: 0.15
