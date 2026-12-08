@@ -1,0 +1,35 @@
+# Real-robot camera model for the puzzle-mat track (2026-12-09), opt-in:
+#   ros2 launch line_follower robot.launch.py camera_calib:=calib_real_1209_mat.yaml x_near:=0.350 ...
+# Revert with camera_calib:=calib_real_1208.yaml.
+#
+# Starts from calib_real_1208.yaml (intrinsics, dist, cam_h, cam_x, roll unchanged) and changes two
+# extrinsics, fitted on the six 2026-12-08/09 mat runs (P6_04, p5_pp7_12..16) by multi-view
+# consistency: every recorded BEV line cell is re-projected with candidate extrinsics, and the line
+# seen off-centre / far is compared with what the near-centre view (x <= 0.70 m, |y| <= 0.20 m,
+# best calibrated) saw of the same odom cell in [t-2 s, t+8 s].
+#   - pitch: +0.43 deg over 1208 (0.7605 -> 1.1905 deg; with camera_pitch_source: rest the total
+#     camera-to-floor pitch is 0.33 + 1.1905 = 1.5205 deg). Per-run optimum +0.39..+0.47 deg (stable
+#     across 22:52-03:13, so the mount did not move during the session). An odometry scale change
+#     (0.97 / 1.03) explains less than the pitch change. 1208 was measured on the lab carpet, so the
+#     robot likely sits ~0.4 deg more nose-up on the foam mats (ball casters sink).
+#   - yaw: 1.72 deg (1208 measured 1.3961 deg but no branch's vision.py applied it). Per-run optimum
+#     1.59..1.89 deg. 1208's straight drives turned +3.46 / -1.63 deg in odometry, and the team saw a
+#     0.5 cm drift over the 90 cm drive (0.32 deg); 1.3961 + 0.32 = 1.72.
+#   - roll: per-run optimum 0..-0.15 deg offset -> kept.
+# Effect on the six runs (offline re-projection of the recorded masks):
+#   consistency |d| mean (clipped 5 cm) 0.565 -> 0.225 cm, within 1 cm 0.863 -> 0.945, within 3 cm
+#   0.949 -> 0.984; refuted off-centre line cells per frame 4.0-8.8 -> 1.1-2.9; worst-4 wobble
+#   spots (4.3 / 9.8 / 10.6 / 11.4 m) 98-147 -> 31-45 refuted cells; precision 0.956-0.976 ->
+#   0.986-0.993, recall 0.76-0.78 -> 0.84-0.86 (self-consistency, not ground truth; fitted and
+#   scored on the same six runs).
+# Needs vision.MOUNT_YAW support (this branch); on older vision.py the yaw key is ignored.
+#
+fx: 499.60165
+cx: 318.08724
+cy: 250.93945
+dist: [0.150301, -0.263672, -0.000922, 0.001680, 0.0]
+cam_h: 0.1143
+cam_x: 0.080
+pitch: 0.020778
+roll: -0.007146
+yaw: 0.030020

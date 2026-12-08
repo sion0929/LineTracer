@@ -4,7 +4,7 @@ Robot frame: x forward from the wheel axle, y to the left.
 Camera: 76 mm ahead of the axle, 103 mm above the ground, looking straight ahead.
 
 LF_CAMERA_CALIB names a YAML file with real-camera intrinsics / mounting; if set it
-overrides the defaults below at import time (fx, cx, cy, cam_h, cam_x, pitch, dist).
+overrides the defaults below at import time (fx, cx, cy, cam_h, cam_x, pitch, roll, yaw, dist).
 """
 import math
 import os
@@ -21,6 +21,8 @@ CX, CY = (W - 1) / 2.0, (H - 1) / 2.0
 MOUNT_PITCH = 0.0            # camera pitch relative to the BODY [rad], positive = nose up (calib 'pitch';
                              # calibrate_camera.py mount stores ground pitch minus the body pitch at capture)
 MOUNT_ROLL = 0.0             # camera roll about its optical axis [rad] (calib 'roll', same sign as mount reports)
+MOUNT_YAW = 0.0              # camera yaw relative to the BODY [rad], positive = optical axis turned left (calib
+                             # 'yaw'; ground-plane rotation about the camera, as in calib_real_1208's fit)
 CALIB_FILE = ''              # LF_CAMERA_CALIB value used for this import ('' = defaults)
 _DIST = ()                   # OpenCV distortion coefficients (k1, k2, p1, p2[, k3])
 
@@ -53,6 +55,8 @@ if CALIB_FILE:
             MOUNT_PITCH = float(_calib['pitch'])
         if _calib.get('roll') is not None:
             MOUNT_ROLL = float(_calib['roll'])
+        if _calib.get('yaw') is not None:
+            MOUNT_YAW = float(_calib['yaw'])
         if _calib.get('dist') is not None:
             _DIST = tuple(float(v) for v in _calib['dist'])
     except (TypeError, ValueError, ZeroDivisionError) as _exc:
@@ -155,12 +159,23 @@ def apply_roll(u, v, roll=None):
     return CX + c * du - s * dv, CY + s * du + c * dv
 
 
-def ground_to_image(x, y, theta=0.0):
-    """Ground point in the robot frame -> pixel (u, v); camera pitched up by theta [rad] and
-    rolled by MOUNT_ROLL."""
+def camera_ground(x, y, yaw=None):
+    """Robot-frame ground point -> (forward, left) [m] from the camera along its yawed axis.
+    yaw 0 (the default without a calibration 'yaw') returns (x - CAM_X, y) exactly."""
+    a = MOUNT_YAW if yaw is None else yaw
     xc = x - CAM_X
+    if a == 0.0:
+        return xc, y
+    c, s = math.cos(a), math.sin(a)
+    return c * xc + s * y, -s * xc + c * y
+
+
+def ground_to_image(x, y, theta=0.0):
+    """Ground point in the robot frame -> pixel (u, v); camera yawed by MOUNT_YAW, pitched up by
+    theta [rad] and rolled by MOUNT_ROLL."""
+    xc, yc = camera_ground(x, y)
     zc = xc * math.cos(theta) - CAM_H * math.sin(theta)
-    return apply_roll(CX - FX * y / zc, CY + FX * (xc * math.sin(theta) + CAM_H * math.cos(theta)) / zc)
+    return apply_roll(CX - FX * yc / zc, CY + FX * (xc * math.sin(theta) + CAM_H * math.cos(theta)) / zc)
 
 
 _GP = [(X_FAR, Y_HALF), (X_FAR, -Y_HALF), (X_NEAR, -Y_HALF), (X_NEAR, Y_HALF)]
@@ -203,7 +218,7 @@ def _roi_box(theta, x_max, margin=ROI_MARGIN):
     # to the whole frame to stay bit-identical to bev_warp.
     for gx in (x_far, x_near):
         for gy in (y, -y):
-            if (gx - CAM_X) * math.cos(theta) - CAM_H * math.sin(theta) <= 0.0:
+            if camera_ground(gx, gy)[0] * math.cos(theta) - CAM_H * math.sin(theta) <= 0.0:
                 return 0, W, 0, H
     u0 = max(0, int(math.floor(min(us))) - 2)
     u1 = min(W, int(math.ceil(max(us))) + 3)

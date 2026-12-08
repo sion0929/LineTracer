@@ -736,7 +736,7 @@ def log_settings(node):
     # camera model (LF_CAMERA_CALIB) and view (LF_X_FAR / LF_Y_HALF) come from the environment
     dist = ','.join(f'{v:.4f}' for v in vision._DIST) or 'none'
     vals.append(f'calib={vision.CALIB_FILE or "none"} mount_pitch={vision.MOUNT_PITCH:.4f} '
-                f'mount_roll={vision.MOUNT_ROLL:.4f} cam_h={vision.CAM_H:.4f} fx={vision.FX:.1f} dist={dist} '
+                f'mount_roll={vision.MOUNT_ROLL:.4f} mount_yaw={vision.MOUNT_YAW:.4f} cam_h={vision.CAM_H:.4f} fx={vision.FX:.1f} dist={dist} '
                 f'x_far={vision.X_FAR} y_half={vision.Y_HALF} x_near={vision.X_NEAR} '
                 f'view_erode={vision.VIEW_ERODE}')
     node.get_logger().info(f'settings: {" ".join(vals)} code={code_version()}')
