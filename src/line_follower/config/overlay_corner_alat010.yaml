@@ -1,0 +1,7 @@
+# Faster corners (2026-12-08, user request). Put it LAST in extra_params, after speed_max_0p25.yaml (a_lat 0.05).
+# control/rule.py corner speed = sqrt(a_lat / curvature), clamped to [v_min, v_max]. man_03 replay noted in
+# speed_max_0p15.yaml (corners where the bag turned at |w| 0.76-1.45 rad/s): a_lat 0.05 -> 0.066-0.084 m/s,
+# a_lat 0.10 -> 0.093-0.119 m/s. v_min 0.06 and sharp_turn_v 0.06 (targets > 60 deg off the heading) are kept.
+follower_node:
+  ros__parameters:
+    a_lat: 0.10

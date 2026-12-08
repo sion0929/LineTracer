@@ -19,6 +19,8 @@
 - base:=true    starts the TurtleBot3 base driver without the LiDAR (turtlebot3_node turtlebot3_ros:
                 /odom, /imu, /cmd_vel over the OpenCR) when the package is installed; otherwise a
                 warning and the base must be started by hand.
+- wait_go:=true (split, field runs) planning + control wait for 'ros2 service call /lf/go
+                std_srvs/srv/Trigger' after the 준비완료 log instead of start_after; /lf/stop stops them.
 - mode:=split   runs the split nodes (4 nodes, or 5 with use_path_map_node true; docs/NODE_DEV_GUIDE.md)
                 instead of follower_node.
 - camera_respawn  restarts the camera node if its process ever exits (respawn_delay 2 s; system
@@ -135,10 +137,15 @@ def _nodes(context):
     if lc('mode') == 'split':
         from line_follower.split.params import split_nodes, write_all_nodes
         split_params = [write_all_nodes(params)] + [write_all_nodes(f) for f in extras]
+        wait_go = lc('wait_go') == 'true'
+        if wait_go and cpp:
+            raise RuntimeError('wait_go:=true supports control:=python only')
         for n in split_nodes(paths=[params, *extras]):
             if cpp and n == 'control_node':
                 continue
             moves = n in ('planning_node', 'control_node')          # control publishes /cmd_vel
+            if moves and wait_go:
+                continue                                             # go_gate starts them on /lf/go
             heavy = heavy_prefix if n in ('perception_node', 'map_node', 'planning_node') else {}
             node = Node(package='line_follower', executable=n, name=n, output='screen', **heavy,
                         parameters=[*split_params, *([{'start_hold_s': 0.0}] if moves else []), common])
@@ -147,6 +154,13 @@ def _nodes(context):
             out.append(TimerAction(period=max(after, delay), actions=[
                 Node(package='line_follower_control', executable='local_path_controller',
                      name='local_path_controller', output='screen', parameters=[*split_params, common])]))
+        if wait_go:
+            # field runs: planning + control start on 'ros2 service call /lf/go std_srvs/srv/Trigger'
+            # once the gate logs 준비완료 (split/go_gate.py); start_after is not used then
+            out.append(TimerAction(period=delay, actions=[
+                Node(package='line_follower', executable='go_gate', name='go_gate', output='screen',
+                     parameters=[{'params': ','.join(split_params), 'min_ready': float(lc('go_min_ready')),
+                                  'nice': nice}, common])]))
     else:
         # one node senses and drives: it starts at start_delay and holds /cmd_vel at zero for the rest
         hold = {'start_hold_s': max(0.0, after - delay)}
@@ -202,6 +216,12 @@ def generate_launch_description():
                               description='rule R3: the robot moves this long after launch. Single node: '
                                           'start_hold_s = start_after - start_delay is forced here (overrides '
                                           'any yaml). Split: planning and control nodes start at start_after'),
+        DeclareLaunchArgument('wait_go', default_value='false',
+                              description="split only, field runs: planning + control start on "
+                                          "'ros2 service call /lf/go std_srvs/srv/Trigger' after the "
+                                          "준비완료 log (go_gate), not at start_after. false = rule R3"),
+        DeclareLaunchArgument('go_min_ready', default_value='8.0',
+                              description='wait_go: seconds standing still before 준비완료'),
         DeclareLaunchArgument('start_delay', default_value='2.0',
                               description='the sensing nodes (single follower, split perception/map) start this '
                                           'long after launch and measure the IMU rest pitch while standing still'),

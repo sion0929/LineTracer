@@ -37,6 +37,7 @@ setup(
         'path_map_node = line_follower.split.path_map_node:main',
         'planning_node = line_follower.split.planning_node:main',
         'control_node = line_follower.split.control_node:main',
+        'go_gate = line_follower.split.go_gate:main',
         # real robot (experiments/jetson/robot.launch.py, docs/REAL_ROBOT_SETUP.md)
         'csi_camera = line_follower.csi_camera:main',
     ]},
