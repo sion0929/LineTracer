@@ -75,13 +75,72 @@ def undistort(img):
     if not _DIST:
         return img
     h, w = img.shape[:2]
+    maps = _undistort_map(h, w)
+    return cv2.remap(img, maps[0], maps[1], interpolation=cv2.INTER_LINEAR)
+
+
+def _undistort_map(h, w):
     maps = _undistort_maps.get((h, w))
     if maps is None:
         k = np.array([[FX, 0.0, CX], [0.0, FX, CY], [0.0, 0.0, 1.0]], np.float64)
         maps = cv2.initUndistortRectifyMap(k, np.array(_DIST, np.float64), None, k, (w, h),
                                            cv2.CV_16SC2)
         _undistort_maps[(h, w)] = maps
-    return cv2.remap(img, maps[0], maps[1], interpolation=cv2.INTER_LINEAR)
+    return maps
+
+
+def undistort_roi(img, theta=0.0, x_max=None, margin=None):
+    """undistort() of only the image box the ground ROI projects to (vision._roi_box, the crop bev_roi / roi_view
+    take at scale 1); pixels outside that box are 0. remap is per pixel, so the box is bit-identical to
+    undistort(img) there. Use only when nothing reads the image outside the ROI (rule plugin, near_scale 1,
+    no far band / shade test / obstacle detector)."""
+    if not _DIST:
+        return img
+    h, w = img.shape[:2]
+    if (h, w) != (H, W):
+        return undistort(img)
+    x_max = X_FAR if x_max is None else x_max
+    u0, u1, v0, v1 = _roi_box(theta, x_max, ROI_MARGIN if margin is None else margin)
+    if (u0, u1, v0, v1) == (0, W, 0, H):
+        return undistort(img)
+    maps = _undistort_map(h, w)
+    out = np.zeros_like(img)
+    out[v0:v1, u0:u1] = cv2.remap(img, maps[0][v0:v1, u0:u1], maps[1][v0:v1, u0:u1],
+                                  interpolation=cv2.INTER_LINEAR)
+    return out
+
+
+_SRC_ROWS = {}
+
+
+def roi_src_rows(theta=0.0, x_max=None, margin=None):
+    """Rows [lo, hi) of the distorted H x W image that undistort_roi reads (bilinear: rows y and y + 1 of the
+    integer map). The whole image when the ROI box is the whole frame."""
+    x_max = X_FAR if x_max is None else x_max
+    box = _roi_box(theta, x_max, ROI_MARGIN if margin is None else margin)
+    r = _SRC_ROWS.get(box)
+    if r is None:
+        u0, u1, v0, v1 = box
+        ys = _undistort_map(H, W)[0][v0:v1, u0:u1, 1]
+        r = (max(int(ys.min()), 0), min(int(ys.max()) + 2, H)) if ys.size else (0, H)
+        if len(_SRC_ROWS) >= 8:
+            _SRC_ROWS.clear()
+        _SRC_ROWS[box] = r
+    return r
+
+
+def gray_roi(bgr, theta=0.0, x_max=None, margin=None):
+    """cv2.cvtColor(bgr, COLOR_BGR2GRAY) of only the rows undistort_roi reads (other rows 0). Both are per pixel,
+    so undistort_roi(gray_roi(bgr, ...), ...) equals undistort_roi(cvtColor(bgr), ...) bit for bit. Use only where
+    undistort_roi is the sole reader of the gray image (stage.py roi_only)."""
+    if not _DIST or bgr.shape[:2] != (H, W):
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    lo, hi = roi_src_rows(theta, x_max, margin)
+    if (lo, hi) == (0, H):
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    g = np.zeros((H, W), np.uint8)
+    g[lo:hi] = cv2.cvtColor(bgr[lo:hi], cv2.COLOR_BGR2GRAY)
+    return g
 
 
 def apply_roll(u, v, roll=None):
@@ -187,6 +246,9 @@ def roi_view(img, theta=0.0, x_max=X_FAR, scale=1.0, margin=ROI_MARGIN):
     return crop, m, r0
 
 
+_VALID_CACHE = {}
+
+
 def bev_roi(img, theta=0.0, x_max=X_FAR, scale=1.0, margin=ROI_MARGIN):
     """BEV warp of the ROI crop only: (bev, valid, r0) with rows full-BEV r0..BH-1."""
     crop, m, r0 = roi_view(img, theta, x_max, scale, margin)
@@ -194,14 +256,21 @@ def bev_roi(img, theta=0.0, x_max=X_FAR, scale=1.0, margin=ROI_MARGIN):
     if crop.size == 0:
         return (np.zeros((h, BW) + img.shape[2:], img.dtype),
                 np.zeros((h, BW), np.uint8), r0)
-    valid = cv2.warpPerspective(np.full(crop.shape[:2], 255, np.uint8), m, (BW, h),
-                                flags=cv2.INTER_NEAREST)
-    valid = cv2.erode(valid, _ERODE, borderValue=0)
-    cut = int((X_FAR - x_max) / RES) if x_max < X_FAR else 0
-    if cut > r0:
-        valid[:cut - r0] = 0
+    # the validity mask depends only on the geometry (fixed camera pitch: the same every frame): cached
+    key = (float(theta), float(x_max), float(scale), int(margin), crop.shape[:2], m.tobytes())
+    valid = _VALID_CACHE.get(key)
+    if valid is None:
+        valid = cv2.warpPerspective(np.full(crop.shape[:2], 255, np.uint8), m, (BW, h),
+                                    flags=cv2.INTER_NEAREST)
+        valid = cv2.erode(valid, _ERODE, borderValue=0)
+        cut = int((X_FAR - x_max) / RES) if x_max < X_FAR else 0
+        if cut > r0:
+            valid[:cut - r0] = 0
+        if len(_VALID_CACHE) >= 8:
+            _VALID_CACHE.clear()
+        _VALID_CACHE[key] = valid
     bev = cv2.warpPerspective(crop, m, (BW, h), flags=cv2.INTER_LINEAR)
-    return bev, valid, r0
+    return bev, valid.copy(), r0
 
 
 def bev_to_robot(col, row):

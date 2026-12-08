@@ -5,6 +5,7 @@ odom frame.  The camera cannot see the first 0.3 m in front of the robot, so the
 is what lets the robot follow a line that is already below / beside it.
 """
 import math
+import os
 from functools import lru_cache
 import numpy as np
 import cv2
@@ -36,6 +37,28 @@ def _bev_conf_tables(x_far, height, width, scale):
     # Scale in float before quantizing, as in the original confidence calculation.
     far = (row * scale).astype(np.uint8)[:, None]
     return near, far
+
+
+# LF_FAR_CONE="deg,x0" (real field, 2026-12-05): beyond x0 metres ahead only the BEV pixels within
+# +-deg of straight ahead update the map (line or empty). V2_01 / ssd_09: the image edge (25-30 deg aside,
+# ~1 m ahead) put a line 7-9 cm too near, so the far view of the 1st corner's outgoing line drew a
+# diagonal chord at the 2nd corner that planning then followed (inside cut). Unset = off.
+# Field copy default ON (V3, 2026-12-05): 22 deg beyond 0.6 m; LF_FAR_CONE=off turns it off.
+# P-3 (base_4th 2026-12-06): default OFF again. With the fixed camera pitch (P-1) the 7-9 cm edge error
+# was the pitch, and the cone kept empty-cell observations out (V3 wrong cells 0-12 -> 6-23, T3 side
+# branch seen +0.70 s later on ssd_02; perception/ANALYSIS.md 3-6). LF_FAR_CONE="22,0.6" turns it on.
+try:
+    _FAR_CONE = tuple(float(v) for v in os.environ.get('LF_FAR_CONE', 'off').split(','))
+except ValueError:
+    _FAR_CONE = None
+
+
+@lru_cache(maxsize=2)
+def _far_cone_mask(x_far, y_half, height, width, res, deg, x0):
+    x = x_far - (np.arange(height) + 0.5) * res
+    y = y_half - (np.arange(width) + 0.5) * res
+    keep = (x[:, None] <= x0) | (np.abs(y)[None, :] <= x[:, None] * math.tan(math.radians(deg)))
+    return keep.astype(np.uint8) * 255
 
 
 @lru_cache(maxsize=1)
@@ -491,6 +514,9 @@ class LineMap:
         known line).
         Returns the map window written, (i0, j0, rows, cols), or None when off the map.
         """
+        if _FAR_CONE is not None and bev_valid is not None and bev_valid.shape == (vision.BH, vision.BW):
+            bev_valid = cv2.bitwise_and(bev_valid, _far_cone_mask(vision.X_FAR, vision.Y_HALF, vision.BH, vision.BW,
+                                                                  RES, _FAR_CONE[0], _FAR_CONE[1]))
         px, py, th = pose
         ox = int(round(px / RES)) + C0 - PATCH // 2
         oy = int(round(py / RES)) + C0 - PATCH // 2
@@ -929,6 +955,108 @@ class LineMap:
         flags[ok] = hit
         return flags.tolist()
 
+    def _branch_runs(self, X, Y, h, a, radii=(0.08, 0.14, 0.20), tol=math.radians(30)):
+        """The line seen at angle a (relative to h) at the 3 cm ring goes on at every radius in
+        `radii` within `tol` of a: a branch at least ~20 cm long (finish-bar arms are 10 cm, a
+        corner drawn twice leaves 13 cm stubs).
+
+        J-2 (2026-12-06, base_4th): each ring angle counts as line when the ring point OR one of its
+        4 neighbours one cell away (+-RES in x or y) is line, i.e. the ring is dilated by one cell.
+        A thin or slightly broken branch line (ssd_02 / V3 north 3-way: the 4 deg samples fell
+        between line cells) was missed and the junction went unresolved. Same as the planning
+        part's replay variant 'b2' (planning/tools/p2_variants.py)."""
+        return all(any(abs(c - a) <= tol for c in self._clusters_dilated(X, Y, h, rad)) for rad in radii)
+
+    def _clusters_dilated(self, X, Y, h, radius, span=_ANGLES):
+        """_clusters() on a ring dilated by one cell (J-2): an angle is set when hit() is true at
+        the ring point or at one of its 4 neighbours (+-RES in x or y)."""
+        flags = np.zeros(len(span), bool)
+        for dx, dy in ((0.0, 0.0), (RES, 0.0), (-RES, 0.0), (0.0, RES), (0.0, -RES)):
+            flags |= np.asarray(self._ring(X + dx, Y + dy, h, radius, span), bool)
+        out, s = [], None
+        for i, f in enumerate(flags):
+            if f and s is None:
+                s = i
+            if not f and s is not None:
+                out.append(0.5 * (span[s] + span[i - 1]))
+                s = None
+        if s is not None:
+            out.append(0.5 * (span[s] + span[-1]))
+        return out
+
+    def _cell_conf(self, X, Y):
+        """conf (0-255) of the line cell at / next to (X, Y), -1 if no line there."""
+        i, j = int(round(Y / RES)) + C0, int(round(X / RES)) + C0
+        if not (1 <= i < SIZE - 1 and 1 <= j < SIZE - 1):
+            return -1
+        g = self._layer()[i - 1:i + 2, j - 1:j + 2] > 0
+        if not g.any():
+            return -1
+        return int(self.conf[i - 1:i + 2, j - 1:j + 2][g].max())
+
+    def _near_straight(self, X, Y, h, a, margin=30):
+        """The turn at angle a runs on cells drawn from farther (conf lower by >= margin) than a line
+        that goes on straight ahead past a gap of <= 10 cm for >= 8 cm more: -> the angle to that
+        straight line, else None."""
+        turn = max(self._cell_conf(X + r * math.cos(h + a), Y + r * math.sin(h + a)) for r in (0.03, 0.04, 0.05))
+        if turn < 0:
+            return None
+        c, s_ = math.cos(h), math.sin(h)
+        for d in (0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10):
+            for off in (0.0, -0.01, 0.01, -0.02, 0.02):
+                px, py = X + d * c - off * s_, Y + d * s_ + off * c
+                k = self._cell_conf(px, py)
+                if k < 0 or k < turn + margin:
+                    continue
+                if all(self._cell_conf(px + e * c, py + e * s_) >= turn + margin for e in (0.04, 0.08)):
+                    return math.atan2(off, d)
+        return None
+
+    def _t_bar(self, X, Y, h, side_l, side_r, straight=math.radians(140)):
+        """Real-robot T check (with prefer_right / judge:right): a finish bar is one straight line,
+        so its two arms point >= 150 deg apart, and neither arm is a small loop back here.
+        ssd_04 2026-12-05: a trace started on the inside corner of a 3-way junction, heading
+        diagonally, saw the two branches at +66 / -64 deg (130 deg apart) and called it a T.
+        ssd_02: the teardrop neck (loop on one side) was taken for a T."""
+        def apart(l, r):
+            return abs(math.atan2(math.sin(l - r), math.cos(l - r)))
+        # measured on a 7 cm ring: on the 3 cm ring a real bar 1-2 cm ahead shows its arms only
+        # 100-160 deg apart (V2_03 2026-12-05: the finish T was refused and the robot drove past it);
+        # at 7 cm a straight bar <= 2 cm ahead is >= 148 deg, the 3-way inside corner (ssd_04) has
+        # its other arm at ~47 deg (ahead), not to the side
+        ring = self._clusters(X, Y, h, 0.07)
+        side_l = [a for a in ring if a >= math.radians(50)]
+        side_r = [a for a in ring if a <= -math.radians(50)]
+        if not side_l or not side_r or max(apart(l, r) for l in side_l for r in side_r) < straight:
+            return False
+        if self._loops_back(X, Y, h, min(side_l, key=abs)) or self._loops_back(X, Y, h, min(side_r, key=abs)):
+            return False
+        return True
+
+    def _loops_back(self, X, Y, h, a, length=2.0, near=0.07, min_len=0.3):
+        """Following the branch at angle a (relative to h) from (X, Y) comes back within `near` of
+        (X, Y) after at least `min_len`: the branch is a small closed loop (teardrop)."""
+        if getattr(self, '_in_loop_check', False):
+            return False
+        self._in_loop_check = True
+        try:
+            hh = h + a
+            pts, _ = self.trace(X + 0.03 * math.cos(hh), Y + 0.03 * math.sin(hh), hh, length)
+        finally:
+            self._in_loop_check = False
+        run = 0.0
+        for i, ((x0, y0), (x1, y1)) in enumerate(zip(pts, pts[1:])):
+            run += math.hypot(x1 - x0, y1 - y0)
+            if run >= min_len and math.hypot(x1 - X, y1 - Y) < near:
+                # a loop encloses area; a trace that turned round at a dead end and came back along
+                # its own line encloses none (V3_07 66.4 s north 3-way: the straight arm runs 0.17 m,
+                # hooks 0.3 m left to a dead end and the trace came back down the same line, 0.0007 m2
+                # -> 'teardrop', the right branch was refused and the robot drove off the field)
+                poly = [(X, Y)] + list(pts[:i + 2])
+                area = 0.5 * abs(sum(xa * yb - xb * ya for (xa, ya), (xb, yb) in zip(poly, poly[1:] + poly[:1])))
+                return area >= 0.005
+        return False
+
     def _bridge(self, X, Y, h):
         """The line stops: look a little further ahead for its continuation (map gaps)."""
         for r in (0.045, 0.06, 0.075, 0.09):
@@ -970,10 +1098,35 @@ class LineMap:
                 # (a blurred sharp corner is not) and nothing continues further on
                 far = self._clusters(X, Y, h, 0.06)
                 if (any(a >= math.radians(50) for a in far) and any(a <= -math.radians(50) for a in far)
-                        and self._bridge(X, Y, h) is None):
+                        and self._bridge(X, Y, h) is None
+                        and (not getattr(self, 'prefer_right', False) or self._t_bar(X, Y, h, side_l, side_r))):
                     end = 't'
                     break
             a = min(cands, key=abs)
+            if abs(a) > math.radians(20) and getattr(self, 'prefer_right', False) \
+                    and not getattr(self, '_in_loop_check', False):
+                # real field (judge:right): do not turn onto a line drawn only from far away when
+                # a line drawn from near goes on straight ahead past a short gap. ssd_09 2026-12-05
+                # 2nd corner: the far view (image edge) drew the corner 10 cm short as a diagonal
+                # chord; the near view drew the real corner but the real line had a 4 cm gap where
+                # the chord left it, and the chord cells lay in the blind zone, never erased.
+                st = self._near_straight(X, Y, h, a)
+                if st is not None:
+                    a = st
+            if side_r and getattr(self, 'prefer_right', False) and not (fwd and side_l) \
+                    and not getattr(self, '_in_loop_check', False):
+                # 3-way junction (a crossing, line on both sides and ahead, is still passed
+                # straight): take the right branch when it runs on as a line, not a short stub.
+                # Set by the planner (judge:right); real field 2026-12-05: the straightest branch
+                # curved left off the field at the 3-way where the track turns right.
+                r = min(side_r, key=lambda c: abs(c + 0.5 * math.pi))
+                others = [c for c in cands if c > -math.radians(50)]
+                # ... unless the other way is a small loop back to this junction (a teardrop):
+                # that is the track, the right branch is where it leaves after the loop
+                # (ssd_02 2026-12-05: right preference skipped the teardrop)
+                if self._branch_runs(X, Y, h, r) and not (
+                        others and self._loops_back(X, Y, h, min(others, key=abs))):
+                    a = r
             h += 0.8 * a
             X += step * math.cos(h)
             Y += step * math.sin(h)

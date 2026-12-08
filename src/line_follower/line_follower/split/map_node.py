@@ -6,6 +6,8 @@ once per camera frame as in follower_node). Once a second the whole written exte
 full patch (full = true) for late joiners; /lf/map is a 4 m x 4 m, 1 cm OccupancyGrid at `grid_hz`
 (default 2 Hz).
 """
+import array
+
 import rclpy
 from line_follower_interfaces.msg import LfPose, LineMapPatch, PerceptionFrame
 from geometry_msgs.msg import PoseStamped
@@ -101,7 +103,9 @@ class MapNode(Node):
         out.info.width = out.info.height = n
         out.info.origin.position.x, out.info.origin.position.y = ox, oy
         out.info.origin.orientation.w = 1.0
-        out.data = data.ravel().tolist()
+        # array('b') straight from the int8 buffer: the same int8[] payload as data.ravel().tolist() without
+        # building 160 000 Python ints (Jetson: ~30 ms per publish while a recorder subscribes, blocking this node)
+        out.data = array.array('b', data.tobytes())
         self.grid_pub.publish(out)
 
 

@@ -56,6 +56,21 @@ def test_board_mask_keeps_tape_on_wood_and_drops_line_on_grey_floor():
     assert cov < 0.25 and keep.any()        # board not in view: everything seen is kept
 
 
+def test_board_filter_fast_with_nothing_seen_matches_the_original():
+    m = np.zeros((60, 80), np.uint8)
+    m[5:40, 10:13] = 255
+    m[20:25, 50:70] = 255
+    bgr = np.full((60, 80, 3), 120, np.uint8)
+    valid = np.zeros_like(m)                       # whole ROI invalid
+    for min_inside in (0.25, 0.0, -1.0):
+        keep, _ = board.board_keep(bgr, valid)
+        ref = board.component_board_filter(m, keep, min_inside=min_inside)
+        out = board.board_filter_fast(m, bgr, valid, min_inside=min_inside)
+        assert np.array_equal(ref, out), min_inside
+    assert not board.board_filter_fast(m, bgr, valid, min_inside=0.25).any()
+    assert np.array_equal(board.board_filter_fast(m, bgr, valid, min_inside=0.0), m)
+
+
 def test_component_board_filter_keeps_whole_components_mostly_on_the_board():
     m = np.zeros((40, 40), np.uint8)
     m[5:35, 10:12] = 255             # 30 cells long, 10 of them on the board

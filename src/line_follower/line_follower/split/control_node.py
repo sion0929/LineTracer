@@ -40,6 +40,7 @@ class ControlNode(ControlLoop, Frames, Node):
         self.get_logger().info(f"control node started (controller={self.get_parameter('controller').value})")
 
     def on_pose(self, msg):
+        self.pose_rx = self.get_clock().now().nanoseconds * 1e-9    # RuleController stops on a stale pose
         self.pose = (msg.x, msg.y, msg.yaw)
         self.travel = msg.travel
         self.pitch_f = msg.pitch_f
@@ -48,6 +49,7 @@ class ControlNode(ControlLoop, Frames, Node):
         self.slope_state = SLOPE_NAMES.get(msg.slope, 'flat')
 
     def on_path(self, msg):
+        self.path_rx = self.get_clock().now().nanoseconds * 1e-9    # RuleController logs a stale path
         self.path = [(p.x, p.y) for p in msg.points]
         self.path_end = msg.end_state
         if msg.has_t_point and self.t_point is None:

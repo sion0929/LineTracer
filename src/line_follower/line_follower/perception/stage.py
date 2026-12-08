@@ -21,6 +21,7 @@ from .. import vision
 from ..line_map import LineMap
 from ..scanmatch import ScanMatcher
 from .base import PerceptionOutput
+from .rule import RulePerception
 from .log import PerceptionLog
 from . import obstacle as obstacle_mod
 
@@ -97,13 +98,15 @@ class PerceptionStage:
         if msg.encoding in ('rgb8', 'bgr8'):
             img = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width, 3)
             bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR) if msg.encoding == 'rgb8' else img
-            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            gray = None       # converted below: rule.fast roi_only converts only the rows the ROI reads
         elif msg.encoding == 'mono8':
             gray = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.width)
             bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         else:
             return False
-        if gray.shape != (vision.H, vision.W):
+        if bgr.shape[:2] != (vision.H, vision.W):
+            if gray is None:
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             gray = cv2.resize(gray, (vision.W, vision.H))
             bgr = cv2.resize(bgr, (vision.W, vision.H))
         p_mode = gp0('perception').value if node.has_parameter('perception') else 'rule'
@@ -111,9 +114,6 @@ class PerceptionStage:
         fband = bool(gp0('far_band').value and gp0('far_model').value) if (
             node.has_parameter('far_band') and node.has_parameter('far_model')) else False
         board_on = bool(gp0('rule.board_mask').value) if node.has_parameter('rule.board_mask') else False
-        if p_mode != 'rule' or shade > 0.0 or fband or board_on:
-            bgr = vision.undistort(bgr)
-        gray = vision.undistort(gray)
         ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         # real cameras stamp the frame when it is published, after exposure and transfer: the
         # ground was seen image_delay seconds earlier (Isaac stamps the capture instant: 0)
@@ -127,6 +127,21 @@ class PerceptionStage:
         # limits the view. The camera range is always the fixed x_far_flat (one view, no hill states).
         node.rocking = node.rock >= gp('steady_rock').value
         x_far = min(vision.X_FAR, gp('x_far_flat').value) if hp('x_far_flat') else vision.X_FAR
+        # rule.fast: undistort only the image box the ground ROI uses when nothing else reads the image
+        # (rule plugin at full resolution, no far band / shade test / obstacle detector); same pixels there
+        # the plugin object is built once at start (follower_node / perception_node): a runtime
+        # `perception` parameter change does not swap it, so check the object, not only the parameter
+        roi_only = (hp('rule.fast') and bool(gp('rule.fast').value) and p_mode == 'rule' and shade <= 0.0
+                    and isinstance(getattr(node, 'perception', None), RulePerception)
+                    and not fband and not (hp('obstacle_detect') and gp('obstacle_detect').value)
+                    and (not hp('near_scale') or float(gp('near_scale').value) == 1.0)
+                    and not (hp('far_band') and gp('far_band').value and x_far > gp('far_split').value))
+        und = (lambda im: vision.undistort_roi(im, pitch_cam, x_far)) if roi_only else vision.undistort
+        if gray is None:      # from the camera image, before it is undistorted
+            gray = vision.gray_roi(bgr, pitch_cam, x_far) if roi_only else cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        if p_mode != 'rule' or shade > 0.0 or fband or board_on:
+            bgr = und(bgr)
+        gray = und(gray)
         far = None
         node.far_stats = getattr(node, 'far_stats', [0, 0])
         node.far_stats[1] += 1

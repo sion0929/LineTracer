@@ -1,0 +1,23 @@
+# base_4th overlay (2026-12-06, test manager): the 4th verdict settings, put LAST in extra_params
+# (later files win):
+#   extra_params:=$P/competition.yaml,$P/real_board_a.yaml,$P/speed_max_0p25.yaml,$P/overlay_4th.yaml
+# speed_max_0p25.yaml / speed_max_0p15.yaml are verbatim copies of the overlays the robot ran on 12-05
+# (jetson/versions/V3, = ~/lf_run_1205/tools/speed_max_*_dev.yaml): v_max, a_lat 0.05, judge:right,
+# finish_past, search_tiny_path, search_arc, image_delay 0.03 (P-4 kept), judge.t_min_travel 10.
+# Every value is a float where the parameter is a double (an integer raises InvalidParameterTypeException).
+follower_node:
+  ros__parameters:
+    # P-1 fixed camera pitch (perception/ANALYSIS.md 3-1..3-4, P-1 row): projection pitch = REST_PITCH 0.33
+    # + calib mount pitch 0.6805 = 1.0105 deg, never the IMU (board tilt was read as camera pitch and drew
+    # the 2nd corner's chord; the competition track has no hill, user 12-05)
+    camera_pitch_source: rest
+    rest_pitch_auto: false
+    rest_pitch_track_m: 0.0
+    # P-1 far range 1.1 m (perception/ANALYSIS.md 3-5, remedy (iv)): with the fixed pitch the 1.0-1.1 m line
+    # moves back into place and was cut off at 1.0 m (later first sight)
+    x_far_flat: 1.1
+    # FK (planning/FREEZE.md, test_manager/ADJUDICATION.md 6): judge flags USE_CONF, CONF_FREEZE,
+    # KINK_GUARD on top of judge:right (path freezes > 5 s 12 -> 0, true finish 24/24, 8/8)
+    planner: judge:right,freeze
+    # C-1 wheel limit (control/ANALYSIS.md C-1): |v| + |w| * 0.1435 <= 0.24 m/s, curvature kept
+    wheel_limit: 0.24

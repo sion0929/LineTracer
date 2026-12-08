@@ -1,0 +1,28 @@
+# Top speed 0.15 m/s on straights, slower in corners (2026-12-05, user request). Overlay only: no repo
+# file changes. Put this file LAST in extra_params (later files win), after competition.yaml (v_max 0.25).
+#
+# control/rule.py: corner speed = sqrt(a_lat / curvature), clamped to [v_min, v_max], reached 0.10 m
+# before the corner (braking a_dec 0.3). man_03 replay (its real /lf/path + /lf/pose through
+# RuleController), corners where the bag turned at |w| 0.76-1.45 rad/s:
+#   v_max 0.15 alone (a_lat 0.25): 0.147-0.150, i.e. no corner slowdown
+#   a_lat 0.10: 0.093-0.119
+#   a_lat 0.05 (lowest allowed, range 0.05-3.0): 0.066-0.084  <- used; straights 0.15
+# v_min 0.06 (robot.yaml) and sharp_turn_v 0.06 (default) are kept: the tightest corners and targets
+# more than 60 deg off the heading go at 0.06.
+# Every value is a float (an integer raises InvalidParameterTypeException).
+#
+# planner judge:right (2026-12-05, user request): at a 3-way junction take the right branch (the track at
+# the field's north 3-way turns right; the straight branch bends left off the field). Crossings stay
+# straight. Without this line the planner is competition.yaml's plain 'judge'.
+follower_node:
+  ros__parameters:
+    v_max: 0.15
+    a_lat: 0.05
+    planner: judge:right
+    # V2 (2026-12-05 16:50, merged from dev): code defaults keep the old behaviour; these turn it on
+    finish_past: 0.10        # drive 10 cm past the finish T, then stop (body centre ~6 cm behind the axle)
+    search_tiny_path: 0.06   # a path ending within 6 cm of the axle = no path (ssd_12 / ssd_16 spun +-3 rad/s)
+    search_arc: false        # V3: off (V2_01 7th corner: the arc creep at the clamped 6.7 1/m circled right); stub -> straight creep then turn
+    image_delay: 0.03        # V3: camera latency (stamp minus capture), from spins in ssd_16 / ssd_12 (map overlap sharpest at 0.03 s)
+    judge:
+      t_min_travel: 10.0     # no finish before 10 m (field finish ~13.8 m; ssd_05 stopped at 2.76 m)

@@ -25,12 +25,35 @@ class RulePlanner(Planner):
         seen along the segment between them (works for sharp corners and loops).
         """
         node = self.node
+        # ---- J-10 prunefix (base_4th 2026-12-06): a leading segment that points against the path's
+        # own direction over the next ~5 cm (start jitter 6 mm backwards, or a 4 cm sideways stub)
+        # fails the passed-test below at n = 0 forever and the whole path freezes (replay ssd_04
+        # 73.56 s, ssd_15 65.99 s; real robot ssd_02 136.5-139.4 s: first point fixed while the robot
+        # drove 0.35 m). Drop such leading points (at most 10) first.
+        P = node.path
+        k = 0
+        while k + 2 < len(P) and k < 10:
+            (ax, ay), (bx, by) = P[k], P[k + 1]
+            j, acc = k + 1, 0.0
+            while j + 1 < len(P) and acc < 0.05:
+                acc += math.hypot(P[j + 1][0] - P[j][0], P[j + 1][1] - P[j][1])
+                j += 1
+            if (bx - ax) * (P[j][0] - ax) + (by - ay) * (P[j][1] - ay) < 0:
+                k += 1
+            else:
+                break
+        if k:
+            del P[:k]
+        # ---- J-10 end
         px, py = node.pose[0], node.pose[1]
         n = 0
         while n + 1 < len(node.path) and n < 30:
             (ax, ay), (bx, by) = node.path[n], node.path[n + 1]
             ux, uy = bx - ax, by - ay
-            if (px - ax) * ux + (py - ay) * uy <= 0.5 * (ux * ux + uy * uy):
+            # a repeated point (zero-length segment) is not a reason to stop: the test below is
+            # 0 <= 0 there, so 6 copies of the first point kept a passed corner section 17 cm
+            # behind the axle and control turned round toward it (real robot 2026-12-05)
+            if ux * ux + uy * uy > 1e-12 and (px - ax) * ux + (py - ay) * uy <= 0.5 * (ux * ux + uy * uy):
                 break
             n += 1
         if n:
