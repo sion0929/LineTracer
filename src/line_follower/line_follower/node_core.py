@@ -25,6 +25,17 @@ except ImportError:          # pure-python tests: only the math below is used
 from . import vision
 from .perception.stage import REST_PITCH
 
+# start gate (robot.launch wait_go:=true, split/go_gate.py): std_msgs/Bool, latched. True = drive,
+# False = hold /cmd_vel at zero. Only nodes with start_signal true listen.
+DRIVE_TOPIC = '/lf/drive'
+
+
+def drive_qos():
+    """Reliable + transient local, depth 1: a node that subscribes late still gets the last GO / STOP."""
+    from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+    return QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
 
 def rng(lo, hi, desc=''):
     return ParameterDescriptor(
@@ -112,6 +123,7 @@ def declare_follower_parameters(node):
     node.declare_parameter('rule.bh_rel', 0.25, rng(0.0, 1.0, 'black-hat: and by more than this fraction of the local ground'))
     node.declare_parameter('pose_sync_odom', True)      # with pose_sync_imu: also the dead-reckoned pose (what control gets); False = image pose only
     node.declare_parameter('start_hold_s', 0.0)         # stand still this long before moving (start wait inside the node), 0 = off
+    node.declare_parameter('start_signal', False)       # hold /cmd_vel at zero until /lf/drive is true (robot.launch wait_go, split/go_gate.py)
     node.declare_parameter('rest_pitch_track_m', 0.0)  # follow the level-ground pitch while driving (baseline), time constant [m], 0 = off
     node.declare_parameter('camera_pitch_source', 'imu')   # flat-ground camera pitch: imu | lowpass | hybrid | rest (baseline)
     node.declare_parameter('rest_pitch_auto', False)    # rest body pitch from the IMU before the first move (real robot)
@@ -486,6 +498,25 @@ class ControlLoop:
         self.finish_from = None     # travel when the axle reached the finish T (finish_past)
         self.blind = 0.0            # distance driven without any path
         self.last_t = None
+        self.drive_ok = True        # start_signal: False until the go gate says GO (/lf/drive)
+        has = getattr(self, 'has_parameter', None)
+        if has is not None and has('start_signal') and self.get_parameter('start_signal').value:
+            from std_msgs.msg import Bool
+            self.drive_ok = False
+            self.create_subscription(Bool, DRIVE_TOPIC, self.on_drive, drive_qos())
+            self.get_logger().info(f'start_signal: /cmd_vel held at zero until {DRIVE_TOPIC} is true (go gate)')
+
+    def on_drive(self, msg):
+        """/lf/drive from the go gate: True = GO, False = STOP (hold at zero)."""
+        ok = bool(msg.data)
+        if ok == self.drive_ok:
+            return
+        self.drive_ok = ok
+        self.last_t = None
+        ctl = getattr(self, 'controller', None)
+        if ctl is not None and hasattr(ctl, 'reset'):
+            ctl.reset()
+        self.get_logger().info('GO: driving' if ok else 'STOP: /cmd_vel held at zero')
 
     def note_heading(self):
         """(travel, yaw) history while tracking a path, for recent_kappa()."""
@@ -526,6 +557,9 @@ class ControlLoop:
             return
         if self.done:
             self.cmd_pub.publish(Twist())
+            return
+        if not getattr(self, 'drive_ok', True):
+            self.cmd_pub.publish(Twist())       # start_signal: waiting for GO from the go gate
             return
         now = self.get_clock().now().nanoseconds * 1e-9
         hold = self.get_parameter('start_hold_s').value
@@ -691,7 +725,7 @@ SETTING_KEYS = ('perception', 'map_skip_rock', 'finish_min_dist', 'map_mode', 'm
                 'rule.bh_kernel2', 'rule.bh_edge_fill', 'rule.thin_open', 'rule.comp_filter', 'rule.board_mask', 'rule.fast',
                 'perf_log_every', 'obstacle_detect', 'x_far_flat',
                 'camera_pitch_source', 'rest_pitch_auto', 'rest_pitch_track_m', 'pose_sync_imu', 'pose_sync_odom',
-                'image_delay', 'start_hold_s', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit',
+                'image_delay', 'start_hold_s', 'start_signal', 'restore_model', 'use_sim_time', 'planner', 'wheel_limit',
                 'speed_law', 'vertex_turn', 'path_fold_cut', 'lookahead_kappa')
 
 
