@@ -187,3 +187,59 @@ def test_round_corners_cuts_a_square_corner():
     assert min(math.hypot(p[0] - 0.28, p[1]) for p in r) > 0.01
     assert r[0] == pts[0] and r[-1] == pts[-1]
     assert JudgePlanner(node, off='noround').ROUND_ON is False
+
+
+def _stub_gap(gap_seen=False, end=0.10, resume=0.22):
+    """Robot just came out of a corner: its path ends on a short stub (to x = end, line cells 2 cm
+    further), the ground up to `resume` was never seen (blind zone during the turn) and the line
+    resumes at `resume`, seen from afar. gap_seen=True: the camera looked at the gap, saw no line."""
+    node = Node()
+    m = node.map
+    see(m, -0.2, 1.3, -0.6, 0.6)
+    i0, j0 = cell(end + 0.025, -0.3)
+    i1, j1 = cell(resume - 0.015, 0.3)
+    m.seen[i0:i1 + 1, j0:j1 + 1] = 255 if gap_seen else 0
+    draw(m, 0.0, 0.0, end + 0.01, 0.0)                  # the stub the path ends on
+    draw(m, resume, 0.0, resume + 0.7, 0.0)             # the line beyond the unseen gap
+    node.path = [(x, 0.0) for x in np.arange(0.0, end + 0.001, 0.02)]
+    node.path_end = 'open'
+    return JudgePlanner(node), node
+
+
+def test_link_unseen_skips_the_stub_the_path_ends_on():
+    """The first line cell on every ray is the tail of the path's own stub (3 cm past the end).
+    It must not hide the line beyond the unseen blind-zone gap (V3 logs 0001 5.08 m, 0007 5.50 m,
+    0019 3.30 m: path 0.10-0.12 m long, open, so control braked to ~0.06-0.14 m/s)."""
+    j, node = _stub_gap()
+    assert j.link_unseen()
+    assert node.path[-1][0] > 0.5 and max(abs(p[1]) for p in node.path) < 0.02
+
+
+def test_link_unseen_does_not_cross_seen_empty_gap():
+    """Same shape, but the camera saw the gap empty: a real break, no link."""
+    j, node = _stub_gap(gap_seen=True)
+    assert not j.link_unseen()
+    assert node.path[-1][0] < 0.11
+
+
+def test_link_unseen_stub_skip_only_from_the_blind_zone():
+    """Path end already inside the camera view (x 0.40 > X_NEAR 0.31): unseen ground there is not
+    the blind zone (V3: 11 of the 12 wrong stub-skip joins), so no look past the stub."""
+    j, node = _stub_gap(end=0.40, resume=0.52)
+    assert not j.link_unseen()
+    assert node.path[-1][0] < 0.41
+
+
+def test_link_unseen_stub_skip_needs_the_line_near_the_view_edge():
+    """Path end in the blind zone, but the line resumes far past the near edge of the view
+    (0.55 m > X_NEAR + 0.12): not the blind-zone gap, no link."""
+    j, node = _stub_gap(end=0.10, resume=0.55)
+    assert not j.link_unseen()
+
+
+def test_link_unseen_stub_skip_switch():
+    """'judge:link_stub_blind=0' restores the old behaviour (never look past the stub)."""
+    j, node = _stub_gap()
+    j = JudgePlanner(node, off='link_stub_blind=0')
+    assert j.LINK_STUB_BLIND is False
+    assert not j.link_unseen()

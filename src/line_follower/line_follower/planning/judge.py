@@ -19,6 +19,7 @@ import math
 
 import numpy as np
 
+from .. import vision
 from ..line_map import C0, RES, SIZE
 from .base import path_len
 from . import local_path as lp
@@ -88,6 +89,15 @@ class JudgePlanner(RulePlanner):
     LINK_SEEN_MAX = 0.03    # seen-but-empty ground allowed on the way (a real gap is seen empty) [m]
     LINK_ALIGN = math.radians(35)   # the line found runs on roughly the same way
     LINK_MIN_TRACE = 0.15   # and goes on at least this far (or ends in a T)
+    # A ray whose first line cell is the tail of the stub the path ends on (3-4 cm out) used to be
+    # dropped as 'too close', so a path ending in the blind zone right after a corner was never
+    # joined to the line the camera already mapped beyond it (path 0.10 m, open: control braked to
+    # ~0.06 m/s). Such a ray now looks past the stub, but only for the blind-zone case: the path
+    # ends inside the blind zone (robot x < vision.X_NEAR) and the line resumes within
+    # LINK_STUB_RESUME past the near edge of the view. V3 logs, 183 such joins: blind-zone ends
+    # 114 good / 1 bad (that one resumed at 0.54 m; good ones <= 0.39 m), ends in view 57 / 11.
+    LINK_STUB_BLIND = True  # False: never look past the stub (= 19f6f7f8 behaviour)
+    LINK_STUB_RESUME = 0.12  # [m] past vision.X_NEAR
     BLIND_ON = True
     DEAD_MAX_LEN = 1.0      # only short dead-end paths are doubted
     DEAD_BEND = math.radians(45)    # ... that turn off the robot's heading (side branch)
@@ -1366,11 +1376,19 @@ class JudgePlanner(RulePlanner):
         seen = np.zeros(X.shape, bool)
         seen[ok] = node.map.seen[i[ok], j[ok]] > 0
         seen_empty = np.cumsum(seen & ~near, axis=1) * 0.01      # seen-but-empty so far along the ray
+        # looking past the stub is for a path end inside the blind zone only (LINK_STUB_BLIND)
+        stub_ok = self.LINK_STUB_BLIND and node.to_robot(ex, ey)[0] < vision.X_NEAR
         for r in range(len(das)):
-            first = np.nonzero(near[r])[0]
+            # leading run of line cells = the tail of the stub the path ends on (within the 1.5 cm
+            # near radius of the end). Without stub_ok the ray is dropped as before (first line
+            # cell too close); with it the search goes on past the stub.
+            lead = int(np.argmin(near[r])) if not near[r].all() else len(ds)
+            if lead and not stub_ok:
+                continue
+            first = np.nonzero(near[r, lead:])[0]
             if not len(first):
                 continue
-            q = int(first[0])
+            q = lead + int(first[0])
             if ds[q] < 0.05 or (q > 0 and seen_empty[r, q - 1] > self.LINK_SEEN_MAX):
                 continue                            # too close, or looked there and saw no line
             found = node.map.snap(X[r, q], Y[r, q], 0.02) or (X[r, q], Y[r, q])
@@ -1379,6 +1397,8 @@ class JudgePlanner(RulePlanner):
             a = node.map.snap(found[0], found[1], 0.02)
             if a is None:
                 continue
+            if lead and node.to_robot(*a)[0] > vision.X_NEAR + self.LINK_STUB_RESUME:
+                continue                            # resumes well inside the view: not the blind zone
             ext, end = node.map.trace(a[0], a[1], h)
             if len(ext) < 3 or (end != 't' and path_len(ext) < self.LINK_MIN_TRACE):
                 continue
