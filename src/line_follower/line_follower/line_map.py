@@ -1066,6 +1066,42 @@ class LineMap:
                 return X + r * math.cos(h + a), Y + r * math.sin(h + a), h + 0.5 * a
         return None
 
+    def _probe_branch(self, X, Y, h, a, probe_len=0.80):
+        """Trace a candidate branch from (X, Y) at angle h + a without recursing into 3-way
+        decisions. Returns (length_m, end, dead) where dead is True when the branch ends at
+        observed empty floor (confirmed dead-end inside the seen map)."""
+        if getattr(self, '_in_loop_check', False):
+            return 0.0, 'open', False
+        self._in_loop_check = True
+        try:
+            hh = h + a
+            pts, end = self.trace(X + 0.03 * math.cos(hh), Y + 0.03 * math.sin(hh), hh, probe_len)
+        finally:
+            self._in_loop_check = False
+        plen = sum(math.hypot(b[0] - q[0], b[1] - q[1]) for q, b in zip(pts, pts[1:]))
+        dead = False
+        if end == 'open' and pts:
+            ex, ey = pts[-1]
+            if len(pts) >= 2:
+                q = pts[-min(4, len(pts))]
+                eh = math.atan2(ey - q[1], ex - q[0]) if math.hypot(ey - q[1], ex - q[0]) > 1e-4 else hh
+            else:
+                eh = hh
+            c, s_ = math.cos(eh), math.sin(eh)
+            seen_ahead = 0
+            hit_ahead = False
+            for d in (0.04, 0.06, 0.08):
+                px, py = ex + d * c, ey + d * s_
+                i, j = int(round(py / RES)) + C0, int(round(px / RES)) + C0
+                if 0 <= i < SIZE and 0 <= j < SIZE and self.seen[i, j] > 0:
+                    seen_ahead += 1
+                for lat in (-0.015, 0.0, 0.015):
+                    if self.hit(px - lat * s_, py + lat * c):
+                        hit_ahead = True
+                        break
+            dead = (seen_ahead >= 2) and not hit_ahead
+        return plen, end, dead
+
     def trace(self, X, Y, h, length=0.8, step=0.02):
         """Follow the line from (X, Y) with heading h.
 
@@ -1093,27 +1129,51 @@ class LineMap:
             fwd = [a for a in cands if abs(a) < math.radians(50)]
             side_l = [a for a in cands if a >= math.radians(50)]
             side_r = [a for a in cands if a <= -math.radians(50)]
+            pref_r = getattr(self, 'prefer_right', False)
+            auto_3 = getattr(self, 'auto_3way', False)
+            chosen_t_arm = None
             if not fwd and side_l and side_r:
                 # bar to both sides and nothing ahead: a T if the bar is long on both sides
                 # (a blurred sharp corner is not) and nothing continues further on
                 far = self._clusters(X, Y, h, 0.06)
-                if (any(a >= math.radians(50) for a in far) and any(a <= -math.radians(50) for a in far)
+                is_t = (any(a >= math.radians(50) for a in far) and any(a <= -math.radians(50) for a in far)
                         and self._bridge(X, Y, h) is None
-                        and (not getattr(self, 'prefer_right', False) or self._t_bar(X, Y, h, side_l, side_r))):
+                        and (not (pref_r or auto_3) or self._t_bar(X, Y, h, side_l, side_r)))
+                if is_t and auto_3 and not getattr(self, '_in_loop_check', False):
+                    # Head-on T-junction vs finish bar: a real finish bar has ~10 cm arms so
+                    # neither arm passes _branch_runs (>= 20 cm). If an arm runs on as a real
+                    # track while the other is a stub/dead-end, follow the live arm.
+                    la = min(side_l, key=lambda c: abs(c - 0.5 * math.pi))
+                    ra = min(side_r, key=lambda c: abs(c + 0.5 * math.pi))
+                    runs_l = self._branch_runs(X, Y, h, la)
+                    runs_r = self._branch_runs(X, Y, h, ra)
+                    if runs_l and not runs_r:
+                        chosen_t_arm = la
+                    elif runs_r and not runs_l:
+                        chosen_t_arm = ra
+                    elif runs_l and runs_r:
+                        len_l, _, dead_l = self._probe_branch(X, Y, h, la)
+                        len_r, _, dead_r = self._probe_branch(X, Y, h, ra)
+                        if dead_r and not dead_l:
+                            chosen_t_arm = la
+                        elif dead_l and not dead_r:
+                            chosen_t_arm = ra
+                        elif len_l >= len_r + 0.15:
+                            chosen_t_arm = la
+                        elif len_r >= len_l + 0.15:
+                            chosen_t_arm = ra
+                if is_t and chosen_t_arm is None:
                     end = 't'
                     break
-            a = min(cands, key=abs)
-            if abs(a) > math.radians(20) and getattr(self, 'prefer_right', False) \
+            a = chosen_t_arm if chosen_t_arm is not None else min(cands, key=abs)
+            if chosen_t_arm is None and abs(a) > math.radians(20) and (pref_r or auto_3) \
                     and not getattr(self, '_in_loop_check', False):
-                # real field (judge:right): do not turn onto a line drawn only from far away when
-                # a line drawn from near goes on straight ahead past a short gap. ssd_09 2026-12-05
-                # 2nd corner: the far view (image edge) drew the corner 10 cm short as a diagonal
-                # chord; the near view drew the real corner but the real line had a 4 cm gap where
-                # the chord left it, and the chord cells lay in the blind zone, never erased.
+                # real field (judge:right / judge:auto3): do not turn onto a line drawn only from
+                # far away when a line drawn from near goes on straight ahead past a short gap.
                 st = self._near_straight(X, Y, h, a)
                 if st is not None:
                     a = st
-            if side_r and getattr(self, 'prefer_right', False) and not (fwd and side_l) \
+            if side_r and pref_r and not (fwd and side_l) \
                     and not getattr(self, '_in_loop_check', False):
                 # 3-way junction (a crossing, line on both sides and ahead, is still passed
                 # straight): take the right branch when it runs on as a line, not a short stub.
@@ -1127,6 +1187,29 @@ class LineMap:
                 if self._branch_runs(X, Y, h, r) and not (
                         others and self._loops_back(X, Y, h, min(others, key=abs))):
                     a = r
+            elif auto_3 and chosen_t_arm is None and fwd and (bool(side_l) ^ bool(side_r)) \
+                    and not getattr(self, '_in_loop_check', False):
+                # Direction-agnostic 3-way junction ('judge:auto3'): 4-way crossings (both sides
+                # present) stay straight. At a 3-way with one side branch (left OR right), probe
+                # straight vs side and turn onto the side branch when straight is a dead-end or
+                # terminates short inside view while the side branch runs on (teardrop guarded).
+                side_cands = side_l if side_l else side_r
+                side_a = min(side_cands, key=lambda c: abs(abs(c) - 0.5 * math.pi))
+                fwd_a = min(fwd, key=abs)
+                if self._branch_runs(X, Y, h, side_a):
+                    if self._loops_back(X, Y, h, fwd_a):
+                        a = fwd_a
+                    elif self._loops_back(X, Y, h, side_a):
+                        a = side_a
+                    else:
+                        len_f, end_f, dead_f = self._probe_branch(X, Y, h, fwd_a)
+                        len_s, _, dead_s = self._probe_branch(X, Y, h, side_a)
+                        if dead_f and not dead_s:
+                            a = side_a
+                        elif dead_f and dead_s and len_s >= len_f + 0.15:
+                            a = side_a
+                        elif not dead_s and end_f == 'open' and len_f < 0.55 and len_s >= len_f + 0.20:
+                            a = side_a
             h += 0.8 * a
             X += step * math.cos(h)
             Y += step * math.sin(h)

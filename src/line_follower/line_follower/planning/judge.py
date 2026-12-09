@@ -49,6 +49,7 @@ class JudgePlanner(RulePlanner):
     ROUND_T = 0.06          # tangent length of the rounding before / after the vertex [m]
     ROUND_AHEAD = 0.6
     PREFER_RIGHT = False    # 'judge:right': 3-way junctions take the right branch (line_map.trace)
+    AUTO_3WAY = False       # 'judge:auto3': direction-agnostic 3-way junction dead-end avoidance
     CROSS_ON = True
     CROSS_AHEAD = 0.5       # look for a committed turn this far along the path
     CROSS_TURN = math.radians(45)
@@ -262,7 +263,7 @@ class JudgePlanner(RulePlanner):
         conf_ctx = bool(off & (conf_on | conf_off | {'kink', 'nokink', 'fixlinks'}))
         legacy = {'straight', 'vertex', 'gaplink',
                   'noblind', 'nomem', 'nofinish', 'nocross', 'nocorner', 'coast', 'round', 'noround',
-                  'bridge', 'nobridge', 'nolink', 'seencut', 'right'}
+                  'bridge', 'nobridge', 'nolink', 'seencut', 'right', 'auto3'}
         unknown = off - (legacy | conf_on | conf_off | {'kink', 'nokink', 'fixlinks'})
         if unknown:
             raise ValueError(f'judge: unknown options {sorted(unknown)}')
@@ -272,11 +273,16 @@ class JudgePlanner(RulePlanner):
         self.CORNER_LINK = 'nocorner' not in off and self.CORNER_LINK
         self.COAST_ON = 'coast' in off or self.COAST_ON          # (an option that switches on)
         # 'right' (planner: 'judge:right'): at a 3-way junction trace() takes the right branch
-        # instead of the straightest one (crossings stay straight). Real field 2026-12-05: the
-        # straightest branch led off the field at the 3-way where the track turns right.
+        # instead of the straightest one (crossings stay straight).
+        # 'auto3' (planner: 'judge:auto3'): direction-agnostic 3-way junction solver (probes
+        # straight vs side branch and avoids dead-ends in both forward and reverse directions).
         self.PREFER_RIGHT = 'right' in off or self.PREFER_RIGHT
+        self.AUTO_3WAY = 'auto3' in off or self.AUTO_3WAY
+        if self.PREFER_RIGHT and self.AUTO_3WAY:
+            raise ValueError("judge: 'right' and 'auto3' cannot both be set")
         if getattr(node, 'map', None) is not None:
             node.map.prefer_right = self.PREFER_RIGHT
+            node.map.auto_3way = self.AUTO_3WAY
         self.ROUND_ON = ('round' in off or self.ROUND_ON) and 'noround' not in off
         if not conf_ctx:
             self.BRIDGE_ON = ('bridge' in off or self.BRIDGE_ON) and 'nobridge' not in off
@@ -1227,6 +1233,10 @@ class JudgePlanner(RulePlanner):
             # 'judge:right': a right turn at a 3-way junction stays; only a real crossing (a square
             # line on the left of the turn as well) is passed straight
             if self.PREFER_RIGHT and turn < 0 and not self._cross_both_sides(X, Y, c, s_, 1):
+                continue
+            # 'judge:auto3': any 3-way turn (left OR right) chosen by trace() stays; only a real
+            # 4-way crossing (square line on BOTH sides of the approach) is passed straight
+            if self.AUTO_3WAY and not self._cross_both_sides(X, Y, c, s_, -1 if turn > 0 else 1):
                 continue
             # the straight arm starts again within CROSS_GAP (paint / map gap at the bar) and then
             # runs on solid: >= 80 % of the next 14 cm (a collinear line further away is another

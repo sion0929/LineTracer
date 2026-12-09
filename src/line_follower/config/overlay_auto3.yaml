@@ -1,0 +1,7 @@
+# Direction-agnostic 3-way junction overlay (2026-12-09): works in BOTH forward and reverse runs.
+# Put LAST in extra_params (after overlay_4th.yaml). At a 3-way junction, trace() probes both
+# candidate branches and avoids confirmed dead-ends / short stubs while keeping 4-way crossings
+# straight, real 10 cm finish-T bars intact, and teardrop loops unskipped.
+follower_node:
+  ros__parameters:
+    planner: judge:auto3,freeze
